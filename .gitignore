@@ -1,0 +1,44 @@
+# OS & Editor
+.DS_Store
+._*
+Thumbs.db
+.idea/
+*.swp
+*.swo
+*~
+
+# Node / pnpm / Vite / TypeScript
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+coverage/
+
+# Environment & Local LAN Certs
+.env
+.env.local
+.env.*.local
+certs/
+*.pem
+*.key
+
+# Blender Backup, Lock & Cache Files
+*.blend1
+*.blend2
+*.blend3
+*.blend@
+blendcache_*/
+*.bphys
+*.exr.tmp
+
+# Python (Blender export scripts / tooling)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
