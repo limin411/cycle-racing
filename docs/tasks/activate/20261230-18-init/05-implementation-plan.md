@@ -7,7 +7,12 @@
 ## 1. 已拍板协作与范围决策
 
 1. **本轮范围**：完成 **Phase 0（导出/校验管线 + 灰盒样板 + 压缩同步）** 与 **Phase 1（PC 键盘 + 手机横屏触屏局域网联机可玩 MVP）**。
-2. **执行模型**：`pi --no-mcp --no-session --no-extensions --tools read,bash,edit,write,grep,find,ls -p --model minimax-cn/DeepSeek-Flash`。
+2. **执行模型（全能力模式）**：`pi --approve -p --model minimax-cn/DeepSeek-Flash --session-id cycle-racing-mvp "<prompt>"`。
+   - 启用 `--approve` 信任项目级 `.pi/mcp.json`（激活 Blender 5.3 MCP `mcp__blender`），同时保持 `mcp__context7`、`mcp__exa`、`mcp__firecrawl`（经 `tool_search` 按需发现）可用。
+   - 复用固定 `--session-id cycle-racing-mvp`，贯通会话记忆、`task_update` 进度跟踪与 `context-compact`。
+   - 全量启用本地扩展（`subagent`、`managed-processes`、`task-progress`、`context-compact`、`system-notify`）与内置 Skills（`tdd`、`code-review`、`diagnosing-bugs`、`ego-browser`、`research`）。
+   - **禁止**再传入 `--no-mcp` / `--no-extensions` / `--no-session` 或收窄 `--tools`；`-p` 无交互模式提醒模型勿调用 `ask_user`。
+   - 能力测试映射：`T0.2`（`task_update` + `mcp__blender` 文档 + `subagent`）→ `T0.3`（`mcp__blender` `.blend` 检视/渲染预览）→ `T0.4`（`mcp__context7` 查 `@gltf-transform` v4 + `code-review`）→ `T1.1`（`tdd` + `subagent`）→ `T1.2`（`tdd`）→ `T1.3`（`mcp__context7` 查 Three.js `0.188`）→ `T1.4`（`subagent` + `code-review`）→ `T1.5`（`managed-processes` + `ego-browser`）；打回重试时使用 `diagnosing-bugs`。
 3. **打回与接管阈值**：每个子任务由审查方独立核对 `git diff` 并运行验收命令；同一子任务最多打回 DeepSeek-Flash 修复 **2 次**，若第 2 次仍未通过则由审查方直接接管修复并在里程碑说明中标注。
 4. **中途进房**：`lobby` 外阶段扫码进入的玩家自动以 `role: 'spectator'` 观战实时 3D 画面，返回大厅或再来一局时自动晋升为 `'racer'`。
 5. **AI 补位语义**：配置字段统一为 `fillToRacers`（`0` 关闭 / `4` / `6` / `8`，默认 `8`；Phase 1 仅跑真人、预留字段与界面，Phase 2 接入 AI）。
