@@ -7,7 +7,7 @@
         "BLENDER_MCP_PORT": "9876",
         "BLENDER_PATH": "/Applications/Blender.app/Contents/MacOS/Blender"
       },
-      "exposure": "codemode",
+      "exposure": "deferred",
       "description": "Blender 5.3 MCP server"
     }
   }
