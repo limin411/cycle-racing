@@ -23,8 +23,9 @@
 采用 **明快 Low-Poly 风格化（Flat Shading 或加权法线 + 无缝卡通色块）**：
 
 ### 2.1 共享色板工作流（Color Palette Atlas）
-- 全项目共用一张 `blender/palettes/palette_main.png`（`256×256` 网格色块图，包含车架漆面、皮肤、金属、草地、柏油、木头、霓虹色等）。
-- 建模时将同色面片 UV 缩小成一个点移到对应色块即可——**无需复杂 UV 展开，无需烘焙法线贴图，整个场景只需极少材质槽！**
+- 全项目共用一张 `blender/palettes/palette_main.png`（`256×256` 网格色块图，按 **`16×16` 网格划分，每色块 `16×16 px`**，包含车架漆面、皮肤、金属、草地、柏油、木头、霓虹色等）。
+- 建模时将同色面片 UV 缩小成一个点移到对应色块的**中心位置**即可——**无需复杂 UV 展开，无需烘焙法线贴图，整个场景只需极少材质槽！**
+- **防串色约束**：Blender 贴图采样插值设为 `Closest`（Three.js 运行时对应 `THREE.NearestFilter` 且关闭 `generateMipmaps`）；构建管线对 `palette_main.png` 豁免有损 WebP 转换，始终保留**无损 PNG**（约 2~4 KB），防止 WebP 4:2:0 色度抽样造成相邻色块串色。
 - 材质节点只使用标准 **Principled BSDF**：
   - 仅接 `Base Color`、`Roughness`、`Metallic`、`Emission`（霓虹/加速带用）。
   - **禁止**使用 Blender 专属程序化纹理节点（Noise/Musgrave/ColorRamp）直接导出（glTF 不支持，必须提前烘焙或改用色板）。
@@ -34,7 +35,7 @@
 
 | 材质名称 | 用途 | Three.js 运行时行为 |
 | :--- | :--- | :--- |
-| `MAT_Palette` | 通用静态色板材质（接 `palette_main.png`） | 保持默认，所有物体复用以合并批次 |
+| `MAT_Palette` | 通用静态色板材质（接 `palette_main.png`） | 不同 `.glb` 内嵌材质不会自动共享；Three.js `AssetManager` 加载后统一替换为全局唯一 `MAT_Palette` 单例（`NearestFilter`、禁 mipmap），省显存并减少着色器编译 |
 | `MAT_TeamColor` | 车架涂装、头盔主色、骑行服上衣 | 运行时按玩家在大厅选定的**队服颜色**动态克隆并修改 `material.color` |
 | `MAT_BoostPad` | 加速带表面（带箭头纹理 UV） | 运行时滚动 `map.offset.y` 实现流动发光箭头 |
 | `MAT_Emissive_Trim` | 霓虹灯条/路边提示灯 | 保持自发光效果，PC/手机均可显眼引导弯道 |
@@ -58,21 +59,22 @@ Bike_Root                       (Empty，原点在两轮触地投影中心 Z=0)
 ├── Frame_Body                  (Mesh，车架/坐垫/后叉/水壶架；使用 MAT_TeamColor + MAT_Palette)
 ├── Wheel_Rear                  (Mesh，后轮；原点必须在后轮轴心！)
 ├── Crankset                    (Mesh，牙盘+曲柄；原点必须在中轴轴心！)
-├── Fork_Handlebar              (Empty 或 Mesh，前叉+车把；原点在头管转向轴心，绕局部 Z 轴转向)
+├── Fork_Handlebar              (Empty 或 Mesh，前叉+车把；原点在头管转向轴心，保持未旋转 (0,0,0) 与缩放 (1,1,1)；Blender 中绕局部 Z 轴转向，导出 Three.js 后绕局部 Y 轴转向)
 │   └── Wheel_Front             (Mesh，前轮，作为 Fork_Handlebar 子物体；原点在前轮轴心！)
-├── Mount_Hat                   (Empty，挂在骑手头部骨骼或 Bike_Root 预留位，用于动态挂载派对头饰)
 ├── Mount_FX_Boost              (Empty，车尾排气管/后轮后方，用于生成氮气冲刺粒子)
-└── Rider_Armature              (Armature，骑手骨架，最多 ≤ 24 根骨骼)
-    └── Rider_Mesh              (Mesh，骑手模型，带 Armature 修改器；骑行服使用 MAT_TeamColor)
+└── Rider_Armature              (Armature，骑手骨架，变形骨 ≤ 24 根，必须含 Head 骨骼)
+    ├── Rider_Mesh              (Mesh，骑手模型，带 Armature 修改器；骑行服使用 MAT_TeamColor)
+    └── Mount_Hat               (Empty，必须以 Bone Parent 绑定到 Head 骨骼，用于动态挂载派对头饰)
 ```
 
-> **原点（Origin）检查要点**：
-> - `Wheel_Front` 与 `Wheel_Rear` 的 Origin 必须在各自的轮轴正中心，否则轮子转起来会像偏心椭圆一样上下跳动！
-> - `Wheel_Front` 必须是 `Fork_Handlebar` 的子物体，这样代码旋转 `Fork_Handlebar` 时前轮会自然跟着转弯，同时仍可绕自身 X 轴滚动。
+> **原点（Origin）、父级与旋转轴检查要点**：
+> - `Wheel_Front` 与 `Wheel_Rear` 的 Origin 必须在各自的轮轴正中心，且轮胎最低点贴地 `Z = 0`，否则轮子转起来会偏心上下跳动！
+> - `Wheel_Front` 必须是 `Fork_Handlebar` 的子物体，`Fork_Handlebar` 在导出到 Three.js（Y-Up）后绕局部 **`Y` 轴**转向（`rotation.y = -steer * maxForkAngle`）；前后轮绕局部 **`+X` 正向**向前滚动（`wheel.rotation.x += Δs / wheelRadius`）。
+> - `Mount_Hat` **必须**以 Bone Parent 方式挂在 `Rider_Armature` 的 `Head` 骨骼下（不可挂在 `Bike_Root`），确保 `Pedal_Sprint` 站姿摇车、`Aero_Tuck` 俯身与 `Celebrate` 欢呼时头饰始终贴合头盔。
 > - 导出脚本 `export_vehicle.py` 会自动根据 `Wheel_Rear` 的包围盒高度计算 `wheelRadius` 写入 manifest，无需手填。
 
 ### 3.3 骑手骨骼与 6 套标准动画（NLA Tracks）
-- **骨骼精简**：控制在 **18 ~ 24 根骨骼**（骨盆、脊柱×2、头、左右大/小臂、手、左右大/小腿、脚），避免手指和面部细骨（极大减轻手机端 Skinning GPU 负担）。
+- **骨骼精简**：**变形骨（`use_deform = True`）**控制在 **18 ~ 24 根**（骨盆、脊柱×2、`Head`、左右大/小臂、手、左右大/小腿、脚），避免手指和面部细骨（极大减轻手机端 Skinning GPU 负担）；制作阶段允许使用 IK/FK 控制骨，取消其 `Deform` 勾选即可，导出脚本会开启 `export_def_bones=True` 自动过滤。必须保留名为 **`Head`** 的变形骨供 `Mount_Hat` 绑定。
 - **动画帧率**：统一 **30 FPS**。
 - **管理方式**：每套动作制作完成后，在 Action Editor 点击 **Push Down** 压入 **NLA Track**，且 Track 与 Action 使用下表精确命名（脚本按 `NLA_TRACKS` 导出，避免导出杂乱草稿动作）：
 
@@ -103,12 +105,13 @@ Scene Collection
 
 ### 4.1 `TRACK_SPLINE`（赛道中心线核心）
 - 集合内**有且仅有 1 个 Curve 对象**，命名为 `Track_Centerline`。
-- 必须设为 **Cyclic（闭合曲线，`Alt+C` / Active Spline → Cyclic U）**。
+- 样条类型必须为 **`BEZIER` 或 `POLY`**，设为 **Cyclic（闭合曲线，`Alt+C` / Active Spline → Cyclic U）**，且**强制设置 `curve.twist_mode = 'Z_UP'`**（严禁使用 Blender 默认的 `MINIMUM`，防止闭合起伏赛道在首尾接缝处发生法向扭转！）。
 - **曲线方向约定**：沿发车前进方向布点（若方向反了，编辑模式下全选执行 `Segments → Switch Direction`）。
-- **自定义属性（Custom Properties）与路宽**：
-  - 曲线默认基础宽度通过对象自定义属性 `default_width`（Float，默认 `10.0`，单位米，推荐 `9.0 ~ 14.0m` 方便 8 人大集团超车与躲道具）指定。
-  - 若局部需要变宽或收窄（如终点大直道宽 14m、窄桥 7m），使用 Blender 曲线控制点的 **Mean Radius**（快捷键 `Alt+S`）作为宽度倍率：`实际宽度 = default_width × radius`。
-  - 弯道外高内低倾斜（Banking）直接使用控制点的 **Tilt（倾斜，快捷键 `Ctrl+T`）**，导出脚本会自动提取到路面法向 `up` 与右向量 `right`！
+- **自定义属性（Custom Properties）、路宽与路肩**：
+  - `default_width`（Float，默认 `10.0`，单位米，推荐 `9.0 ~ 14.0m`）：柏油路面基准宽度，方便 8 人大集团超车与躲道具。若局部需要变宽或收窄（如终点大直道宽 14m、窄桥 7m），使用控制点 **Mean Radius**（`Alt+S`）作为倍率：`roadWidth = default_width × radius`。
+  - `shoulder_width`（Float，默认 `2.5`，单位米）：单侧路肩/草地缓冲宽度；超出 `±roadWidth/2` 触发 Off-road 减速，物理硬墙边界在 `±(roadWidth/2 + shoulder_width)`。
+  - 弯道外高内低倾斜（Banking）直接使用控制点的 **Tilt（倾斜，快捷键 `Ctrl+T`）**，导出脚本会按 `Z_UP` 标架与实测右手公式提取到路面法向 `up` 与右向量 `right`！
+- **最小弯道曲率半径约束**：赛道任何弯道中心线曲率半径须满足 **`R >= max(roadWidth / 2) + shoulder_width + 2.0m`**（推荐 ≥ `12m`），防止弯道内侧路面与护栏网格自相交折叠。
 - **推荐赛道尺度**：单圈长度 **`900m ~ 1,500m`**（按街机平均速度 `16~20 m/s` 计算，单圈 50~75 秒，2~3 圈刚好 2~3 分钟黄金派对时长）。
 
 ### 4.2 `TRACK_VISUAL`（静态渲染场景）
@@ -119,21 +122,25 @@ Scene Collection
 
 ### 4.3 `TRACK_INSTANCES`（批量装饰物实例锚点）
 - 树木、路灯、观众席、遮阳伞、广告牌、气球等**重复超过 3 次的物体，严禁直接复制实体网格放在 `TRACK_VISUAL`！**
-- 做法：在 `TRACK_INSTANCES` 中放置 **Empty（Plain Axes 或 Single Arrow）**，摆好位置、旋转和缩放，并给每个 Empty 添加自定义属性：
-  - `prop_id`（String）：对应 `blender/props/<prop_id>.blend` 导出的模型 ID，如 `tree_palm`、`lamp_modern`、`spectator_group`、`fence_post`。
+- 做法：在 `TRACK_INSTANCES` 中放置 **Empty（Plain Axes 或 Single Arrow）**，摆好位置、旋转和缩放（**严禁负缩放 `scale < 0`**，否则实例化网格法线翻转），并给每个 Empty 添加自定义属性：
+  - `prop_id`（String）：对应 `blender/props/<prop_id>.blend` 导出的模型 ID，如 `tree_palm`、`lamp_post`、`spectator_stand`、`fence_post`。
 - 进阶高效做法：可在 Blender 中用 Geometry Nodes 沿路边撒点预览（Instance on Points），导出前 `Make Instances Real` 转成空物体或由导出脚本直接读取指定点云网格顶点！
 
 ### 4.4 `TRACK_TRIGGERS`（赛道机关与玩法触发器）
-在 `TRACK_TRIGGERS` 集合内放置 **Empty（Cube 显示类型最直观）**，导出脚本会自动将其世界坐标投影到最近的 `Track_Centerline` 点，计算出赛道逻辑坐标 `(s, d)` 写入 `track_meta.json`：
+在 `TRACK_TRIGGERS` 集合内放置 **Empty（Cube 显示类型最直观）**，导出脚本会自动将其世界坐标投影到最近的 `Track_Centerline` 点，计算出赛道逻辑坐标 `(s, d)` 写入 `track_meta.json`。
+
+> **区域锚点基准**：所有带长度的区域触发器（`BOOST_PAD`、`JUMP_RAMP`、`CROSSWIND_ZONE`）均以 Empty 投影点 `s` 作为**几何中心**，判定区间为 `[s - length / 2, s + length / 2]`（跨起终点按 `totalLength` 取模）。
 
 | `trigger_type` 值 | 必需自定义属性 | 作用说明 |
 | :--- | :--- | :--- |
 | `START_FINISH` | 无（有且仅有 1 个，决定了 `s = 0` 的起终点位置！） | 起跑线与终点拱门判定线，脚本会以它重新对齐整条曲线的 `s = 0` 起点。 |
 | `CHECKPOINT` | `order` (Int: 1, 2, 3...) | 防切弯作弊检查点（建议每圈均匀放 4~6 个）。 |
 | `BOOST_PAD` | `length` (Float, 默认 6.0), `width` (Float, 默认 2.5), `power` (Float, 默认 1.4) | 地面加速带，轧过触发短时提速与音效（同时渲染发光箭头贴片）。 |
-| `JUMP_RAMP` | `length` (Float, 默认 5.0), `width` (Float, 默认 3.0), `launch_vy` (Float, 默认 7.5) | 街机跳台，驶上末端自动赋予垂直速度 `launch_vy` 腾空并可触发空中特技。 |
+| `JUMP_RAMP` | `length` (Float, 默认 5.0), `width` (Float, 默认 3.0), `height` (Float, 默认 1.0), `launch_vy` (Float, 默认 7.5) | 街机跳台；上坡段按 `height` 线性抬升逻辑路面防止穿模，驶离末端自动赋予垂直速度 `launch_vy` 腾空并可触发空中特技。 |
 | `ITEM_BOX` | `group_id` (String, 可选) | 道具箱刷新点（通常横向并排摆 3~4 个形成一排补给带），吃掉后 4 秒原地重生。 |
-| `CROSSWIND_ZONE` | `length` (Float), `force` (Float, 正右负左) | 固定环境侧风区（如海滨大桥段），增加赛段变化。 |
+| `CROSSWIND_ZONE` | `length` (Float), `force` (Float, 正右负左), `width` (Float, 可选，省略时覆盖整条路面与路肩宽度) | 固定环境侧风区（如海滨大桥段），增加赛段变化。 |
+
+> **属性名映射规则**：导出脚本统一将 Blender 自定义属性 `snake_case` 转为 JSON `camelCase`（`launch_vy` → `launchVy`，`group_id` → `groupId`），并为每个 `ITEM_BOX` 自动生成唯一 `id`（如 `box_01`）。
 
 ---
 
@@ -151,7 +158,8 @@ Scene Collection
 
 - [ ] 车头/道具正面是否朝向 Blender **`-Y`**？
 - [ ] 所有网格是否已执行 **`Ctrl+A → Rotation & Scale`**？
-- [ ] 车轮与牙盘 Origin 是否精确落在各自轴心？`Wheel_Front` 是否为 `Fork_Handlebar` 子物体？
+- [ ] 车轮与牙盘 Origin 是否精确落在各自轴心且轮胎贴地 `Z ≈ 0`？`Wheel_Front` 是否为 `Fork_Handlebar` 子物体且 `Fork_Handlebar` 未旋转/缩放？
+- [ ] `Mount_Hat` 是否已 Bone Parent 到 `Rider_Armature` 的 `Head` 骨骼？变形骨是否 `≤ 24` 根？
 - [ ] 骑手 6 套动画是否已 Push Down 到 NLA Track 且命名完全一致？
-- [ ] 赛道曲线 `Track_Centerline` 是否闭合且前进方向正确？是否放了唯一一个 `START_FINISH`？
-- [ ] 所有重复树木/路灯是否已放进 `TRACK_INSTANCES` 而非直接塞满 `TRACK_VISUAL`？
+- [ ] 赛道曲线 `Track_Centerline` 是否为 `BEZIER`/`POLY`、`twist_mode = 'Z_UP'`、闭合且前进方向正确？最小弯道半径是否满足 `R >= max(roadWidth/2) + shoulder_width + 2.0m`？是否放了唯一一个 `START_FINISH`？
+- [ ] 所有重复树木/路灯是否已放进 `TRACK_INSTANCES` 且无负缩放，而非直接塞满 `TRACK_VISUAL`？

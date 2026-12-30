@@ -41,11 +41,11 @@ cycle-racing/
 
 ### 2.1 状态坐标定义
 每辆车在逻辑层仅需维护以下核心变量：
-- `s`（米）：沿赛道闭合样条中心线的弧长进度（范围 `[0, trackLength)`，过 `trackLength` 时 `lap++`）。
-- `d`（米）：相对赛道中心线的横向偏移（`0` 为中心，负为左、正为右，边界钳制在 `[-halfWidth, +halfWidth]`）。
+- `s`（米）：沿赛道闭合样条中心线的弧长进度（范围 `[0, trackLength)`）。发车格采用 `4×2` 错位排布在起跑线后方（`s = totalLength - 2.5 / -5.5 / -8.5 / -11.5m`，`d` 分布于 `±0.55 * (roadWidth / 2)`），初始 `lap = 0`（发车首次正向跨过 `s = 0` 进入第 1 圈）；后续仅当按序经过全部 `CHECKPOINT`（`order = 1..K`）且正向跨越 `s = 0` 时才 `lap++`（防逆行回退误加圈与切弯作弊）。实时排名按 `lap * totalLength + s` 计算（未首次过线的发车段记为负偏移 `s - totalLength`），已冲线车手按 `finishTime` 固定名次。
+- `d`（米）：相对赛道中心线的横向偏移（`0` 为中心，负为左、正为右）。`|d| > roadWidth / 2` 进入路肩/草地 Off-road 减速区（开氮气冲刺时无视），物理硬墙钳制在 `±(roadWidth / 2 + shoulderWidth)`。
 - `h`（米）：相对当前路面的垂直腾空高度（平路为 `0`，经过跳台或受击弹跳时由抛物线重力 `g` 控制，支持空中特技）。
 - `v`（m/s）：沿赛道前进速度；`vy`（m/s）：垂直腾空速度；`vd`（m/s）：横向变道速度。
-- `boostEnergy`（0~100）、`posture`（`sit | sprint | tuck | air | spin | celebrate`）、`heldItem`、`shieldTimer`、`spinTimer`。
+- `boostEnergy`（0~100）、`posture`（`sit | sprint | tuck | air | spin | celebrate`）、`heldItem`、`shieldTimer`、`spinTimer`、`nextCheckpointOrder`、`lastItemUseSeq`。
 
 ### 2.2 世界坐标还原（逻辑 → Three.js 渲染）
 给定 `(s, d, h)`，通过二分/等距索引查表并在相邻两个样条采样点间线性插值，得到：
@@ -53,17 +53,19 @@ cycle-racing/
 - 车辆世界坐标：
   $$\vec{W} = \vec{P}(s) + d \cdot \vec{R}(s) + h \cdot \vec{U}(s)$$
 - 车身姿态：在右手 Y-Up（车头朝 `+Z`）坐标系中，车手右侧为 $\vec{R} = \vec{T} \times \vec{U}$、局部 `+X` 为车手左侧 $-\vec{R}$，因此以正交右手基 $(-\vec{R}, \vec{U}, \vec{T})$（`makeBasis(-R, U, T)`，$\det = +1$ 无镜像翻转）构建基础朝向，再叠加：
-  - **横向转向偏航角** `yawOffset = atan2(vd, max(v, 2))`
-  - **街机压弯倾角** `leanAngle = clamp(-steer * speedFactor * 22°, -26°, 26°)`（纯视觉插值，手感极其跟手）
-  - **车轮与踏频联动**：
-    - 车轮每帧旋转角度 $\Delta\theta = \Delta s / \text{wheelRadius}$（`wheelRadius` 从导出清单自动读取，彻底杜绝打滑）
+  - **横向转向偏航角** `yawOffset = -atan2(vd, max(v, 2))`（局部 `+X` 为左侧，向右变道 `vd > 0` 须绕局部 `+Y` 负向偏航）
+  - **街机压弯倾角** `leanAngle = clamp(+steer * speedFactor * degToRad(22), degToRad(-26), degToRad(26))`（绕局部 `+Z` 正向旋转使车顶 `+Y` 倾往 `-X` 右侧，纯视觉插值，手感跟手）
+  - **前叉、车轮与踏频联动**：
+    - 车轮每帧向前滚动：`wheel.rotation.x += Δs / wheelRadius`（绕局部 `+X` 正向，`wheelRadius` 从导出清单自动读取，彻底杜绝打滑）
+    - 前叉转向：`fork.rotation.y = -steer * maxForkAngle`（Blender 局部 `Z` 轴导出到 Three.js 后变为局部 `Y` 轴，右转取负）
     - 骑手动画播放倍率 `action.timeScale = clamp(v / baseSpeed, 0.35, 2.2)`
 
 ### 2.3 速度与博弈核心公式（30Hz 固定步长 `dt = 1/30`）
 每帧按顺序计算：
-1. **目标极速**：基础极速（如 `16 m/s ≈ 57 km/h` 街机感速度）× 坡度修正（上坡降、下坡增）× 路肩草地修正 × 尾流加成（`+15%`）× 氮气冲刺加成（`+38%`）× 橡皮筋修正（`±6%`）。
-2. **加速/减速阻尼**：受击打滑（`spinTimer > 0`）时强阻力减速并锁定转向；加速带（`BOOST_PAD`）瞬间赋予固定冲刺速度和 1.2 秒高极速窗口。
-3. **车与车轻量碰撞**：当两车 `|Δs| < 1.9m` 且 `|Δd| < 0.75m` 且 `|Δh| < 1.2m` 时，施加柔和横向弹开冲量，防止穿模的同时保留“卡位挤开对手”的聚会趣味，绝不出现物理鬼畜飞天。
+1. **目标极速**：基础极速（如 `16 m/s ≈ 57 km/h` 街机感速度）× 坡度修正（上坡降、下坡增）× 路肩草地修正（`|d| > roadWidth / 2` 且未冲刺时触发）× 尾流加成（`+15%`）× 氮气冲刺加成（`+38%`）× 橡皮筋修正（`±6%`）。
+2. **曲率内线修正（Arc-Length 推进）**：沿赛道中心线弧长推进 `ds = (v * dt) / clamp(1 - curvature * d, 0.75, 1.25)`，其中有符号水平曲率 $\kappa = \frac{d\vec{T}}{ds} \cdot \vec{R}$（右弯为正、左弯为负，从 `track_meta.json` 插值读取），切内线真实缩短行驶距离、外道略长。
+3. **加速/减速阻尼与跳台判定**：受击打滑（`spinTimer > 0`）时强阻力减速并锁定转向；所有区域触发器（`BOOST_PAD`、`JUMP_RAMP`、`CROSSWIND_ZONE`）统一以 `s` 为**几何中心**、区间 `[s - length / 2, s + length / 2]`（跨首尾按 `totalLength` 取模）。加速带瞬间赋予固定冲刺速度和 1.2 秒高极速窗口；驶上 `JUMP_RAMP` 期间按通过比例 $u \in [0, 1]$ 将逻辑路面抬升 `rampSurfaceH = u * height`，到达末端离地时赋予 `vy = launchVy`，避免车体先穿模穿过跳台网格再弹起。
+4. **车与车轻量碰撞**：当两车 `|Δs| < 1.9m` 且 `|Δd| < 0.75m` 且 `|Δh| < 1.2m` 时，施加柔和横向弹开冲量，防止穿模的同时保留“卡位挤开对手”的聚会趣味，绝不出现物理鬼畜飞天。
 
 ---
 
@@ -71,11 +73,11 @@ cycle-racing/
 
 ### 3.1 零配置一键开房流程
 房主在终端执行 `pnpm start`（或打包好的单命令）：
-1. Node.js 进程遍历 `os.networkInterfaces()` 自动识别局域网 IPv4（如 `192.168.1.25`，优先 Wi-Fi/以太网，过滤回环与虚拟网卡）。
+1. Node.js 进程监听 `0.0.0.0:3000`，默认运行在**纯 HTTP** 模式。遍历 `os.networkInterfaces()` 识别局域网 IPv4：优先选择 RFC1918 私有网段（`192.168.x.x` / `10.x.x.x` / `172.16-31.x.x`）的物理 Wi-Fi/以太网卡（如 macOS `en0`/`en1`、Linux `wlan0`/`eth0`），排除回环、`utun*`、`bridge*`、`docker*`、`awdl*` 及代理 TUN 网段（`198.18.0.0/15`）。支持 `--host` / `HOST` 环境变量手动指定，终端同时列出全部候选地址，并提醒关闭路由器「AP 隔离」与允许本机防火墙放行端口。
 2. 同端口（默认 `:3000`）同时承载：
    - **HTTP 静态服务**：下发 `client/dist` 网页端与压缩后的 3D 资源。
    - **WebSocket 服务**（`/ws`）：房间通信与游戏同步。
-   - **房主快捷页**：终端打印 ASCII 二维码 + 大厅界面显示高清二维码，手机微信/系统相机扫码即可在浏览器打开进入。
+   - **房主快捷页**：终端打印 ASCII 二维码 + 大厅界面显示高清二维码，手机系统相机/浏览器扫码即可进入（微信扫码打开后由前端检测 `MicroMessenger` UA 引导跳转 Safari/Chrome 等系统浏览器）。
 
 ### 3.2 同步模型：服务端权威 + 客户端预测 + 远端插值
 - **服务端步进频率**：`30Hz` 固定 tick（`33.33ms`），运行全房间玩家 + AI 车手的动力学与道具判定。
@@ -84,7 +86,8 @@ cycle-racing/
   - 偏差 `< 0.15m`：忽略；
   - 偏差 `0.15m ~ 2.0m`：指数平滑拉回（无感纠偏）；
   - 偏差 `> 2.0m`（如刚被道具击中或网络抖动）：快速插值校准。
-- **远端玩家与 AI**：维护 `80ms`（约 2~3 个快照）的历史缓冲区，按渲染时间戳在两帧快照间对 `(s, d, h, v, steer)` 做线性/Hermite 插值，再还原为 3D 世界坐标——即使 Wi-Fi 偶发丢包也能丝滑贴合弯道（在 `(s, d)` 空间插值不会像在 `(x, y, z)` 插值那样抄弯切进护栏！）。
+- **时钟同步与 RTT 估算**：连接建立及对局期间周期性收发 `ping` / `pong`，客户端计算 `rtt` 与 `clockOffset = serverTime + rtt / 2 - Date.now()`；`race_countdown` 同时携带相对 `countdownMs` 与绝对 `startAtServerTime`。倒计时、弹射起步与远端插值时间轴统一使用校准后的服务端时间（严禁直接用手机本地 `Date.now()` 与 `serverTime` 相减）。
+- **远端玩家与 AI**：维护 `80ms`（约 2~3 个快照）的历史缓冲区，按校准后的渲染时间戳在两帧快照间对 `(s, d, h, v, steer)` 做线性/Hermite 插值，再还原为 3D 世界坐标——即使 Wi-Fi 偶发丢包也能丝滑贴合弯道（在 `(s, d)` 空间插值不会像在 `(x, y, z)` 插值那样抄弯切进护栏！）。
 
 ### 3.3 WebSocket 核心协议概览
 采用 JSON 控制信令（大厅/房间事件）+ 紧凑数组/二进制帧（高频竞速快照），首期统一轻量 JSON 即可满足 12 人局 < 25 KB/s：
@@ -93,16 +96,22 @@ cycle-racing/
 // Client -> Server
 type C2SMessage =
   | { type: 'join'; name: string; color: string; hatId: string; device: 'pc' | 'mobile' }
+  | { type: 'reconnect'; playerId: string; reconnectToken: string }
+  | { type: 'ping'; clientTime: number }
+  | { type: 'select_vehicle'; vehicleId: string }
   | { type: 'ready'; ready: boolean }
   | { type: 'room_config'; trackId: string; laps: number; itemsEnabled: boolean; aiCount: number; rubberBand: boolean }
   | { type: 'start_race' }
+  | { type: 'rematch' }
+  | { type: 'return_to_lobby' }
   | { type: 'input'; data: PlayerInput };
 
 // Server -> Client
 type S2CMessage =
-  | { type: 'welcome'; playerId: string; room: RoomState; lanUrl: string }
+  | { type: 'welcome'; playerId: string; reconnectToken: string; isHost: boolean; room: RoomState; lanUrl: string }
+  | { type: 'pong'; clientTime: number; serverTime: number }
   | { type: 'room_update'; room: RoomState }
-  | { type: 'race_countdown'; startAtServerTime: number; trackId: string; seed: number }
+  | { type: 'race_countdown'; startAtServerTime: number; countdownMs: number; trackId: string; seed: number }
   | { type: 'snapshot'; tick: number; serverTime: number; racers: RacerSnapshot[]; worldItems: WorldHazard[]; itemBoxes: BoxState[] }
   | { type: 'event'; kind: 'item_pickup' | 'item_hit' | 'boost_pad' | 'lap_complete' | 'finish'; payload: Record<string, unknown> }
   | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[] };
@@ -119,11 +128,13 @@ type S2CMessage =
 | 指标 | 手机端预算上限 | 实现手段 |
 | :--- | :--- | :--- |
 | **同屏总三角面数** | **≤ 120,000 tris** | 8 辆车 × 6,500 面 ≈ 52k + 赛道主体 ≤ 40k + 实例化装饰 ≤ 28k |
-| **每帧 Draw Call** | **≤ 40 次** | 共享单张色板贴图 + 环境装饰全用 `InstancedMesh` + 合并静态赛道网格 |
-| **单局资源下载体积** | **≤ 10 MB**（局域网 < 1 秒加载） | `gltf-transform`（Meshopt 压缩 + WebP 纹理），贴图分辨率限制 ≤ 1024px |
+| **每帧 Draw Call** | **≤ 90 次** | 8 辆车（双材质拆分 + 前后轮 + 牙盘 + 头饰 + 车底影）≈ 56~72 DC + 合并后静态赛道 ≤ 6 DC + `InstancedMesh` 装饰与道具 ≤ 12 DC；客户端 `AssetManager` 将各 `.glb` 的 `MAT_Palette` 替换为全局唯一材质/贴图单例，并通过 `gltf-transform join` 合并静态赛道网格 |
+| **单局资源下载体积** | **≤ 10 MB**（局域网 < 1 秒加载） | `gltf-transform`（Meshopt 压缩 + 非色板贴图 WebP 压缩），贴图分辨率限制 ≤ 1024px；色板贴图保留无损 PNG |
 | **渲染像素比（DPR）** | 手机上限 `1.5` / PC 上限 `2.0` | `renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2))` |
 | **实时阴影** | 手机默认 **Fake Blob Shadow（车底圆影贴片）** | 省掉整套 ShadowMap Pass；PC 端开启 `1024×1024` 单方向光软阴影 |
 | **后处理（Post-processing）** | 手机默认关闭 Bloom/SSAO | 用屏幕 CSS 速度线 + 颜色光晕贴片实现街机速度感，零额外 GPU 开销 |
+
+> **离线局域网零 CDN 约束**：客户端必须通过 Vite 本地随包打包 Three.js 与 **`MeshoptDecoder`**（`three/examples/jsm/libs/meshopt_decoder.module.js`），并在加载资产前调用 `gltfLoader.setMeshoptDecoder(MeshoptDecoder)`；严禁在局域网环境引用任何外部 CDN 脚本、字体或 WASM 解码器。
 
 ### 4.2 移动端自动画质分层
 进入游戏时根据 UA + `hardwareConcurrency` + 前 3 秒实测 FPS 自动选择档位（玩家可在设置面板手动切）：
@@ -131,6 +142,7 @@ type S2CMessage =
 - **Medium（旗舰手机默认）**：抗锯齿开、车底假阴影、完整装饰、`DPR <= 1.5`
 - **Low（老旧手机降级）**：关闭抗锯齿、车底假阴影、远距装饰剔除减半、`DPR = 1.0`
 
-### 4.3 防休眠与断线重连
-- 对局中调用 **Screen Wake Lock API**（支持的浏览器）防止手机长时间只按边缘键被系统误判熄屏。
-- 手机切后台回切或 Wi-Fi 闪断时，通过 `sessionStorage` 保留 `playerId` 自动重连回当前房间继续比赛（断线期间由服务端 AI 临时托管 10 秒）。
+### 4.3 防休眠、断线重连与房主迁移
+- **纯 HTTP 局域网下的防休眠策略**：默认运行于纯 HTTP（`http://<lan-ip>:3000`，非 Secure Context），`navigator.wakeLock` 在该环境下不可用；代码仅将其作为可选渐进增强（`if (window.isSecureContext && 'wakeLock' in navigator)` 并包裹 `try/catch`），日常依赖玩家持续触控输入自然保活屏幕。
+- **断线重连与 10 秒超时闭环**：客户端通过 `sessionStorage` 保留 `playerId` 与 `reconnectToken` 自动发送 `reconnect` 消息。竞速中断线由服务端 AI 临时托管 10 秒；10 秒内回连则无缝归还控制权，超过 10 秒仍未回连则由 AI 代跑完本局（不破坏名次与比赛推进），结算行标记为断线并在返回大厅时自动释放席位。
+- **房主断线转移**：大厅内房主断线立即顺延、竞速中超时 10 秒后，服务端自动将房主权移交给房间内最早加入的在线真人玩家并广播 `room_update`。

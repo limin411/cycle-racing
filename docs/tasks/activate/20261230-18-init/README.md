@@ -37,6 +37,10 @@
    - 导出前自动化校验（Validator）清单
    - `export_vehicle.py` 与 `export_track.py` 导出脚本规范与完整 JSON Schema
    - `gltf-transform` 压缩与资源同步 CLI 流水线
+5. **[changelog/](./changelog/README.md)** *(变更留痕)*
+   - 方案历次评审、修订与关键决策的变更日志索引与登记规范
+
+> **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](./changelog/README.md) 新增一条变更记录并更新索引表。
 
 ---
 
@@ -52,7 +56,7 @@
 | 风险点 | 潜在问题 | 本方案对策 |
 | :--- | :--- | :--- |
 | **物理失控** | 真实双轮刚体极易翻车、操控难、跨设备物理不一致 | 采用**赛道中心线样条 `(s, d, h)` + 街机动力学方程**，由服务端 30Hz 统一解算，客户端只做预测和压弯视觉倾斜。 |
-| **手机端卡顿与误触** | 手机显存有限、横屏地址栏遮挡、触屏手势触发浏览器刷新/返回 | 严控单车 ≤ 7k 面与整图 Draw Call ≤ 40；使用 `100dvh` + `touch-action: none`；默认自动踩踏解放右手。 |
+| **手机端卡顿与误触** | 手机显存有限、横屏地址栏遮挡、触屏手势触发浏览器刷新/返回 | 严控单车 ≤ 6.5k 面（硬上限 8k）与整图 Draw Call ≤ 90（客户端共享色板单例 + 静态赛道合批 + `InstancedMesh`）；配置 `viewport-fit=cover` + `100dvh` + `touch-action: none` 并增加微信内置浏览器跳转引导；默认自动踩踏解放右手。 |
 | **Blender 资产返工** | 坐标系朝向反向、未应用缩放导致动画炸裂、车轮半径写死导致打滑 | **先立规范再建资产**：脚本在导出阶段自动校验节点与 Transform，并自动测量车轮半径、投影触发器坐标写入 JSON。 |
 | **人数太少不够嗨** | 局域网测试或聚会只有 2~3 人，吸尾流和道具互坑体验打折 | 服务端内置 **AI 车手补位**（默认凑齐 8 人同屏），支持大厅一键开关与调整难度。 |
 
@@ -62,7 +66,7 @@
 
 ### Phase 0：规范与导出工具先行（1~2 天）
 - [x] 敲定本目录全部设计规范与资产导出契约
-- [ ] 在 `blender/scripts/` 实现 `export_vehicle.py`、`export_track.py` 与 `validator.py`
+- [ ] 在 `blender/scripts/` 实现 `common/coords.py`、`validator.py`、`export_vehicle.py`、`export_track.py`、`export_prop.py` 与 `create_graybox_samples.py`
 - [ ] 制作一个最简灰盒 `.blend` 样板（含 1 辆占位车 + 1 条环形测试道），跑通 `Blender → .glb + .json → gltf-transform` 完整流水线
 
 ### Phase 1：局域网双端可玩 MVP（4~5 天）
