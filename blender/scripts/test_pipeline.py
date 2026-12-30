@@ -1,0 +1,821 @@
+#!/usr/bin/env python3
+"""End-to-end pipeline tests for the cycle-racing Blender asset pipeline.
+
+Runs under plain ``python3`` (no ``bpy`` required — Blender is invoked headless
+as a subprocess):
+
+1. **Positive exports** — exports ``graybox_road`` (vehicle), ``graybox_oval``
+   (track) and all 6 props into a temporary directory, then verifies output
+   schemas, glTF structure and coordinate conventions.
+2. **Negative validator cases** — mutates temp copies of the graybox .blend
+   files (off-centre wheel, wrong Mount_Hat parent, rotated fork, missing
+   START_FINISH, twist_mode='MINIMUM', negative instance scale, missing
+   required node, over-budget hat) and asserts every export exits with code 1
+   and a descriptive ERROR message.
+
+Usage::
+
+    python3 blender/scripts/test_pipeline.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BLENDER_DIR = REPO_ROOT / "blender"
+SCRIPTS_DIR = BLENDER_DIR / "scripts"
+VEHICLES_DIR = BLENDER_DIR / "vehicles"
+TRACKS_DIR = BLENDER_DIR / "tracks"
+PROPS_DIR = BLENDER_DIR / "props"
+PALETTE_DIR = BLENDER_DIR / "palettes"
+
+DEFAULT_BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
+BLENDER = os.environ.get("BLENDER_PATH") or (
+    shutil.which("blender") or DEFAULT_BLENDER
+)
+
+VEHICLE_BLEND = VEHICLES_DIR / "graybox_road.blend"
+TRACK_BLEND = TRACKS_DIR / "graybox_oval.blend"
+PROP_IDS = ["item_box", "item_banana", "item_cone", "hat_crown", "tree_palm", "lamp_post"]
+
+STANDARD_ANIMATIONS = {
+    "Pedal_Sit": {"duration": 1.0, "loop": True, "baseSpeedRef": 14.0},
+    "Pedal_Sprint": {"duration": 0.667, "loop": True, "baseSpeedRef": 20.0},
+    "Aero_Tuck": {"duration": 0.5, "loop": True},
+    "Jump_Air": {"duration": 0.8, "loop": False},
+    "Hit_Spin": {"duration": 1.0, "loop": False},
+    "Celebrate": {"duration": 1.5, "loop": True},
+}
+
+PROP_SPECS = {
+    "item_box": {"origin": "center", "budget": 500},
+    "item_banana": {"origin": "bottom", "budget": 500},
+    "item_cone": {"origin": "bottom", "budget": 500},
+    "hat_crown": {"origin": "bottom", "budget": 400},
+    "tree_palm": {"origin": "bottom", "budget": 800},
+    "lamp_post": {"origin": "bottom", "budget": 800},
+}
+
+
+# ---------------------------------------------------------------------------
+# Tiny test harness
+# ---------------------------------------------------------------------------
+
+
+class TestRunner:
+    def __init__(self) -> None:
+        self.passed = 0
+        self.failed: list[tuple[str, str]] = []
+
+    def section(self, title: str) -> None:
+        print(f"\n=== {title} ===")
+
+    def check(self, name: str, condition: bool, detail: str = "") -> bool:
+        if condition:
+            self.passed += 1
+            print(f"PASS {name}")
+            return True
+        self.failed.append((name, detail))
+        print(f"FAIL {name} :: {detail}" if detail else f"FAIL {name}")
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Subprocess & GLB helpers
+# ---------------------------------------------------------------------------
+
+
+def run_blender(blend: Path | str, script: Path | str, script_args: list[str], timeout: int = 300):
+    cmd = [
+        BLENDER,
+        "-b",
+        str(blend),
+        "--python-exit-code",
+        "1",
+        "--python",
+        str(script),
+        "--",
+        *script_args,
+    ]
+    proc = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=timeout,
+        cwd=str(REPO_ROOT),
+    )
+    return proc.returncode, proc.stdout
+
+
+def ensure_samples() -> None:
+    missing = []
+    if not VEHICLE_BLEND.exists():
+        missing.append(VEHICLE_BLEND)
+    if not TRACK_BLEND.exists():
+        missing.append(TRACK_BLEND)
+    for prop_id in PROP_IDS:
+        p = PROPS_DIR / f"{prop_id}.blend"
+        if not p.exists():
+            missing.append(p)
+    if missing:
+        print(f"[test_pipeline] missing {len(missing)} sample .blend file(s); generating...")
+        proc = subprocess.run(
+            [
+                BLENDER,
+                "-b",
+                "--factory-startup",
+                "--python-exit-code",
+                "1",
+                "--python",
+                str(SCRIPTS_DIR / "create_graybox_samples.py"),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=300,
+            cwd=str(REPO_ROOT),
+        )
+        if proc.returncode != 0:
+            print(proc.stdout[-3000:])
+            raise SystemExit("failed to create graybox sample blends")
+    for png in ("palette_main.png", "boost_pad_arrow.png"):
+        if not (PALETTE_DIR / png).exists():
+            raise SystemExit(f"missing palette texture blender/palettes/{png}; run generate_palette.py")
+
+
+def read_glb(path: Path) -> dict:
+    data = Path(path).read_bytes()
+    if len(data) < 20 or data[:4] != b"glTF":
+        raise ValueError(f"{path} is not a binary glTF file")
+    version, _total = struct.unpack("<II", data[4:12])
+    if version != 2:
+        raise ValueError(f"{path}: unsupported glTF version {version}")
+    chunk_len, chunk_type = struct.unpack("<I4s", data[12:20])
+    if chunk_type != b"JSON":
+        raise ValueError(f"{path}: first chunk is not JSON")
+    return json.loads(data[20:20 + chunk_len].decode("utf-8"))
+
+
+def glb_parent_map(doc: dict) -> dict[int, int]:
+    parent: dict[int, int] = {}
+    for idx, node in enumerate(doc.get("nodes", [])):
+        for child in node.get("children", []):
+            parent[child] = idx
+    return parent
+
+
+def node_index(doc: dict, name: str):
+    for idx, node in enumerate(doc.get("nodes", [])):
+        if node.get("name") == name:
+            return idx
+    return None
+
+
+def glb_image_names(doc: dict) -> list[str]:
+    return [str(img.get("name", "")) for img in doc.get("images", [])]
+
+
+def glb_material_names(doc: dict) -> list[str]:
+    return [str(m.get("name", "")) for m in doc.get("materials", [])]
+
+
+def glb_triangle_count(doc: dict) -> int:
+    accessors = doc.get("accessors", [])
+    total = 0
+    for mesh in doc.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            if "indices" in prim:
+                total += accessors[prim["indices"]]["count"] // 3
+            else:
+                total += accessors[prim["attributes"]["POSITION"]]["count"] // 3
+    return total
+
+
+def glb_bbox(doc: dict):
+    """Return (min, max) across POSITION accessor bounds for all primitives."""
+    mins, maxs = [], []
+    for mesh in doc.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            acc = doc["accessors"][prim["attributes"]["POSITION"]]
+            if "min" in acc and "max" in acc:
+                mins.append(acc["min"])
+                maxs.append(acc["max"])
+    if not mins:
+        return None, None
+    mn = [min(v[i] for v in mins) for i in range(3)]
+    mx = [max(v[i] for v in maxs) for i in range(3)]
+    return mn, mx
+
+
+def _cross(a, b):
+    return [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+# ---------------------------------------------------------------------------
+# Positive tests
+# ---------------------------------------------------------------------------
+
+
+def test_vehicle(runner: TestRunner, tmp: Path) -> None:
+    runner.section("Positive export: vehicle (graybox_road)")
+    out_dir = tmp / "vehicles" / "graybox_road"
+    code, out = run_blender(
+        VEHICLE_BLEND,
+        SCRIPTS_DIR / "export_vehicle.py",
+        ["--id", "graybox_road", "--out", str(out_dir)],
+    )
+    runner.check("vehicle export exits 0", code == 0, out[-900:])
+    runner.check("vehicle validator passes", "Validator [vehicle]: PASS" in out, out[-900:])
+
+    manifest_path = out_dir / "vehicle_manifest.json"
+    glb_path = out_dir / "vehicle.glb"
+    runner.check("vehicle.glb + vehicle_manifest.json exist", manifest_path.exists() and glb_path.exists())
+    if not manifest_path.exists() or not glb_path.exists():
+        return
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    runner.check(
+        "manifest schemaVersion/id/modelFile",
+        manifest.get("schemaVersion") == 1
+        and manifest.get("id") == "graybox_road"
+        and manifest.get("modelFile") == "vehicle.glb",
+    )
+    runner.check(
+        "manifest Chinese displayName",
+        manifest.get("displayName") == "灰盒公路车",
+        str(manifest.get("displayName")),
+    )
+
+    metrics = manifest.get("metrics", {})
+    rf = metrics.get("wheelRadiusFront", -1)
+    rr = metrics.get("wheelRadiusRear", -1)
+    runner.check(
+        "wheelRadiusFront ≈ wheelRadiusRear ≈ 0.34",
+        abs(rf - rr) <= 0.005 and abs(rf - 0.34) <= 0.01 and abs(rr - 0.34) <= 0.01,
+        f"front={rf} rear={rr}",
+    )
+    runner.check("wheelbase ≈ 1.10 m", abs(metrics.get("wheelbase", 0) - 1.10) <= 0.02, str(metrics.get("wheelbase")))
+    runner.check(
+        "crankCenter is vec3",
+        isinstance(metrics.get("crankCenter"), list) and len(metrics["crankCenter"]) == 3,
+        str(metrics.get("crankCenter")),
+    )
+    runner.check(
+        "length 1.6–1.9 m and height ≈ 1.55 m",
+        1.6 <= metrics.get("length", 0) <= 1.9 and 1.45 <= metrics.get("height", 0) <= 1.7,
+        f"length={metrics.get('length')} height={metrics.get('height')}",
+    )
+
+    anims = manifest.get("animations", {})
+    runner.check(
+        "manifest contains all 6 standard animations",
+        set(anims) == set(STANDARD_ANIMATIONS),
+        str(sorted(anims)),
+    )
+    runner.check(
+        "manifest animation durations match 30 FPS spec",
+        all(
+            abs(anims.get(name, {}).get("duration", -1) - spec["duration"]) <= 0.01
+            for name, spec in STANDARD_ANIMATIONS.items()
+        ),
+        str({k: v.get("duration") for k, v in anims.items()}),
+    )
+    runner.check(
+        "baseSpeedRef fallbacks Pedal_Sit 14.0 / Pedal_Sprint 20.0",
+        anims.get("Pedal_Sit", {}).get("baseSpeedRef") == 14.0
+        and anims.get("Pedal_Sprint", {}).get("baseSpeedRef") == 20.0,
+        str({k: v.get("baseSpeedRef") for k, v in anims.items()}),
+    )
+    runner.check(
+        "animation loop flags match spec",
+        all(anims.get(name, {}).get("loop") is spec["loop"] for name, spec in STANDARD_ANIMATIONS.items()),
+    )
+    runner.check(
+        "stats: bones <= 24 and triangles <= 8000",
+        manifest.get("stats", {}).get("bones", 99) <= 24
+        and manifest.get("stats", {}).get("triangles", 99999) <= 8000,
+        str(manifest.get("stats")),
+    )
+
+    gltf = read_glb(glb_path)
+    anim_names = [a.get("name") for a in gltf.get("animations", [])]
+    runner.check(
+        "GLB contains exactly the 6 standard animations",
+        len(anim_names) == 6 and set(anim_names) == set(STANDARD_ANIMATIONS),
+        str(anim_names),
+    )
+
+    nodes = gltf.get("nodes", [])
+    parents = glb_parent_map(gltf)
+    name_of = lambda idx: nodes[idx].get("name") if idx is not None else None
+    wf = node_index(gltf, "Wheel_Front")
+    fh = node_index(gltf, "Fork_Handlebar")
+    mh = node_index(gltf, "Mount_Hat")
+    head = node_index(gltf, "Head")
+    runner.check(
+        "GLB Wheel_Front is a child of Fork_Handlebar",
+        wf is not None and fh is not None and parents.get(wf) == fh,
+        f"Wheel_Front parent={name_of(parents.get(wf))}",
+    )
+    runner.check(
+        "GLB Mount_Hat is a child of Head bone",
+        mh is not None and head is not None and parents.get(mh) == head,
+        f"Mount_Hat parent={name_of(parents.get(mh))}",
+    )
+
+    skins = gltf.get("skins", [])
+    joint_names = [name_of(j) for j in skins[0].get("joints", [])] if skins else []
+    runner.check("GLB skin includes deform bone Head", "Head" in joint_names, str(joint_names))
+    runner.check("GLB skin excludes non-deform CTRL_Test", "CTRL_Test" not in joint_names, str(joint_names))
+    runner.check(
+        "GLB skin has 18-24 deform joints matching manifest stats.bones",
+        18 <= len(joint_names) <= 24 and len(joint_names) == manifest.get("stats", {}).get("bones"),
+        f"joints={len(joint_names)} manifest_bones={manifest.get('stats', {}).get('bones')}",
+    )
+
+    image_names = glb_image_names(gltf)
+    runner.check("GLB contains palette_main texture", any("palette_main" in n for n in image_names), str(image_names))
+    runner.check(
+        "palette_main is embedded as image/png",
+        any(
+            "palette_main" in str(img.get("name", "")) and img.get("mimeType") == "image/png"
+            for img in gltf.get("images", [])
+        ),
+    )
+    runner.check(
+        "GLB has MAT_TeamColor and MAT_Palette",
+        {"MAT_TeamColor", "MAT_Palette"} <= set(glb_material_names(gltf)),
+        str(glb_material_names(gltf)),
+    )
+    runner.check(
+        "GLB palette texture uses nearest filtering",
+        any(s.get("magFilter") == 9728 for s in gltf.get("samplers", [])),
+        str(gltf.get("samplers")),
+    )
+
+
+def test_track(runner: TestRunner, tmp: Path) -> None:
+    runner.section("Positive export: track (graybox_oval)")
+    out_dir = tmp / "tracks" / "graybox_oval"
+    code, out = run_blender(
+        TRACK_BLEND,
+        SCRIPTS_DIR / "export_track.py",
+        ["--id", "graybox_oval", "--step", "2.0", "--out", str(out_dir)],
+    )
+    runner.check("track export exits 0", code == 0, out[-900:])
+    runner.check("track validator passes", "Validator [track]: PASS" in out, out[-900:])
+
+    meta_path = out_dir / "track_meta.json"
+    glb_path = out_dir / "track.glb"
+    runner.check("track.glb + track_meta.json exist", meta_path.exists() and glb_path.exists())
+    if not meta_path.exists() or not glb_path.exists():
+        return
+
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    total_length = meta.get("totalLength", 0.0)
+    count = meta.get("sampleCount", 0)
+    step = meta.get("sampleStep", 0.0)
+    samples = meta.get("samples", [])
+
+    runner.check(
+        "track meta schemaVersion/id/displayName",
+        meta.get("schemaVersion") == 1
+        and meta.get("id") == "graybox_oval"
+        and meta.get("displayName") == "灰盒测试环道",
+    )
+    runner.check("track length within 900–1500 m (~1000 m)", 900.0 <= total_length <= 1500.0, str(total_length))
+    runner.check("samples length == sampleCount >= 16", len(samples) == count and count >= 16, f"{len(samples)} vs {count}")
+    runner.check(
+        "sampleStep * sampleCount ≈ totalLength",
+        abs(step * count - total_length) <= 1e-3,
+        f"{step}*{count}={step * count} vs {total_length}",
+    )
+    runner.check(
+        "samples uniformly spaced (s == i * sampleStep)",
+        all(abs(s["s"] - i * step) <= 0.002 for i, s in enumerate(samples)),
+    )
+    required_fields = {"s", "pos", "tangent", "right", "up", "roadWidth", "shoulderWidth", "slope", "bank", "curvature"}
+    runner.check(
+        "sample fields complete",
+        all(required_fields <= set(s) for s in samples),
+    )
+    s0 = samples[0]
+    runner.check("sample[0].s == 0.0", s0["s"] == 0.0, str(s0["s"]))
+    runner.check(
+        "frames are unit-length",
+        all(abs(sum(c * c for c in s0[k]) - 1.0) <= 0.01 for k in ("tangent", "right", "up")),
+    )
+    runner.check(
+        "frames are orthonormal (T·R = T·U = R·U = 0)",
+        max(
+            abs(_dot(s0["tangent"], s0["right"])),
+            abs(_dot(s0["tangent"], s0["up"])),
+            abs(_dot(s0["right"], s0["up"])),
+        ) <= 0.01,
+    )
+    runner.check(
+        "right == tangent × up (Y-Up right-handed frame)",
+        max(abs(a - b) for a, b in zip(_cross(s0["tangent"], s0["up"]), s0["right"])) <= 0.02,
+        f"cross={_cross(s0['tangent'], s0['up'])} right={s0['right']}",
+    )
+    runner.check(
+        "slope equals tangent.y (Y-Up)",
+        all(abs(s["slope"] - s["tangent"][1]) <= 1e-4 for s in samples),
+    )
+    max_slope = max(abs(s["slope"]) for s in samples)
+    runner.check("gentle hills (0.005 < max |slope| < 0.12)", 0.005 < max_slope < 0.12, str(max_slope))
+    max_bank = max(abs(s["bank"]) for s in samples)
+    runner.check("banked turns (max |bank| > 0.05 rad)", max_bank > 0.05, str(max_bank))
+    widths = [s["roadWidth"] for s in samples]
+    runner.check(
+        "varying roadWidth (radius modulation) within 9–14 m",
+        max(widths) - min(widths) > 1.0 and min(widths) >= 9.0 and max(widths) <= 14.0,
+        f"min={min(widths)} max={max(widths)}",
+    )
+
+    # Curvature sign convention: right-hand turns are positive
+    max_idx = max(range(count), key=lambda i: abs(samples[i]["curvature"]))
+    tight = samples[max_idx]
+    runner.check(
+        "tightest bend has positive curvature (right-hand oval)",
+        tight["curvature"] > 0.005,
+        f"curvature={tight['curvature']} at s={tight['s']}",
+    )
+    prev_s = samples[(max_idx - 1) % count]
+    next_s = samples[(max_idx + 1) % count]
+    delta_t = [(next_s["tangent"][k] - prev_s["tangent"][k]) / (2.0 * step) for k in range(3)]
+    recomputed = _dot(delta_t, tight["right"])
+    runner.check(
+        "curvature matches ((T[i+1]-T[i-1])/(2*step))·right with right-turn positive sign",
+        recomputed > 0.005 and abs(recomputed - tight["curvature"]) <= 0.002,
+        f"recomputed={recomputed:.6f} exported={tight['curvature']}",
+    )
+
+    # Triggers
+    triggers = meta.get("triggers", [])
+    by_type: dict[str, list[dict]] = {}
+    for trig in triggers:
+        by_type.setdefault(trig.get("type", ""), []).append(trig)
+
+    sf = by_type.get("START_FINISH", [])
+    runner.check(
+        "exactly 1 START_FINISH at s ≈ 0",
+        len(sf) == 1 and abs(sf[0]["s"]) <= 0.05 and abs(sf[0]["d"]) <= 0.05,
+        str(sf),
+    )
+    cps = by_type.get("CHECKPOINT", [])
+    runner.check(
+        "4 CHECKPOINTs ordered 1..4 along the track",
+        sorted(t.get("order") for t in cps) == [1, 2, 3, 4]
+        and [t["s"] for t in sorted(cps, key=lambda t: t.get("order", 0))] == sorted(t["s"] for t in cps),
+        str([(t.get("order"), t["s"]) for t in cps]),
+    )
+    pads = by_type.get("BOOST_PAD", [])
+    runner.check(
+        "2 BOOST_PADs with length/width/power",
+        len(pads) == 2
+        and all({"length", "width", "power"} <= set(t) for t in pads)
+        and all(0 < abs(t["d"]) < 6.0 for t in pads),
+        str(pads),
+    )
+    ramps = by_type.get("JUMP_RAMP", [])
+    runner.check(
+        "1 JUMP_RAMP with height 1.0 and launchVy 7.5",
+        len(ramps) == 1
+        and ramps[0].get("height") == 1.0
+        and ramps[0].get("launchVy") == 7.5
+        and ramps[0].get("length") == 5.0
+        and ramps[0].get("width") == 3.0,
+        str(ramps),
+    )
+    winds = by_type.get("CROSSWIND_ZONE", [])
+    if len(winds) == 1:
+        w = winds[0]
+        near_w = samples[int(round(w["s"] / step)) % count]["roadWidth"]
+        expected_w = near_w + 2.0 * 2.5
+        runner.check(
+            "1 CROSSWIND_ZONE length 45, force 3.5, default width = roadWidth + 2*shoulder",
+            w.get("length") == 45.0
+            and w.get("force") == 3.5
+            and abs(w.get("width", 0) - expected_w) <= 0.6,
+            f"width={w.get('width')} expected≈{expected_w}",
+        )
+    else:
+        runner.check("1 CROSSWIND_ZONE length 45, force 3.5, default width", False, str(winds))
+
+    boxes = by_type.get("ITEM_BOX", [])
+    runner.check(
+        "6 ITEM_BOX triggers with auto ids box_01..box_06",
+        len(boxes) == 6 and [b.get("id") for b in boxes] == [f"box_{i:02d}" for i in range(1, 7)],
+        str([b.get("id") for b in boxes]),
+    )
+    group_counts: dict[str, int] = {}
+    for b in boxes:
+        group_counts[b.get("groupId", "")] = group_counts.get(b.get("groupId", ""), 0) + 1
+    runner.check(
+        "ITEM_BOX groups: grp_01 x3 and grp_02 x3",
+        group_counts == {"grp_01": 3, "grp_02": 3},
+        str(group_counts),
+    )
+
+    # Instances
+    instances = meta.get("instances", {})
+    runner.check(
+        "instances grouped by prop_id (tree_palm & lamp_post present)",
+        {"tree_palm", "lamp_post"} <= set(instances)
+        and len(instances.get("tree_palm", [])) >= 8
+        and len(instances.get("lamp_post", [])) >= 4,
+        str({k: len(v) for k, v in instances.items()}),
+    )
+    all_instances = [item for group in instances.values() for item in group]
+    runner.check(
+        "instances have pos/quat/scale with positive scale only",
+        all(
+            len(it.get("pos", [])) == 3
+            and len(it.get("quat", [])) == 4
+            and len(it.get("scale", [])) == 3
+            and all(c > 0 for c in it["scale"])
+            for it in all_instances
+        ),
+    )
+
+    # GLB checks
+    gltf = read_glb(glb_path)
+    mesh_names = [m.get("name") for m in gltf.get("meshes", [])]
+    runner.check(
+        "track.glb contains road, arch, ramp and boost pad meshes",
+        {"Road_Surface_mesh", "Start_Arch_mesh", "Jump_Ramp_Visual_mesh", "Boost_Pad_1_mesh", "Boost_Pad_2_mesh"}
+        <= set(mesh_names),
+        str(mesh_names),
+    )
+    runner.check(
+        "track.glb materials include MAT_Palette / MAT_BoostPad / MAT_Emissive_Trim",
+        {"MAT_Palette", "MAT_BoostPad", "MAT_Emissive_Trim"} <= set(glb_material_names(gltf)),
+        str(glb_material_names(gltf)),
+    )
+    image_names = glb_image_names(gltf)
+    runner.check(
+        "track.glb embeds palette_main and boost_pad_arrow textures",
+        any("palette_main" in n for n in image_names) and any("boost_pad_arrow" in n for n in image_names),
+        str(image_names),
+    )
+    runner.check(
+        "track.glb is static (no animations/skins)",
+        not gltf.get("animations") and not gltf.get("skins"),
+    )
+    tris = glb_triangle_count(gltf)
+    runner.check("track.glb triangle count < 35000", 0 < tris < 35000, str(tris))
+
+
+def test_props(runner: TestRunner, tmp: Path) -> None:
+    runner.section("Positive export: 6 props")
+    for prop_id, spec in PROP_SPECS.items():
+        blend = PROPS_DIR / f"{prop_id}.blend"
+        out_dir = tmp / "props"
+        code, out = run_blender(
+            blend,
+            SCRIPTS_DIR / "export_prop.py",
+            ["--id", prop_id, "--out", str(out_dir)],
+        )
+        glb_path = out_dir / f"{prop_id}.glb"
+        runner.check(
+            f"prop {prop_id}: export exits 0, validator PASS, {prop_id}.glb exists",
+            code == 0
+            and f"Validator [prop:{prop_id}]: PASS" in out
+            and glb_path.exists(),
+            out[-700:],
+        )
+        if not glb_path.exists():
+            continue
+        doc = read_glb(glb_path)
+        runner.check(
+            f"prop {prop_id}: MAT_Palette + palette_main embedded",
+            "MAT_Palette" in glb_material_names(doc)
+            and any("palette_main" in n for n in glb_image_names(doc)),
+            f"mats={glb_material_names(doc)} images={glb_image_names(doc)}",
+        )
+        tris = glb_triangle_count(doc)
+        runner.check(
+            f"prop {prop_id}: {tris} tris <= budget {spec['budget']}",
+            0 < tris <= spec["budget"],
+            str(tris),
+        )
+        mn, mx = glb_bbox(doc)
+        if mn is None:
+            runner.check(f"prop {prop_id}: has POSITION bounds", False)
+            continue
+        if spec["origin"] == "bottom":
+            runner.check(
+                f"prop {prop_id}: bottom grounded (minY ≈ 0 in glTF Y-Up)",
+                abs(mn[1]) <= 0.02,
+                f"minY={mn[1]:.4f}",
+            )
+        else:
+            center = [(mn[i] + mx[i]) * 0.5 for i in range(3)]
+            runner.check(
+                f"prop {prop_id}: origin at geometric centre (center ≈ 0)",
+                max(abs(c) for c in center) <= 0.02,
+                f"center={[round(c, 4) for c in center]}",
+            )
+
+
+# ---------------------------------------------------------------------------
+# Negative validator cases
+# ---------------------------------------------------------------------------
+
+
+def mutate_blend(tmp: Path, name: str, src_blend: Path, mutation_expr: str) -> Path:
+    dst = tmp / "negative" / f"{name}.blend"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    expr = (
+        "import bpy\n"
+        f"{mutation_expr}\n"
+        f"bpy.ops.wm.save_as_mainfile(filepath=r'{dst}')"
+    )
+    proc = subprocess.run(
+        [
+            BLENDER,
+            "-b",
+            "--factory-startup",
+            "--python-exit-code",
+            "1",
+            str(src_blend),
+            "--python-expr",
+            expr,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=180,
+        cwd=str(REPO_ROOT),
+    )
+    if proc.returncode != 0 or not dst.exists():
+        raise RuntimeError(f"failed to build mutated blend '{name}':\n{proc.stdout[-2000:]}")
+    return dst
+
+
+def test_negatives(runner: TestRunner, tmp: Path) -> None:
+    runner.section("Negative validator cases (all must exit 1 with descriptive errors)")
+
+    cases = [
+        {
+            "name": "off_center_wheel",
+            "src": VEHICLE_BLEND,
+            "mutation": (
+                "ob = bpy.data.objects['Wheel_Rear']\n"
+                "for v in ob.data.vertices:\n"
+                "    v.co.x += 0.10"
+            ),
+            "script": "export_vehicle.py",
+            "args": ["--id", "bad_vehicle", "--out", str(tmp / "negative" / "out_vehicle")],
+            "expect": ["vehicle.wheel_origin"],
+        },
+        {
+            "name": "mount_hat_wrong_parent",
+            "src": VEHICLE_BLEND,
+            "mutation": (
+                "hat = bpy.data.objects['Mount_Hat']\n"
+                "hat.parent_type = 'OBJECT'\n"
+                "hat.parent_bone = ''"
+            ),
+            "script": "export_vehicle.py",
+            "args": ["--id", "bad_vehicle", "--out", str(tmp / "negative" / "out_vehicle")],
+            "expect": ["vehicle.mount_hat_parent"],
+        },
+        {
+            "name": "fork_rotated",
+            "src": VEHICLE_BLEND,
+            "mutation": "bpy.data.objects['Fork_Handlebar'].rotation_euler.z = 0.35",
+            "script": "export_vehicle.py",
+            "args": ["--id", "bad_vehicle", "--out", str(tmp / "negative" / "out_vehicle")],
+            "expect": ["vehicle.fork_rotation"],
+        },
+        {
+            "name": "unapplied_mesh_scale",
+            "src": VEHICLE_BLEND,
+            "mutation": "bpy.data.objects['Frame_Body'].scale = (2.0, 1.0, 1.0)",
+            "script": "export_vehicle.py",
+            "args": ["--id", "bad_vehicle", "--out", str(tmp / "negative" / "out_vehicle")],
+            "expect": ["common.unapplied_scale"],
+        },
+        {
+            "name": "missing_required_node",
+            "src": VEHICLE_BLEND,
+            "mutation": "bpy.data.objects.remove(bpy.data.objects['Mount_FX_Boost'])",
+            "script": "export_vehicle.py",
+            "args": ["--id", "bad_vehicle", "--out", str(tmp / "negative" / "out_vehicle")],
+            "expect": ["vehicle.missing_node"],
+        },
+        {
+            "name": "missing_start_finish",
+            "src": TRACK_BLEND,
+            "mutation": "bpy.data.objects.remove(bpy.data.objects['START_FINISH'])",
+            "script": "export_track.py",
+            "args": ["--id", "bad_track", "--out", str(tmp / "negative" / "out_track")],
+            "expect": ["track.start_finish_count"],
+        },
+        {
+            "name": "twist_mode_minimum",
+            "src": TRACK_BLEND,
+            "mutation": "bpy.data.objects['Track_Centerline'].data.twist_mode = 'MINIMUM'",
+            "script": "export_track.py",
+            "args": ["--id", "bad_track", "--out", str(tmp / "negative" / "out_track")],
+            "expect": ["track.twist_mode"],
+        },
+        {
+            "name": "negative_instance_scale",
+            "src": TRACK_BLEND,
+            "mutation": "bpy.data.objects['TreePalm_00_L'].scale.x = -1.0",
+            "script": "export_track.py",
+            "args": ["--id", "bad_track", "--out", str(tmp / "negative" / "out_track")],
+            "expect": ["track.instance_negative_scale"],
+        },
+        {
+            "name": "invalid_trigger_type",
+            "src": TRACK_BLEND,
+            "mutation": "bpy.data.objects['CHECKPOINT_1']['trigger_type'] = 'TELEPORTER'",
+            "script": "export_track.py",
+            "args": ["--id", "bad_track", "--out", str(tmp / "negative" / "out_track")],
+            "expect": ["track.trigger_type_invalid"],
+        },
+        {
+            "name": "hat_bad_over_budget",
+            "src": PROPS_DIR / "hat_crown.blend",
+            "mutation": (
+                "ob = bpy.data.objects['hat_crown']\n"
+                "bpy.context.view_layer.objects.active = ob\n"
+                "ob.select_set(True)\n"
+                "bpy.ops.object.mode_set(mode='EDIT')\n"
+                "bpy.ops.mesh.select_all(action='SELECT')\n"
+                "bpy.ops.mesh.subdivide()\n"
+                "bpy.ops.mesh.subdivide()\n"
+                "bpy.ops.object.mode_set(mode='OBJECT')"
+            ),
+            "script": "export_prop.py",
+            "args": ["--id", "hat_bad", "--origin", "bottom", "--out", str(tmp / "negative" / "out_props")],
+            "expect": ["common.tri_budget_exceeded", "hat_bad"],
+        },
+    ]
+
+    for case in cases:
+        mutated = mutate_blend(tmp, case["name"], case["src"], case["mutation"])
+        code, out = run_blender(mutated, SCRIPTS_DIR / case["script"], case["args"])
+        missing_msgs = [msg for msg in case["expect"] if msg not in out]
+        has_error_line = "[ERROR]" in out
+        runner.check(
+            f"negative {case['name']}: exit code 1 + ERROR {case['expect']}",
+            code == 1 and has_error_line and not missing_msgs,
+            f"exit={code} missing={missing_msgs} output={out[-600:]}",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+
+def main() -> int:
+    print(f"[test_pipeline] Blender: {BLENDER}")
+    if not Path(BLENDER).exists():
+        print(f"[test_pipeline] ERROR: Blender executable not found: {BLENDER}")
+        return 2
+    ensure_samples()
+
+    runner = TestRunner()
+    with tempfile.TemporaryDirectory(prefix="cycle_racing_t03_") as tmp_str:
+        tmp = Path(tmp_str)
+        print(f"[test_pipeline] temp export dir: {tmp}")
+        test_vehicle(runner, tmp)
+        test_track(runner, tmp)
+        test_props(runner, tmp)
+        test_negatives(runner, tmp)
+
+    print()
+    if runner.failed:
+        print(f"PIPELINE TESTS FAILED: {len(runner.failed)} failed, {runner.passed} passed")
+        for name, detail in runner.failed:
+            print(f"  - {name}")
+        return 1
+    print(f"ALL PIPELINE TESTS PASSED ({runner.passed} checks)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

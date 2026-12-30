@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "graybox_road",
+  "displayName": "灰盒公路车",
+  "modelFile": "vehicle.glb",
+  "stats": {
+    "triangles": 860,
+    "bones": 19
+  },
+  "metrics": {
+    "wheelRadiusFront": 0.34,
+    "wheelRadiusRear": 0.34,
+    "wheelbase": 1.1,
+    "crankCenter": [
+      0.0,
+      0.3,
+      -0.05
+    ],
+    "length": 1.78,
+    "height": 1.55
+  },
+  "nodes": {
+    "root": "Bike_Root",
+    "wheelFront": "Wheel_Front",
+    "wheelRear": "Wheel_Rear",
+    "forkHandlebar": "Fork_Handlebar",
+    "crankset": "Crankset",
+    "mountHat": "Mount_Hat",
+    "mountFxBoost": "Mount_FX_Boost"
+  },
+  "teamColorMaterial": "MAT_TeamColor",
+  "animations": {
+    "Pedal_Sit": {
+      "duration": 1.0,
+      "loop": true,
+      "baseSpeedRef": 14.0
+    },
+    "Pedal_Sprint": {
+      "duration": 0.667,
+      "loop": true,
+      "baseSpeedRef": 20.0
+    },
+    "Aero_Tuck": {
+      "duration": 0.5,
+      "loop": true
+    },
+    "Jump_Air": {
+      "duration": 0.8,
+      "loop": false
+    },
+    "Hit_Spin": {
+      "duration": 1.0,
+      "loop": false
+    },
+    "Celebrate": {
+      "duration": 1.5,
+      "loop": true
+    }
+  }
+}

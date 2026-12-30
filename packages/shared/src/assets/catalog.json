@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-30T13:20:15.054Z",
+  "vehicles": [
+    {
+      "id": "graybox_road",
+      "displayName": "灰盒公路车",
+      "modelUrl": "/assets/vehicles/graybox_road/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/graybox_road/manifest.json",
+      "triangles": 860
+    }
+  ],
+  "tracks": [
+    {
+      "id": "graybox_oval",
+      "displayName": "灰盒测试环道",
+      "modelUrl": "/assets/tracks/graybox_oval/track.glb",
+      "metaUrl": "/assets/tracks/graybox_oval/meta.json",
+      "totalLength": 994.6072,
+      "defaultLaps": 2,
+      "skyPreset": "sunny_day"
+    }
+  ],
+  "props": {
+    "items": [
+      {
+        "id": "item_banana",
+        "modelUrl": "/assets/props/item_banana.glb"
+      },
+      {
+        "id": "item_box",
+        "modelUrl": "/assets/props/item_box.glb"
+      },
+      {
+        "id": "item_cone",
+        "modelUrl": "/assets/props/item_cone.glb"
+      }
+    ],
+    "hats": [
+      {
+        "id": "hat_crown",
+        "modelUrl": "/assets/props/hat_crown.glb"
+      }
+    ],
+    "decor": [
+      {
+        "id": "lamp_post",
+        "modelUrl": "/assets/props/lamp_post.glb"
+      },
+      {
+        "id": "tree_palm",
+        "modelUrl": "/assets/props/tree_palm.glb"
+      }
+    ]
+  }
+}
