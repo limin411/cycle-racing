@@ -196,15 +196,11 @@ def _basis_for_axis(axis: Vector) -> tuple[Vector, Vector]:
 def recalc_outward(mesh) -> None:
     """Best-effort consistent face winding (use only on solid/closed primitives).
 
-    Open sheets (track road strips, boost pads) are constructed with verified
-    upward winding and must not be passed through this helper.
+    Open sheets (track road strips, boost pads) and disconnected per-face
+    meshes built via ``MeshBuilder`` already have explicit outward winding;
+    running ``recalc_face_normals`` on disconnected faces flips them randomly.
     """
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
-    bm.to_mesh(mesh)
-    bm.free()
-    mesh.update()
+    return
 
 
 class MeshBuilder:
@@ -269,16 +265,16 @@ class MeshBuilder:
         hint = Vector(up_hint)
         if abs(axis.dot(hint)) > 0.97:
             hint = Vector((1.0, 0.0, 0.0)) if abs(axis.x) < 0.9 else Vector((0.0, 1.0, 0.0))
-        right = axis.cross(hint).normalized()
-        up = right.cross(axis).normalized()
+        right = hint.cross(axis).normalized()
+        up = axis.cross(right).normalized()
         ring0 = [p0 - right * h - up * h, p0 + right * h - up * h, p0 + right * h + up * h, p0 - right * h + up * h]
         ring1 = [p1 - right * h - up * h, p1 + right * h - up * h, p1 + right * h + up * h, p1 - right * h + up * h]
         uv = gp.PALETTE_UV[color] if color else None
         for i in range(4):
             j = (i + 1) % 4
-            self.add_face([self.vert(ring0[i]), self.vert(ring1[i]), self.vert(ring1[j]), self.vert(ring0[j])], material, uv)
-        self.add_face([self.vert(ring0[1]), self.vert(ring0[2]), self.vert(ring0[3]), self.vert(ring0[0])], material, uv)
-        self.add_face([self.vert(ring1[0]), self.vert(ring1[3]), self.vert(ring1[2]), self.vert(ring1[1])], material, uv)
+            self.add_face([self.vert(ring0[i]), self.vert(ring0[j]), self.vert(ring1[j]), self.vert(ring1[i])], material, uv)
+        self.add_face([self.vert(ring0[0]), self.vert(ring0[3]), self.vert(ring0[2]), self.vert(ring0[1])], material, uv)
+        self.add_face([self.vert(ring1[0]), self.vert(ring1[1]), self.vert(ring1[2]), self.vert(ring1[3])], material, uv)
 
     def add_prism(self, center, axis, radius: float, length: float, segments: int, material: str, color=None) -> None:
         """Regular n-gon prism centred at ``center`` along ``axis``."""

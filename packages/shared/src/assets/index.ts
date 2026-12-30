@@ -1,0 +1,71 @@
+/**
+ * Asset catalog + track meta loaders (static JSON imports).
+ *
+ * JSON imports use the import attribute `with { type: "json" }` so both
+ * Node 24 ESM (`tsc` output in NodeNext mode) and Vite/Vitest bundles resolve
+ * them natively.  Zero DOM / Node runtime dependencies.
+ */
+
+import catalogJson from './catalog.json' with { type: 'json' };
+import grayboxOvalMetaJson from './tracks/graybox_oval.meta.json' with { type: 'json' };
+
+import type { TrackMeta } from '../track/spline.js';
+
+export interface VehicleCatalogEntry {
+  id: string;
+  displayName: string;
+  modelUrl: string;
+  manifestUrl: string;
+  triangles: number;
+}
+
+export interface TrackCatalogEntry {
+  id: string;
+  displayName: string;
+  modelUrl: string;
+  metaUrl: string;
+  totalLength: number;
+  defaultLaps: number;
+  skyPreset: string;
+}
+
+export interface PropCatalogEntry {
+  id: string;
+  modelUrl: string;
+}
+
+export interface AssetCatalog {
+  schemaVersion: number;
+  generatedAt: string;
+  vehicles: VehicleCatalogEntry[];
+  tracks: TrackCatalogEntry[];
+  props: {
+    items: PropCatalogEntry[];
+    hats: PropCatalogEntry[];
+    decor: PropCatalogEntry[];
+  };
+}
+
+const CATALOG = catalogJson as unknown as AssetCatalog;
+
+const TRACK_METAS: Record<string, TrackMeta> = {
+  graybox_oval: grayboxOvalMetaJson as unknown as TrackMeta,
+};
+
+/** List of track ids bundled with static metadata loaders. */
+export const STATIC_TRACK_IDS: readonly string[] = Object.keys(TRACK_METAS);
+
+/** Return the parsed asset catalog (schemaVersion 1). */
+export function getCatalog(): AssetCatalog {
+  return CATALOG;
+}
+
+/** Return parsed track metadata by id; throws for unknown tracks. */
+export function getTrackMeta(trackId: string): TrackMeta {
+  if (!Object.hasOwn(TRACK_METAS, trackId)) {
+    throw new Error(
+      `Unknown track id "${trackId}" (available: ${Object.keys(TRACK_METAS).join(', ')})`,
+    );
+  }
+  return TRACK_METAS[trackId];
+}

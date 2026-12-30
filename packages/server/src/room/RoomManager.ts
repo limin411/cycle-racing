@@ -1,0 +1,1202 @@
+/**
+ * Authoritative room state machine and arcade simulation driver (02 §3.2–3.3, §4.3).
+ *
+ * Phase flow: lobby -> countdown -> racing -> results -> lobby (or results -> countdown
+ * on rematch).  The class is transport-agnostic: `receive(client, rawMessage)` accepts
+ * raw JSON strings (from WebSocket) or plain objects, `disconnect(client)` handles
+ * socket closes, and `tick(nowMs?)` is a deterministic manual simulation driver used
+ * by unit tests and by the real interval driver (`start()`).
+ */
+
+import { randomBytes } from 'node:crypto';
+
+import {
+  BOOST_START_BURST_SEC,
+  BOOST_START_STALL_SEC,
+  BOOST_START_WINDOW_MS,
+  DEFAULT_ROOM_CONFIG,
+  DEFAULT_TRACK_ID,
+  DISCONNECT_TIMEOUT_SEC,
+  FILL_TO_RACERS_OPTIONS,
+  FINISH_GRACE_SEC,
+  MAX_LAPS,
+  MAX_RACERS,
+  MIN_LAPS,
+  TICK_RATE,
+  TEAM_COLORS,
+  createStartGrid,
+  getCatalog,
+  getTrackMeta,
+  resolveRacerCollisions,
+  stepRacer,
+  rankRacers,
+  type BoxState,
+  type C2SMessage,
+  type ItemId,
+  type PartyAward,
+  type PlayerInput,
+  type PlayerRole,
+  type RaceResultRow,
+  type RacerSnapshot,
+  type RacerState,
+  type RoomConfig,
+  type RoomPhase,
+  type RoomPlayer,
+  type RoomState,
+  type S2CMessage,
+  type TrackMeta,
+  type WorldHazard,
+} from '@cycle-racing/shared';
+
+export interface RoomClient {
+  send(message: S2CMessage): void;
+}
+
+export interface RoomManagerOptions {
+  /** Injectable wall clock (ms since epoch); defaults to Date.now. */
+  now?: () => number;
+  lanUrl?: string;
+  /** Countdown duration before GO! (default 3000 ms; tests may shorten). */
+  countdownMs?: number;
+  /** Physics tick rate (default TICK_RATE = 30 Hz). */
+  tickRate?: number;
+  /** Snapshot broadcast interval (default 50 ms = 20 Hz). */
+  snapshotIntervalMs?: number;
+  /** Automatically start the real setInterval driver (index.ts passes true). */
+  autoStart?: boolean;
+}
+
+interface PlayerRecord {
+  id: string;
+  token: string;
+  joinedAt: number;
+  player: RoomPlayer;
+  client?: RoomClient;
+  lastInput: PlayerInput;
+  boostPressAt: number | null;
+  disconnectHandled: boolean;
+}
+
+const ITEM_BOX_RESPAWN_MS = 4000;
+const SNAPSHOT_INTERVAL_MS_DEFAULT = 50;
+const DEFAULT_HAT_ID = 'hat_crown';
+
+function defaultInput(seq = 0, itemUseSeq = 0): PlayerInput {
+  return { seq, steer: 0, throttle: 1, brake: 0, boost: 0, itemUseSeq };
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export class RoomManager {
+  private readonly nowFn: () => number;
+  private readonly lanUrl: string;
+  private readonly countdownMs: number;
+  private readonly tickRate: number;
+  private readonly stepMs: number;
+  private readonly snapshotIntervalMs: number;
+
+  private readonly records = new Map<string, PlayerRecord>();
+  private readonly clientToPlayer = new Map<RoomClient, string>();
+
+  private phase: RoomPhase = 'lobby';
+  private config: RoomConfig = { ...DEFAULT_ROOM_CONFIG };
+  private activeTrackId: string = DEFAULT_ROOM_CONFIG.trackId;
+  private raceStartedAtServerTime: number | undefined;
+  private finishDeadlineServerTime: number | undefined;
+  private startAtServerTime: number | undefined;
+
+  private racers: RacerState[] = [];
+  private itemBoxes: BoxState[] = [];
+  private worldItems: WorldHazard[] = [];
+  private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[] } | undefined;
+  private prevBoostPad = new Map<string, boolean>();
+  private prevLap = new Map<string, number>();
+  private prevFinished = new Map<string, boolean>();
+
+  private playerSeq = 0;
+  private seedSeq = 0;
+  private lastNowMs: number;
+  private raceAccMs = 0;
+  private raceClockMs = 0;
+  private snapshotAccMs = 0;
+
+  private interval: ReturnType<typeof setInterval> | null = null;
+  private disposed = false;
+
+  constructor(options: RoomManagerOptions = {}) {
+    this.nowFn = options.now ?? (() => Date.now());
+    this.lanUrl = options.lanUrl ?? 'http://localhost:3000';
+    this.countdownMs = options.countdownMs ?? 3000;
+    this.tickRate = options.tickRate ?? TICK_RATE;
+    this.stepMs = 1000 / this.tickRate;
+    this.snapshotIntervalMs = options.snapshotIntervalMs ?? SNAPSHOT_INTERVAL_MS_DEFAULT;
+    this.lastNowMs = this.nowFn();
+    if (options.autoStart) this.start();
+  }
+
+  // -------------------------------------------------------------------------
+  // Public transport surface
+  // -------------------------------------------------------------------------
+
+  /** Handle a raw client message (JSON string, Buffer, or already-parsed object). */
+  receive(client: RoomClient, raw: unknown): void {
+    let message: unknown = raw;
+    if (typeof raw === 'string' || Buffer.isBuffer(raw)) {
+      const text = typeof raw === 'string' ? raw : raw.toString('utf8');
+      try {
+        message = JSON.parse(text);
+      } catch {
+        this.sendError(client, 'invalid_json', 'Malformed JSON message');
+        return;
+      }
+    }
+    if (!isRecord(message) || typeof message.type !== 'string') {
+      this.sendError(client, 'invalid_message', 'Message must be an object with a string type');
+      return;
+    }
+    const type = message.type;
+    const record = this.recordForClient(client);
+    switch (type) {
+      case 'join':
+        this.handleJoin(client, message);
+        break;
+      case 'reconnect':
+        this.handleReconnect(client, message);
+        break;
+      case 'ping':
+        this.send(client, {
+          type: 'pong',
+          clientTime: finiteOr(message.clientTime, 0),
+          serverTime: this.now(),
+        });
+        break;
+      case 'select_vehicle':
+        this.handleSelectVehicle(client, record, message);
+        break;
+      case 'ready':
+        this.handleReady(client, record, message);
+        break;
+      case 'room_config':
+        this.handleRoomConfig(client, record, message);
+        break;
+      case 'start_race':
+        this.handleStartRace(client, record);
+        break;
+      case 'rematch':
+        this.handleRematch(client, record);
+        break;
+      case 'return_to_lobby':
+        this.handleReturnToLobby(client, record);
+        break;
+      case 'input':
+        this.handleInput(client, record, message);
+        break;
+      default:
+        this.sendError(client, 'invalid_message', `Unknown message type "${type}"`);
+    }
+  }
+
+  /** Handle a transport disconnect (WebSocket close/error). */
+  disconnect(client: RoomClient): void {
+    this.handleDisconnect(client);
+  }
+
+  /** Start the real interval driver (30 Hz tick accumulation). */
+  start(): void {
+    if (this.disposed || this.interval) return;
+    this.interval = setInterval(() => this.tick(), Math.max(5, Math.round(this.stepMs)));
+    this.interval.unref?.();
+  }
+
+  /** Stop the real interval driver. */
+  stop(): void {
+    if (this.interval) {
+      clearInterval(this.interval);
+      this.interval = null;
+    }
+  }
+
+  /** Clear all timers and permanently stop the manager. */
+  dispose(): void {
+    this.stop();
+    this.disposed = true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Introspection (tests / debugging)
+  // -------------------------------------------------------------------------
+
+  getRoomState(): RoomState {
+    const players = [...this.records.values()]
+      .map((record) => ({ ...record.player }))
+      .sort((a, b) => {
+        const ra = this.records.get(a.id);
+        const rb = this.records.get(b.id);
+        return (ra?.joinedAt ?? 0) - (rb?.joinedAt ?? 0) || a.id.localeCompare(b.id);
+      });
+    const state: RoomState = {
+      phase: this.phase,
+      config: { ...this.config },
+      players,
+      activeTrackId: this.activeTrackId,
+    };
+    if (this.raceStartedAtServerTime !== undefined) {
+      state.raceStartedAtServerTime = this.raceStartedAtServerTime;
+    }
+    if (this.finishDeadlineServerTime !== undefined) {
+      state.finishDeadlineServerTime = this.finishDeadlineServerTime;
+    }
+    return state;
+  }
+
+  getPhase(): RoomPhase {
+    return this.phase;
+  }
+
+  getRacers(): RacerState[] {
+    return this.racers;
+  }
+
+  getItemBoxes(): BoxState[] {
+    return this.itemBoxes;
+  }
+
+  getServerTime(): number {
+    return this.now();
+  }
+
+  // -------------------------------------------------------------------------
+  // Internal helpers
+  // -------------------------------------------------------------------------
+
+  private now(): number {
+    return this.nowFn();
+  }
+
+  private send(client: RoomClient | undefined, message: S2CMessage): void {
+    if (!client) return;
+    try {
+      client.send(message);
+    } catch {
+      // Client transport errors are isolated so one bad socket cannot crash the room.
+    }
+  }
+
+  private sendError(client: RoomClient | undefined, code: string, message: string): void {
+    this.send(client, { type: 'error', code, message });
+  }
+
+  private broadcast(message: S2CMessage): void {
+    for (const record of this.records.values()) {
+      if (record.client) this.send(record.client, message);
+    }
+  }
+
+  private broadcastRoomUpdate(): void {
+    this.broadcast({ type: 'room_update', room: this.getRoomState() });
+  }
+
+  private recordForClient(client: RoomClient): PlayerRecord | undefined {
+    const id = this.clientToPlayer.get(client);
+    return id ? this.records.get(id) : undefined;
+  }
+
+  private recordForPlayer(playerId: string): PlayerRecord | undefined {
+    return this.records.get(playerId);
+  }
+
+  private racerFor(playerId: string): RacerState | undefined {
+    return this.racers.find((racer) => racer.id === playerId);
+  }
+
+  private ensureHost(now: number): boolean {
+    const connected = [...this.records.values()]
+      .filter((record) => record.player.connected && !record.player.isAi)
+      .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
+    const currentHost = connected.find((record) => record.player.isHost);
+    if (currentHost) return false;
+    let changed = false;
+    for (const record of this.records.values()) {
+      if (record.player.isHost) {
+        record.player.isHost = false;
+        changed = true;
+      }
+    }
+    if (connected.length > 0) {
+      connected[0].player.isHost = true;
+      changed = true;
+    }
+    void now;
+    return changed;
+  }
+
+  // -------------------------------------------------------------------------
+  // C2S handlers: lobby & config
+  // -------------------------------------------------------------------------
+
+  private handleJoin(client: RoomClient, message: Record<string, unknown>): void {
+    if (this.clientToPlayer.has(client)) {
+      this.sendError(client, 'already_joined', 'This connection has already joined the room');
+      return;
+    }
+    const now = this.now();
+    if (this.phase === 'lobby') {
+      const racerCount = [...this.records.values()].filter(
+        (record) => record.player.role === 'racer',
+      ).length;
+      if (racerCount >= MAX_RACERS) {
+        this.sendError(client, 'room_full', `Room is full (max ${MAX_RACERS} racers)`);
+        return;
+      }
+    }
+    const rawName = typeof message.name === 'string' ? message.name.trim().slice(0, 24) : '';
+    const name = rawName || `Player${this.records.size + 1}`;
+    const rawColor = typeof message.color === 'string' ? message.color.trim() : '';
+    const color = /^#[0-9a-fA-F]{6}$/.test(rawColor)
+      ? rawColor
+      : TEAM_COLORS[this.records.size % TEAM_COLORS.length];
+    const hatId =
+      typeof message.hatId === 'string' ? message.hatId.trim().slice(0, 40) : DEFAULT_HAT_ID;
+    const device = message.device === 'mobile' ? 'mobile' : 'pc';
+
+    const id = `p${++this.playerSeq}`;
+    const token = randomBytes(16).toString('hex');
+    const role: PlayerRole = this.phase === 'lobby' ? 'racer' : 'spectator';
+    const anyOnlineHost = [...this.records.values()].some(
+      (record) => record.player.isHost && record.player.connected,
+    );
+    // A new joiner becomes host when nobody online holds the host role in the
+    // lobby (racers) OR on the results screen (spectator-host can rematch/return).
+    const canClaimHost =
+      !anyOnlineHost && (this.phase === 'lobby' || this.phase === 'results');
+    const isHost = canClaimHost;
+    if (isHost) {
+      for (const other of this.records.values()) other.player.isHost = false;
+    }
+    const defaultVehicle = getCatalog().vehicles[0]?.id ?? 'graybox_road';
+
+    const player: RoomPlayer = {
+      id,
+      name,
+      color,
+      hatId,
+      vehicleId: defaultVehicle,
+      device,
+      role,
+      isHost,
+      isAi: false,
+      ready: false,
+      connected: true,
+    };
+    const record: PlayerRecord = {
+      id,
+      token,
+      joinedAt: now,
+      player,
+      client,
+      lastInput: defaultInput(),
+      boostPressAt: null,
+      disconnectHandled: false,
+    };
+    this.records.set(id, record);
+    this.clientToPlayer.set(client, id);
+
+    this.send(client, {
+      type: 'welcome',
+      playerId: id,
+      reconnectToken: token,
+      isHost,
+      role,
+      room: this.getRoomState(),
+      lanUrl: this.lanUrl,
+      serverTime: now,
+    });
+
+    // Mid-race joiners become spectators and immediately receive live state.
+    if (this.phase === 'countdown' || this.phase === 'racing') {
+      this.sendCountdownState(client);
+      this.send(client, this.buildSnapshotMessage(now));
+    } else if (this.phase === 'results' && this.lastResult) {
+      this.send(client, { type: 'race_result', ...this.lastResult });
+    }
+    this.broadcastRoomUpdate();
+  }
+
+  private handleReconnect(client: RoomClient, message: Record<string, unknown>): void {
+    if (this.clientToPlayer.has(client)) {
+      this.sendError(client, 'already_joined', 'This connection has already joined the room');
+      return;
+    }
+    const playerId = typeof message.playerId === 'string' ? message.playerId : '';
+    const token = typeof message.reconnectToken === 'string' ? message.reconnectToken : '';
+    const record = this.recordForPlayer(playerId);
+    if (!record || !token || record.token !== token) {
+      this.sendError(client, 'invalid_reconnect', 'Invalid playerId or reconnectToken');
+      return;
+    }
+    const now = this.now();
+    if (record.client && record.client !== client) {
+      this.clientToPlayer.delete(record.client);
+    }
+    record.client = client;
+    this.clientToPlayer.set(client, record.id);
+    record.player.connected = true;
+    delete record.player.disconnectedAt;
+    record.disconnectHandled = false;
+    const racer = this.racerFor(record.id);
+    if (racer) racer.connected = true;
+    // Reset input sequence baseline so a reloaded client (seq restarting near 0)
+    // regains control immediately instead of being ignored as stale input.
+    record.lastInput = defaultInput();
+    record.boostPressAt = null;
+    if (racer) {
+      racer.lastProcessedSeq = 0;
+      racer.lastItemUseSeq = 0;
+    }
+    // If the room lost its online host (e.g. everyone closed tabs at results),
+    // promote the earliest connected human so rematch/return_to_lobby stays reachable.
+    this.ensureHost(now);
+
+    this.send(client, {
+      type: 'welcome',
+      playerId: record.id,
+      reconnectToken: record.token,
+      isHost: record.player.isHost,
+      role: record.player.role,
+      room: this.getRoomState(),
+      lanUrl: this.lanUrl,
+      serverTime: now,
+    });
+    if (this.phase === 'countdown' || this.phase === 'racing') {
+      this.sendCountdownState(client);
+      this.send(client, this.buildSnapshotMessage(now));
+    } else if (this.phase === 'results' && this.lastResult) {
+      this.send(client, { type: 'race_result', ...this.lastResult });
+    }
+    this.broadcastRoomUpdate();
+  }
+
+  private sendCountdownState(client: RoomClient): void {
+    if (this.phase !== 'countdown' || this.startAtServerTime === undefined) return;
+    this.send(client, {
+      type: 'race_countdown',
+      startAtServerTime: this.startAtServerTime,
+      countdownMs: this.countdownMs,
+      trackId: this.activeTrackId,
+      seed: this.seedSeq,
+    });
+  }
+
+  private handleSelectVehicle(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room before selecting a vehicle');
+      return;
+    }
+    if (this.phase !== 'lobby' && this.phase !== 'results') {
+      this.sendError(client, 'invalid_phase', 'Cannot change vehicle during an active race');
+      return;
+    }
+    const vehicleId = typeof message.vehicleId === 'string' ? message.vehicleId.trim() : '';
+    const vehicles = getCatalog().vehicles;
+    if (!vehicleId || (vehicles.length > 0 && !vehicles.some((v) => v.id === vehicleId))) {
+      this.sendError(client, 'invalid_vehicle', `Unknown vehicle id "${vehicleId}"`);
+      return;
+    }
+    record.player.vehicleId = vehicleId;
+    this.broadcastRoomUpdate();
+  }
+
+  private handleReady(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room before readying up');
+      return;
+    }
+    if (typeof message.ready !== 'boolean') {
+      this.sendError(client, 'invalid_message', 'ready must be a boolean');
+      return;
+    }
+    if (this.phase !== 'lobby') {
+      this.sendError(client, 'invalid_phase', 'Ready state can only change in the lobby');
+      return;
+    }
+    record.player.ready = message.ready;
+    this.broadcastRoomUpdate();
+  }
+
+  private handleRoomConfig(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room before changing configuration');
+      return;
+    }
+    if (!record.player.isHost) {
+      this.sendError(client, 'not_host', 'Only the host can change room configuration');
+      return;
+    }
+    if (this.phase !== 'lobby') {
+      this.sendError(client, 'invalid_phase', 'Room configuration can only change in the lobby');
+      return;
+    }
+    const trackId = message.trackId;
+    const laps = message.laps;
+    const itemsEnabled = message.itemsEnabled;
+    const fillToRacers = message.fillToRacers;
+    const rubberBand = message.rubberBand;
+    let trackValid = false;
+    if (typeof trackId === 'string' && trackId.length > 0) {
+      try {
+        getTrackMeta(trackId);
+        trackValid = true;
+      } catch {
+        trackValid = false;
+      }
+    }
+    const lapsValid =
+      typeof laps === 'number' && Number.isInteger(laps) && laps >= MIN_LAPS && laps <= MAX_LAPS;
+    const fillValid =
+      typeof fillToRacers === 'number' &&
+      Number.isInteger(fillToRacers) &&
+      (FILL_TO_RACERS_OPTIONS as readonly number[]).includes(fillToRacers);
+    if (
+      !trackValid ||
+      !lapsValid ||
+      typeof itemsEnabled !== 'boolean' ||
+      !fillValid ||
+      typeof rubberBand !== 'boolean'
+    ) {
+      this.sendError(client, 'invalid_room_config', 'Invalid room configuration values');
+      return;
+    }
+    this.config = {
+      trackId: trackId as string,
+      laps: laps as number,
+      itemsEnabled: itemsEnabled as boolean,
+      fillToRacers: fillToRacers as number,
+      rubberBand: rubberBand as boolean,
+    };
+    this.broadcastRoomUpdate();
+  }
+
+  private handleStartRace(client: RoomClient, record: PlayerRecord | undefined): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room before starting a race');
+      return;
+    }
+    if (!record.player.isHost) {
+      this.sendError(client, 'not_host', 'Only the host can start the race');
+      return;
+    }
+    if (this.phase !== 'lobby') {
+      this.sendError(client, 'invalid_phase', 'Race can only start from the lobby');
+      return;
+    }
+    const participants = [...this.records.values()]
+      .filter((entry) => entry.player.role === 'racer' && entry.player.connected)
+      .slice(0, MAX_RACERS);
+    if (participants.length === 0) {
+      this.sendError(client, 'not_enough_racers', 'At least one connected racer is required');
+      return;
+    }
+    this.beginCountdown(participants, this.now());
+  }
+
+  private handleRematch(client: RoomClient, record: PlayerRecord | undefined): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room first');
+      return;
+    }
+    if (!record.player.isHost) {
+      this.sendError(client, 'not_host', 'Only the host can start a rematch');
+      return;
+    }
+    if (this.phase !== 'results') {
+      this.sendError(client, 'invalid_phase', 'Rematch is only available from the results screen');
+      return;
+    }
+    const now = this.now();
+    this.promoteSpectatorsAndDropDisconnected(now);
+    const participants = [...this.records.values()]
+      .filter((entry) => entry.player.role === 'racer' && entry.player.connected)
+      .slice(0, MAX_RACERS);
+    if (participants.length === 0) {
+      this.sendError(client, 'not_enough_racers', 'At least one connected racer is required');
+      return;
+    }
+    this.beginCountdown(participants, now);
+  }
+
+  private handleReturnToLobby(client: RoomClient, record: PlayerRecord | undefined): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room first');
+      return;
+    }
+    if (!record.player.isHost) {
+      this.sendError(client, 'not_host', 'Only the host can return to the lobby');
+      return;
+    }
+    if (this.phase !== 'results') {
+      this.sendError(client, 'invalid_phase', 'Return to lobby is only available from the results screen');
+      return;
+    }
+    const now = this.now();
+    this.promoteSpectatorsAndDropDisconnected(now);
+    this.phase = 'lobby';
+    this.racers = [];
+    this.itemBoxes = [];
+    this.worldItems = [];
+    this.lastResult = undefined;
+    this.finishDeadlineServerTime = undefined;
+    this.raceStartedAtServerTime = undefined;
+    this.startAtServerTime = undefined;
+    this.activeTrackId = this.config.trackId;
+    this.broadcastRoomUpdate();
+  }
+
+  private handleInput(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room before sending input');
+      return;
+    }
+    const data = message.data;
+    if (!isRecord(data)) {
+      this.sendError(client, 'invalid_input', 'input.data must be an object');
+      return;
+    }
+    const seq = data.seq;
+    const steer = data.steer;
+    const throttle = data.throttle;
+    const brake = data.brake;
+    const boost = data.boost;
+    const itemUseSeq = data.itemUseSeq;
+    const isBit = (v: unknown) => v === 0 || v === 1;
+    if (
+      typeof seq !== 'number' ||
+      !Number.isFinite(seq) ||
+      typeof steer !== 'number' ||
+      !Number.isFinite(steer) ||
+      !isBit(throttle) ||
+      !isBit(brake) ||
+      !isBit(boost) ||
+      typeof itemUseSeq !== 'number' ||
+      !Number.isFinite(itemUseSeq) ||
+      itemUseSeq < 0
+    ) {
+      this.sendError(client, 'invalid_input', 'Invalid player input payload');
+      return;
+    }
+    const normalized: PlayerInput = {
+      seq,
+      steer: clamp(steer, -1, 1),
+      throttle: throttle as 0 | 1,
+      brake: brake as 0 | 1,
+      boost: boost as 0 | 1,
+      itemUseSeq,
+    };
+    // Countdown boost-start window: latch the first boost press timestamp.
+    if (this.phase === 'countdown' && normalized.boost === 1 && record.boostPressAt === null) {
+      record.boostPressAt = this.now();
+    }
+    // Stale or duplicate input sequence: keep the newest state, but never lose a newer itemUseSeq.
+    if (record.lastInput.seq > 0 && normalized.seq <= record.lastInput.seq) {
+      if (normalized.itemUseSeq > record.lastInput.itemUseSeq) {
+        record.lastInput = { ...record.lastInput, itemUseSeq: normalized.itemUseSeq };
+      }
+      return;
+    }
+    record.lastInput = normalized;
+  }
+
+  private handleDisconnect(client: RoomClient): void {
+    const record = this.recordForClient(client);
+    if (!record) return;
+    const now = this.now();
+    this.clientToPlayer.delete(client);
+    record.client = undefined;
+    record.player.connected = false;
+    record.player.disconnectedAt = now;
+    const racer = this.racerFor(record.id);
+    if (racer) racer.connected = false;
+
+    if (this.phase === 'lobby') {
+      // Lobby: remove immediately and transfer host right away if needed.
+      this.records.delete(record.id);
+      if (record.player.isHost) this.ensureHost(now);
+      this.broadcastRoomUpdate();
+      return;
+    }
+    if (this.phase === 'results') {
+      // Results: keep row for the leaderboard, transfer host immediately if host left.
+      if (record.player.isHost) this.ensureHost(now);
+      this.broadcastRoomUpdate();
+      return;
+    }
+    // Countdown / racing: hold seat on AI auto-cruise for DISCONNECT_TIMEOUT_SEC;
+    // host migration happens in checkDisconnectTimeouts once the timeout expires.
+    this.broadcastRoomUpdate();
+  }
+
+  private checkDisconnectTimeouts(serverNow: number): void {
+    let changed = false;
+    for (const record of this.records.values()) {
+      if (record.player.connected || record.disconnectHandled) continue;
+      const disconnectedAt = record.player.disconnectedAt;
+      if (disconnectedAt === undefined) continue;
+      if (serverNow - disconnectedAt < DISCONNECT_TIMEOUT_SEC * 1000) continue;
+      record.disconnectHandled = true;
+      if (record.player.isHost) {
+        if (this.ensureHost(serverNow)) changed = true;
+      }
+    }
+    if (changed) this.broadcastRoomUpdate();
+  }
+
+  private promoteSpectatorsAndDropDisconnected(now: number): void {
+    for (const [id, record] of [...this.records.entries()]) {
+      if (!record.player.connected) {
+        this.records.delete(id);
+        if (record.client) this.clientToPlayer.delete(record.client);
+      }
+    }
+    let racerCount = 0;
+    for (const record of this.records.values()) {
+      if (record.player.role === 'racer') racerCount += 1;
+    }
+    for (const record of this.records.values()) {
+      if (record.player.role === 'spectator' && racerCount < MAX_RACERS) {
+        record.player.role = 'racer';
+        racerCount += 1;
+      }
+      record.player.ready = false;
+    }
+    this.ensureHost(now);
+  }
+
+  // -------------------------------------------------------------------------
+  // Simulation & round lifecycle
+  // -------------------------------------------------------------------------
+
+  /** Manual simulation driver: advance fixed steps & emit snapshots up to `nowOverride`. */
+  tick(nowOverride?: number): void {
+    const now = nowOverride ?? this.now();
+    if (now <= this.lastNowMs) return;
+    let cursor = this.lastNowMs;
+    const target = now;
+    this.lastNowMs = now;
+
+    if (this.phase === 'countdown' && this.startAtServerTime !== undefined) {
+      const goTime = this.startAtServerTime;
+      this.checkDisconnectTimeouts(target);
+      if (target >= goTime) {
+        this.emitTimedSnapshots(cursor, goTime, goTime);
+        this.beginRacing(goTime);
+        cursor = goTime;
+      } else {
+        this.emitTimedSnapshots(cursor, target, target);
+        return;
+      }
+    }
+
+    if (this.phase === 'racing') {
+      this.raceAccMs += Math.max(0, target - cursor);
+      const baseTime = this.startAtServerTime ?? this.raceStartedAtServerTime ?? cursor;
+      while (this.phase === 'racing' && this.raceAccMs >= this.stepMs - 1e-6) {
+        this.raceAccMs -= this.stepMs;
+        this.raceClockMs += this.stepMs;
+        const stepServerTime = baseTime + this.raceClockMs;
+        this.stepRacing(stepServerTime);
+        if (this.phase !== 'racing') break;
+        this.snapshotAccMs += this.stepMs;
+        if (this.snapshotAccMs >= this.snapshotIntervalMs - 1e-6) {
+          this.snapshotAccMs -= this.snapshotIntervalMs;
+          this.broadcast(this.buildSnapshotMessage(stepServerTime));
+        }
+      }
+      cursor = target;
+    }
+
+    if (this.phase === 'results') {
+      this.emitTimedSnapshots(cursor, target, target);
+    }
+  }
+
+  private emitTimedSnapshots(fromMs: number, toMs: number, serverTime: number): void {
+    if (toMs <= fromMs) return;
+    this.snapshotAccMs += toMs - fromMs;
+    while (this.snapshotAccMs >= this.snapshotIntervalMs - 1e-6) {
+      this.snapshotAccMs -= this.snapshotIntervalMs;
+      this.broadcast(this.buildSnapshotMessage(serverTime));
+    }
+  }
+
+  private beginRacing(goTime: number): void {
+    this.phase = 'racing';
+    this.raceStartedAtServerTime = goTime;
+    this.raceClockMs = 0;
+    this.raceAccMs = 0;
+    this.snapshotAccMs = 0;
+
+    for (const racer of this.racers) {
+      const record = this.recordForPlayer(racer.id);
+      if (!record) continue;
+      const pressedAt = record.boostPressAt;
+      if (pressedAt === null) continue;
+      if (pressedAt >= goTime - BOOST_START_WINDOW_MS) {
+        // Inside the window (including presses just after GO before this tick).
+        racer.startBurstTimer = BOOST_START_BURST_SEC;
+        this.broadcast({
+          type: 'event',
+          kind: 'boost_start',
+          payload: { playerId: racer.id },
+        });
+      } else {
+        racer.stallTimer = BOOST_START_STALL_SEC;
+        this.broadcast({
+          type: 'event',
+          kind: 'boost_stall',
+          payload: { playerId: racer.id },
+        });
+      }
+      record.boostPressAt = null;
+    }
+    this.broadcastRoomUpdate();
+  }
+
+  private updateItemBoxes(serverNow: number): void {
+    for (const box of this.itemBoxes) {
+      if (!box.active && box.respawnAtServerTime !== undefined && serverNow >= box.respawnAtServerTime) {
+        box.active = true;
+        delete box.respawnAtServerTime;
+      }
+    }
+  }
+
+  private stepRacing(stepServerTime: number): void {
+    this.checkDisconnectTimeouts(stepServerTime);
+    this.updateItemBoxes(stepServerTime);
+
+    const meta = this.metaForActiveTrack();
+    const dt = 1 / this.tickRate;
+    const laps = this.config.laps;
+
+    for (const racer of this.racers) {
+      const record = this.recordForPlayer(racer.id);
+      const disconnected = record ? !record.player.connected : false;
+      const prevLap = racer.lap;
+      const prevFinished = racer.finished;
+      const prevOnPad = this.prevBoostPad.get(racer.id) === true;
+
+      let input: PlayerInput;
+      if (disconnected) {
+        const last = record?.lastInput ?? defaultInput();
+        input = { seq: last.seq, steer: 0, throttle: 1, brake: 0, boost: 0, itemUseSeq: last.itemUseSeq };
+      } else {
+        input = record?.lastInput ?? defaultInput();
+      }
+
+      stepRacer(racer, input, meta, dt, laps, {
+        elapsedMs: Math.round(this.raceClockMs),
+        rubberBand: 1,
+      });
+      if (record) racer.connected = record.player.connected;
+
+      if (racer.lap > prevLap && racer.lap <= laps) {
+        this.broadcast({
+          type: 'event',
+          kind: 'lap_complete',
+          payload: { playerId: racer.id, lap: racer.lap, s: Number(racer.s.toFixed(2)) },
+        });
+      }
+      if (racer.onBoostPad && !prevOnPad) {
+        this.broadcast({
+          type: 'event',
+          kind: 'boost_pad',
+          payload: { playerId: racer.id, s: Number(racer.s.toFixed(2)) },
+        });
+      }
+      if (racer.finished && !prevFinished) {
+        this.broadcast({
+          type: 'event',
+          kind: 'finish',
+          payload: { playerId: racer.id, finishTimeMs: Math.round(racer.finishTimeMs ?? 0) },
+        });
+        if (this.finishDeadlineServerTime === undefined) {
+          this.finishDeadlineServerTime = stepServerTime + FINISH_GRACE_SEC * 1000;
+          this.broadcastRoomUpdate();
+        }
+      }
+
+      this.prevBoostPad.set(racer.id, racer.onBoostPad);
+      this.prevLap.set(racer.id, racer.lap);
+      this.prevFinished.set(racer.id, racer.finished);
+    }
+
+    resolveRacerCollisions(this.racers, meta);
+
+    const connectedRacers = this.racers.filter((racer) => {
+      const record = this.recordForPlayer(racer.id);
+      return record ? record.player.connected : racer.connected;
+    });
+    // Safety: if every racer is disconnected and nobody has finished, start the
+    // 15 s grace deadline so the race can never hang forever.
+    if (
+      connectedRacers.length === 0 &&
+      this.racers.length > 0 &&
+      this.finishDeadlineServerTime === undefined
+    ) {
+      this.finishDeadlineServerTime = stepServerTime + FINISH_GRACE_SEC * 1000;
+      this.broadcastRoomUpdate();
+    }
+    const allConnectedFinished =
+      connectedRacers.length > 0 && connectedRacers.every((racer) => racer.finished);
+    const deadlineReached =
+      this.finishDeadlineServerTime !== undefined && stepServerTime >= this.finishDeadlineServerTime;
+    if (allConnectedFinished || deadlineReached) {
+      this.enterResults(stepServerTime);
+    }
+  }
+
+  private enterResults(serverNow: number): void {
+    this.phase = 'results';
+    // Transfer host if the previous host is offline (e.g. disconnected just before finish).
+    this.ensureHost(serverNow);
+    const meta = this.metaForActiveTrack();
+    const ranked = rankRacers(this.racers, meta.totalLength);
+    const rankings: RaceResultRow[] = ranked.map((racer, index) => {
+      const record = this.recordForPlayer(racer.id);
+      return {
+        playerId: racer.id,
+        name: record?.player.name ?? racer.id,
+        color: record?.player.color ?? TEAM_COLORS[0],
+        vehicleId: record?.player.vehicleId ?? '',
+        hatId: record?.player.hatId ?? DEFAULT_HAT_ID,
+        rank: index + 1,
+        finishTimeMs: racer.finished ? Math.round(racer.finishTimeMs ?? 0) : null,
+        finished: racer.finished,
+        disconnected: record ? !record.player.connected : !racer.connected,
+        isAi: racer.isAi,
+        maxSpeedKmh: Math.round(racer.maxSpeedSeen * 3.6 * 10) / 10,
+        airTimeSec: Math.round(racer.airTimeTotal * 100) / 100,
+      };
+    });
+    const awards = computePartyAwards(ranked, (id) => this.recordForPlayer(id)?.player.name ?? id);
+    this.lastResult = { rankings, awards };
+    this.snapshotAccMs = 0;
+    this.broadcastRoomUpdate();
+    this.broadcast({ type: 'race_result', rankings, awards });
+  }
+
+  private beginCountdown(participants: PlayerRecord[], now: number): void {
+    const meta = getTrackMeta(this.config.trackId);
+    this.activeTrackId = this.config.trackId;
+    this.racers = createStartGrid(
+      meta,
+      participants.map((record) => record.id),
+      this.config.laps,
+    );
+    for (const racer of this.racers) {
+      const record = this.recordForPlayer(racer.id);
+      if (record) {
+        racer.isAi = record.player.isAi;
+        racer.connected = record.player.connected;
+        record.lastInput = defaultInput();
+        record.boostPressAt = null;
+        record.disconnectHandled = false;
+      }
+    }
+    this.itemBoxes = this.buildItemBoxes(meta);
+    this.worldItems = [];
+    this.lastResult = undefined;
+    this.finishDeadlineServerTime = undefined;
+    this.raceStartedAtServerTime = undefined;
+    this.raceAccMs = 0;
+    this.raceClockMs = 0;
+    this.snapshotAccMs = 0;
+    this.prevBoostPad.clear();
+    this.prevLap.clear();
+    this.prevFinished.clear();
+    this.phase = 'countdown';
+    this.startAtServerTime = now + this.countdownMs;
+    this.seedSeq += 1;
+    this.broadcastRoomUpdate();
+    this.broadcast({
+      type: 'race_countdown',
+      startAtServerTime: this.startAtServerTime,
+      countdownMs: this.countdownMs,
+      trackId: this.activeTrackId,
+      seed: this.seedSeq,
+    });
+  }
+
+  private buildItemBoxes(meta: TrackMeta): BoxState[] {
+    let index = 0;
+    const boxes: BoxState[] = [];
+    for (const trigger of meta.triggers) {
+      if (trigger.type !== 'ITEM_BOX') continue;
+      index += 1;
+      boxes.push({
+        id: trigger.id ?? `box_${String(index).padStart(2, '0')}`,
+        active: true,
+      });
+    }
+    return boxes;
+  }
+
+  private buildRacerSnapshots(now: number): RacerSnapshot[] {
+    const meta = this.metaForActiveTrack();
+    const ranked = rankRacers(this.racers, meta.totalLength);
+    const rankById = new Map<string, number>();
+    ranked.forEach((racer, idx) => rankById.set(racer.id, idx + 1));
+    return this.racers.map((racer) => {
+      const record = this.recordForPlayer(racer.id);
+      const snapshot: RacerSnapshot = {
+        id: racer.id,
+        s: Number(racer.s.toFixed(4)),
+        d: Number(racer.d.toFixed(4)),
+        h: Number(racer.h.toFixed(4)),
+        v: Number(racer.v.toFixed(4)),
+        vy: Number(racer.vy.toFixed(4)),
+        vd: Number(racer.vd.toFixed(4)),
+        steer: Number(racer.steer.toFixed(4)),
+        lap: racer.lap,
+        rank: rankById.get(racer.id) ?? 1,
+        nextCheckpointOrder: racer.nextCheckpointOrder,
+        boostEnergy: Number(racer.boostEnergy.toFixed(2)),
+        posture: racer.posture,
+        boosting: racer.boosting,
+        boostPadTimer: Number(racer.boostPadTimer.toFixed(3)),
+        shieldTimer: Number(racer.shieldTimer.toFixed(3)),
+        spinTimer: Number(racer.spinTimer.toFixed(3)),
+        stallTimer: Number(racer.stallTimer.toFixed(3)),
+        startBurstTimer: Number(racer.startBurstTimer.toFixed(3)),
+        heldItem: racer.heldItem,
+        lastProcessedSeq: racer.lastProcessedSeq,
+        lastItemUseSeq: racer.lastItemUseSeq,
+        finished: racer.finished,
+        connected: record ? record.player.connected : racer.connected,
+        isAi: racer.isAi,
+        maxSpeedSeen: Number(racer.maxSpeedSeen.toFixed(4)),
+        airTimeTotal: Number(racer.airTimeTotal.toFixed(3)),
+        offroadTimeTotal: Number(racer.offroadTimeTotal.toFixed(3)),
+      };
+      if (racer.finished && racer.finishTimeMs !== undefined) {
+        snapshot.finishTimeMs = Math.round(racer.finishTimeMs);
+      }
+      return snapshot;
+    });
+  }
+
+  private buildSnapshotMessage(now: number): Extract<S2CMessage, { type: 'snapshot' }> {
+    return {
+      type: 'snapshot',
+      tick: Math.round(this.raceClockMs / this.stepMs),
+      serverTime: now,
+      racers: this.buildRacerSnapshots(now),
+      worldItems: [...this.worldItems],
+      itemBoxes: this.itemBoxes.map((box) => ({ ...box })),
+    };
+  }
+
+  private metaForActiveTrack(): TrackMeta {
+    try {
+      return getTrackMeta(this.activeTrackId || this.config.trackId || DEFAULT_TRACK_ID);
+    } catch {
+      return getTrackMeta(DEFAULT_TRACK_ID);
+    }
+  }
+}
+
+/**
+ * Build Phase 1 party awards (极速先锋 / 飞跃达人 / 弯道稳健王 / 完赛铁人) from
+ * final racer states. Deterministic tie-breaking by racer id.
+ */
+export function computePartyAwards(
+  racers: readonly RacerState[],
+  nameOf: (id: string) => string,
+): PartyAward[] {
+  if (racers.length === 0) return [];
+  const sorted = [...racers].sort((a, b) => a.id.localeCompare(b.id));
+  const awards: PartyAward[] = [];
+
+  const fastest = [...sorted].sort(
+    (a, b) => b.maxSpeedSeen - a.maxSpeedSeen || a.id.localeCompare(b.id),
+  )[0];
+  awards.push({
+    id: 'speed_demon',
+    title: '极速先锋',
+    description: '全场最高冲刺速度',
+    playerId: fastest.id,
+    playerName: nameOf(fastest.id),
+    valueLabel: `${Math.round(fastest.maxSpeedSeen * 3.6)} km/h`,
+  });
+
+  const flyer = [...sorted].sort(
+    (a, b) => b.airTimeTotal - a.airTimeTotal || a.id.localeCompare(b.id),
+  )[0];
+  if (flyer.airTimeTotal > 0) {
+    awards.push({
+      id: 'air_master',
+      title: '飞跃达人',
+      description: '腾空时间最长',
+      playerId: flyer.id,
+      playerName: nameOf(flyer.id),
+      valueLabel: `${flyer.airTimeTotal.toFixed(1)} s`,
+    });
+  }
+
+  const steadiest = [...sorted].sort(
+    (a, b) => a.offroadTimeTotal - b.offroadTimeTotal || a.id.localeCompare(b.id),
+  )[0];
+  awards.push({
+    id: 'line_master',
+    title: '弯道稳健王',
+    description: '最稳走线，最少驶入路肩',
+    playerId: steadiest.id,
+    playerName: nameOf(steadiest.id),
+    valueLabel: `${steadiest.offroadTimeTotal.toFixed(1)} s 路肩`,
+  });
+
+  const finishers = sorted
+    .filter((racer) => racer.finished && racer.finishTimeMs !== undefined)
+    .sort(
+      (a, b) =>
+        (b.finishTimeMs ?? 0) - (a.finishTimeMs ?? 0) || a.id.localeCompare(b.id),
+    );
+  if (finishers.length > 0) {
+    const iron = finishers[0];
+    awards.push({
+      id: 'iron_finisher',
+      title: '完赛铁人',
+      description: '坚持完赛的耐力车手',
+      playerId: iron.id,
+      playerName: nameOf(iron.id),
+      valueLabel: `${((iron.finishTimeMs ?? 0) / 1000).toFixed(1)} s`,
+    });
+  }
+
+  return awards;
+}

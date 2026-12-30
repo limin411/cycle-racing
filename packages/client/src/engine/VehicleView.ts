@@ -1,0 +1,465 @@
+/**
+ * Per-racer Three.js view: cloned skinned vehicle model, team-colour tinting,
+ * NLA animation blending, wheel/fork/crankset linkage, hat mounting and a fake
+ * blob shadow (Medium/Low tiers; High tier uses real directional shadows).
+ */
+
+import * as THREE from 'three';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+import {
+  clamp,
+  computeVehicleTransform,
+  shortestSignedDeltaS,
+  wheelSpinDelta,
+  type Posture,
+  type TrackMeta,
+  type VehicleTransform,
+  type VehicleTransformInput,
+} from '@cycle-racing/shared';
+
+import type { AssetManager, VehicleAsset } from './AssetManager';
+import type { QualityTier } from './TrackScene';
+
+export interface VehicleVisualState extends VehicleTransformInput {
+  posture?: Posture;
+  boosting?: boolean;
+  boostPadTimer?: number;
+}
+
+export interface VehicleViewOptions {
+  assetManager: AssetManager;
+  vehicleId: string;
+  teamColor: string;
+  meta: TrackMeta;
+  quality?: QualityTier;
+  /** Parent object for the vehicle root AND the ground blob shadow. */
+  parent?: THREE.Object3D;
+  hatId?: string | null;
+}
+
+/** Posture -> exported NLA animation clip name. */
+export const POSTURE_CLIP: Record<Posture, string> = {
+  sit: 'Pedal_Sit',
+  sprint: 'Pedal_Sprint',
+  tuck: 'Aero_Tuck',
+  air: 'Jump_Air',
+  spin: 'Hit_Spin',
+  celebrate: 'Celebrate',
+};
+
+const PEDALING_CLIPS = new Set(['Pedal_Sit', 'Pedal_Sprint', 'Aero_Tuck']);
+const CROSS_FADE_SEC = 0.18;
+const DEFAULT_WHEEL_RADIUS = 0.34;
+
+export class VehicleView {
+  readonly root: THREE.Group;
+  readonly shadow: THREE.Mesh;
+  readonly model: THREE.Object3D;
+
+  private readonly assetManager: AssetManager;
+  private readonly asset: VehicleAsset;
+  private readonly meta: TrackMeta;
+  private readonly parent: THREE.Object3D | null;
+  private readonly teamColorName: string;
+  private quality: QualityTier;
+
+  private mixer!: THREE.AnimationMixer;
+  private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly clipDurations = new Map<string, number>();
+  private currentAction: THREE.AnimationAction | null = null;
+  private currentPosture: Posture = 'sit';
+
+  private readonly wheelFront: THREE.Object3D | null;
+  private readonly wheelRear: THREE.Object3D | null;
+  private readonly forkHandlebar: THREE.Object3D | null;
+  private readonly crankset: THREE.Object3D | null;
+  private readonly mountHat: THREE.Object3D | null;
+  private readonly mountFxBoost: THREE.Object3D | null;
+  private readonly riderRoot: THREE.Object3D | null;
+
+  private readonly wheelRadiusFront: number;
+  private readonly wheelRadiusRear: number;
+
+  private readonly blobTexture: THREE.CanvasTexture | THREE.DataTexture;
+  private readonly blobMaterial: THREE.MeshBasicMaterial;
+  private readonly blobGeometry: THREE.CircleGeometry;
+
+  private prevS: number | null = null;
+  private crankAngle = 0;
+  private lastTransform: VehicleTransform | null = null;
+  private hatObject: THREE.Object3D | null = null;
+  private disposed = false;
+
+  constructor(options: VehicleViewOptions) {
+    this.assetManager = options.assetManager;
+    this.asset = options.assetManager.getVehicleTemplate(options.vehicleId);
+    this.meta = options.meta;
+    this.parent = options.parent ?? null;
+    this.quality = options.quality ?? 'high';
+    this.teamColorName = this.asset.teamColorMaterialName || 'MAT_TeamColor';
+
+    const metrics = this.asset.manifest.metrics;
+    this.wheelRadiusFront =
+      metrics && metrics.wheelRadiusFront > 0 ? metrics.wheelRadiusFront : DEFAULT_WHEEL_RADIUS;
+    this.wheelRadiusRear =
+      metrics && metrics.wheelRadiusRear > 0 ? metrics.wheelRadiusRear : DEFAULT_WHEEL_RADIUS;
+
+    this.root = new THREE.Group();
+    this.root.name = `Vehicle_${this.asset.id}`;
+    this.model = cloneSkeleton(this.asset.scene);
+    this.model.name = `VehicleModel_${this.asset.id}`;
+    this.root.add(this.model);
+
+    const names = this.asset.manifest.nodes;
+    this.riderRoot = this.findNode(names.root || 'Bike_Root');
+    this.wheelFront = this.findNode(names.wheelFront || 'Wheel_Front');
+    this.wheelRear = this.findNode(names.wheelRear || 'Wheel_Rear');
+    this.forkHandlebar = this.findNode(names.forkHandlebar || 'Fork_Handlebar');
+    this.crankset = this.findNode(names.crankset || 'Crankset');
+    this.mountHat = this.findNode(names.mountHat || 'Mount_Hat');
+    this.mountFxBoost = this.findNode(names.mountFxBoost || 'Mount_FX_Boost');
+
+    this.applyTeamColorMaterial(options.teamColor);
+    this.setupAnimations();
+
+    const shadowParts = this.createBlobShadow();
+    this.blobGeometry = shadowParts.geometry;
+    this.blobTexture = shadowParts.texture;
+    this.blobMaterial = shadowParts.material;
+    this.shadow = shadowParts.mesh;
+
+    if (this.parent) {
+      this.parent.add(this.root);
+      this.parent.add(this.shadow);
+    }
+    this.setQuality(this.quality);
+  }
+
+  // -------------------------------------------------------------------------
+  // Setup helpers
+  // -------------------------------------------------------------------------
+
+  private findNode(name: string): THREE.Object3D | null {
+    if (!name) return null;
+    const exact = this.model.getObjectByName(name);
+    if (exact) return exact;
+    const all: THREE.Object3D[] = [];
+    this.model.traverse((object) => all.push(object));
+    const lower = name.toLowerCase();
+    const caseInsensitive = all.find((object) => object.name.toLowerCase() === lower);
+    if (caseInsensitive) return caseInsensitive;
+    const normalized = lower.replace(/[_\s-]/g, '');
+    return (
+      all.find((object) => object.name.toLowerCase().replace(/[_\s-]/g, '') === normalized) ?? null
+    );
+  }
+
+  private applyTeamColorMaterial(hexColor: string): void {
+    const teamMaterial = this.assetManager.cloneTeamMaterial(hexColor);
+    this.model.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const material = mesh.material;
+      if (Array.isArray(material)) {
+        mesh.material = material.map((entry) =>
+          this.isTeamMaterial(entry) ? teamMaterial : entry,
+        );
+      } else if (material && this.isTeamMaterial(material)) {
+        mesh.material = teamMaterial;
+      }
+    });
+  }
+
+  private isTeamMaterial(material: THREE.Material): boolean {
+    const name = material.name ?? '';
+    return name === this.teamColorName || name.includes('MAT_TeamColor');
+  }
+
+  /** Change the racer's team colour (e.g. lobby recolour) and update all meshes. */
+  setTeamColor(hexColor: string): void {
+    if (this.disposed) return;
+    this.applyTeamColorMaterial(hexColor);
+  }
+
+  private setupAnimations(): void {
+    this.mixer = new THREE.AnimationMixer(this.model);
+    for (const clip of this.asset.gltf.animations) {
+      const action = this.mixer.clipAction(clip);
+      const manifestAnimation = this.asset.manifest.animations?.[clip.name];
+      const loop = manifestAnimation?.loop ?? (clip.name !== 'Jump_Air' && clip.name !== 'Hit_Spin');
+      action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+      action.clampWhenFinished = !loop;
+      this.actions.set(clip.name, action);
+      const duration =
+        clip.duration > 0 ? clip.duration : (manifestAnimation?.duration ?? 1);
+      this.clipDurations.set(clip.name, duration);
+    }
+    this.setPosture('sit', true);
+  }
+
+  private createBlobShadow(): {
+    geometry: THREE.CircleGeometry;
+    texture: THREE.CanvasTexture | THREE.DataTexture;
+    material: THREE.MeshBasicMaterial;
+    mesh: THREE.Mesh;
+  } {
+    const size = 128;
+    let texture: THREE.CanvasTexture | THREE.DataTexture;
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const gradient = ctx.createRadialGradient(
+          size / 2,
+          size / 2,
+          size * 0.06,
+          size / 2,
+          size / 2,
+          size * 0.5,
+        );
+        gradient.addColorStop(0, 'rgba(0,0,0,0.85)');
+        gradient.addColorStop(0.55, 'rgba(0,0,0,0.45)');
+        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.clearRect(0, 0, size, size);
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, size, size);
+      }
+      texture = new THREE.CanvasTexture(canvas);
+    } else {
+      const data = new Uint8Array([0, 0, 0, 0]);
+      texture = new THREE.DataTexture(data, 1, 1);
+      texture.needsUpdate = true;
+    }
+    const geometry = new THREE.CircleGeometry(0.62, 20);
+    const material = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'FakeBlobShadow';
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.renderOrder = 1;
+    mesh.frustumCulled = false;
+    return { geometry, texture, material, mesh };
+  }
+
+  // -------------------------------------------------------------------------
+  // Public controls
+  // -------------------------------------------------------------------------
+
+  setQuality(quality: QualityTier): void {
+    this.quality = quality;
+    const high = quality === 'high';
+    this.shadow.visible = !high;
+    this.model.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = high;
+      mesh.receiveShadow = high;
+    });
+  }
+
+  getQuality(): QualityTier {
+    return this.quality;
+  }
+
+  getRoot(): THREE.Group {
+    return this.root;
+  }
+
+  getShadow(): THREE.Mesh {
+    return this.shadow;
+  }
+
+  getModel(): THREE.Object3D {
+    return this.model;
+  }
+
+  getHatMount(): THREE.Object3D | null {
+    return this.mountHat;
+  }
+
+  getFxMount(): THREE.Object3D | null {
+    return this.mountFxBoost;
+  }
+
+  getNodeNames(): string {
+    return this.riderRoot?.name ?? 'Bike_Root';
+  }
+
+  getLastTransform(): VehicleTransform | null {
+    return this.lastTransform;
+  }
+
+  /** Mount (or clear) a hat prop GLB scene on the Mount_Hat bone-attached empty. */
+  attachHat(hatScene: THREE.Object3D | null): void {
+    if (this.disposed) return;
+    if (this.hatObject) {
+      this.hatObject.removeFromParent();
+      this.hatObject = null;
+    }
+    if (!hatScene) return;
+    const clone = cloneSkeleton(hatScene) as THREE.Group;
+    clone.name = 'MountedHat';
+    clone.position.set(0, 0, 0);
+    clone.rotation.set(0, 0, 0);
+    clone.scale.set(1, 1, 1);
+    clone.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = this.quality === 'high';
+      mesh.receiveShadow = this.quality === 'high';
+    });
+    if (this.mountHat) {
+      this.mountHat.add(clone);
+    } else {
+      this.model.add(clone);
+    }
+    this.hatObject = clone;
+  }
+
+  /** Switch posture with a smooth crossFadeTo. */
+  setPosture(posture: Posture, immediate = false): void {
+    if (this.disposed) return;
+    if (posture === this.currentPosture && this.currentAction) return;
+    const clipName = POSTURE_CLIP[posture] ?? 'Pedal_Sit';
+    const next = this.actions.get(clipName) ?? this.actions.get('Pedal_Sit') ?? null;
+    const previous = this.currentAction;
+    this.currentPosture = posture;
+    if (!next) return;
+    if (previous === next) {
+      next.paused = false;
+      next.enabled = true;
+      return;
+    }
+    next.enabled = true;
+    next.setEffectiveTimeScale(1);
+    next.setEffectiveWeight(1);
+    next.reset();
+    next.play();
+    if (previous && !immediate) {
+      previous.crossFadeTo(next, CROSS_FADE_SEC, false);
+    } else if (previous) {
+      previous.stop();
+    }
+    this.currentAction = next;
+  }
+
+  getPosture(): Posture {
+    return this.currentPosture;
+  }
+
+  getMixer(): THREE.AnimationMixer {
+    return this.mixer;
+  }
+
+  // -------------------------------------------------------------------------
+  // Per-frame update
+  // -------------------------------------------------------------------------
+
+  update(state: VehicleVisualState, dt: number): void {
+    if (this.disposed) return;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+
+    const transform = computeVehicleTransform(this.meta, state);
+    this.lastTransform = transform;
+    this.root.position.set(transform.position[0], transform.position[1], transform.position[2]);
+    this.root.quaternion.set(
+      transform.quaternion[0],
+      transform.quaternion[1],
+      transform.quaternion[2],
+      transform.quaternion[3],
+    );
+
+    // Fork steering (local Y in Three.js after Blender Z-up export).
+    if (this.forkHandlebar) {
+      this.forkHandlebar.rotation.y = transform.forkYaw;
+    }
+
+    // Wheel roll around local +X proportional to arc-length delta.
+    if (this.prevS === null) this.prevS = state.s;
+    const deltaS = shortestSignedDeltaS(this.prevS, state.s, this.meta.totalLength);
+    this.prevS = state.s;
+    if (this.wheelFront) {
+      this.wheelFront.rotation.x += wheelSpinDelta(deltaS, this.wheelRadiusFront);
+    }
+    if (this.wheelRear) {
+      this.wheelRear.rotation.x += wheelSpinDelta(deltaS, this.wheelRadiusRear);
+    }
+
+    // Posture handling (explicit posture wins; otherwise derive a sensible default).
+    if (state.posture) {
+      this.setPosture(state.posture);
+    } else if ((state.h ?? 0) > 0.35) {
+      this.setPosture('air');
+    } else if (state.boosting) {
+      this.setPosture('sprint');
+    } else if (this.currentPosture !== 'sit' && this.currentPosture !== 'celebrate') {
+      this.setPosture('sit');
+    }
+
+    // Playback speed & crankset cadence synced to pedalling animations.
+    const clipName = POSTURE_CLIP[this.currentPosture] ?? 'Pedal_Sit';
+    const action = this.actions.get(clipName) ?? null;
+    if (action) {
+      if (PEDALING_CLIPS.has(clipName)) {
+        const manifestRef = this.asset.manifest.animations?.[clipName]?.baseSpeedRef;
+        const referenceSpeed =
+          typeof manifestRef === 'number' && manifestRef > 0
+            ? manifestRef
+            : clipName === 'Pedal_Sprint'
+              ? 20
+              : 14;
+        action.timeScale = clamp(state.v / referenceSpeed, 0.35, 2.2);
+      } else {
+        action.timeScale = 1;
+      }
+    }
+    if (this.crankset && PEDALING_CLIPS.has(clipName)) {
+      const clipDuration = this.clipDurations.get(clipName) ?? 1;
+      const timeScale = action?.timeScale ?? 1;
+      this.crankAngle += ((Math.PI * 2) / Math.max(0.1, clipDuration)) * timeScale * safeDt;
+      this.crankset.rotation.x = this.crankAngle;
+    }
+
+    this.mixer.update(safeDt);
+    this.updateShadow(state);
+  }
+
+  private updateShadow(state: VehicleVisualState): void {
+    if (!this.shadow.visible) return;
+    const ground = computeVehicleTransform(this.meta, { ...state, h: 0 });
+    this.shadow.position.set(ground.position[0], ground.position[1] + 0.035, ground.position[2]);
+    const airborne = Math.max(0, state.h ?? 0);
+    this.blobMaterial.opacity = clamp(0.5 - airborne * 0.18, 0.16, 0.5);
+    const shadowScale = clamp(1 - airborne * 0.12, 0.6, 1);
+    this.shadow.scale.set(shadowScale, shadowScale, shadowScale);
+  }
+
+  // -------------------------------------------------------------------------
+  // Disposal
+  // -------------------------------------------------------------------------
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.model);
+    this.actions.clear();
+    this.hatObject?.removeFromParent();
+    this.hatObject = null;
+    this.root.removeFromParent();
+    this.shadow.removeFromParent();
+    this.blobGeometry.dispose();
+    this.blobMaterial.dispose();
+    this.blobTexture.dispose();
+  }
+}

@@ -1,0 +1,511 @@
+/**
+ * Shared arcade physics simulation (02-technical-architecture.md §2.1–2.3).
+ *
+ * Deterministic fixed-step (30 Hz) kinematics in track coordinates `(s, d, h)`.
+ * Pure TypeScript — identical behaviour on server (authoritative) and client
+ * (local prediction).
+ */
+
+import type { ItemId, PlayerInput, Posture } from '../protocol/messages.js';
+import {
+  arcZoneProgress,
+  clamp,
+  isInsideArcZone,
+  sampleTrack,
+  shortestSignedDeltaS,
+  wrapArcLength,
+  type TrackMeta,
+} from '../track/spline.js';
+import {
+  ACCEL_RATE,
+  BASE_MAX_SPEED,
+  BOOST_DRAIN_PER_SEC,
+  BOOST_MIN_ENERGY,
+  BOOST_PAD_DURATION,
+  BOOST_SPEED_MULT,
+  BRAKE_DECEL,
+  COAST_DECEL,
+  COLLISION_DD,
+  COLLISION_DH,
+  COLLISION_DS,
+  COLLISION_PUSH_VD,
+  GRAVITY,
+  OFFROAD_DECEL,
+  OFFROAD_SPEED_MULT,
+  SLOPE_ACCEL_FACTOR,
+  SLOPE_MAX_SPEED_DELTA,
+  STEER_MAX_LAT_SPEED,
+  STEER_RESPONSE,
+} from './constants.js';
+
+export interface RacerState {
+  id: string;
+  /** Arc length along the closed track centerline, wrapped to [0, totalLength). */
+  s: number;
+  /** Lateral offset from centerline: negative = left, positive = right. */
+  d: number;
+  /** Vertical height above the logic road surface (includes ramp elevation). */
+  h: number;
+  /** Forward speed along track arc length (m/s). */
+  v: number;
+  /** Vertical airborne velocity (m/s). */
+  vy: number;
+  /** Lateral velocity (m/s, positive = right). */
+  vd: number;
+  /** Current smoothed/latched steering input in [-1, 1]. */
+  steer: number;
+  /** Lap counter: 0 before the first crossing of s = 0 from the grid. */
+  lap: number;
+  /** Next CHECKPOINT.order expected (1..K, K+1 once all checkpoints collected). */
+  nextCheckpointOrder: number;
+  boostEnergy: number;
+  posture: Posture;
+  boosting: boolean;
+  boostPadTimer: number;
+  shieldTimer: number;
+  spinTimer: number;
+  stallTimer: number;
+  startBurstTimer: number;
+  heldItem: ItemId | null;
+  lastProcessedSeq: number;
+  lastItemUseSeq: number;
+  finished: boolean;
+  finishTimeMs?: number;
+  connected: boolean;
+  isAi: boolean;
+  maxSpeedSeen: number;
+  airTimeTotal: number;
+  offroadTimeTotal: number;
+  /** Internal jump state (airborne / on ramp / air-trick bonus already granted). */
+  airborne: boolean;
+  onRamp: boolean;
+  airTrickUsed: boolean;
+  /** Internal boost-pad latch (kick applied once on entering the pad zone). */
+  onBoostPad: boolean;
+}
+
+export interface StepRacerOptions {
+  /** Optional rubber-band top-speed multiplier (e.g. 1.03 / 0.97); defaults to 1. */
+  rubberBand?: number;
+  /** Race clock in ms used to stamp `finishTimeMs` when the racer crosses the line. */
+  elapsedMs?: number;
+  /** Optional drafting/slipstream top-speed multiplier (e.g. 1.15); defaults to 1. */
+  draft?: number;
+}
+
+const GRID_FIRST_ROW_OFFSET = 2.5;
+const GRID_ROW_SPACING = 3.0;
+const GRID_LANE_FRACTION = 0.55;
+const AIR_TRICK_BOOST_ENERGY = 15;
+const LANDING_BOOST_ENERGY = 25;
+const AIR_TRICK_MIN_HEIGHT = 0.3;
+const TUCK_SLOPE_THRESHOLD = -0.015;
+const TUCK_MAX_STEER = 0.25;
+const TUCK_MIN_SPEED = BASE_MAX_SPEED * 0.6;
+
+function sanitizeFinite(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+interface RampZone {
+  surfaceH: number;
+  launchVy: number;
+}
+
+/** Locate the JUMP_RAMP surface under `(s, d)` (or null when off the ramp). */
+function findRamp(meta: TrackMeta, s: number, d: number): RampZone | null {
+  for (const trig of meta.triggers) {
+    if (trig.type !== 'JUMP_RAMP') continue;
+    const length = trig.length ?? 5.0;
+    if (!isInsideArcZone(s, trig.s, length, meta.totalLength)) continue;
+    const width = trig.width ?? 3.0;
+    if (Math.abs(d - trig.d) > width / 2) continue;
+    const u = arcZoneProgress(s, trig.s, length, meta.totalLength);
+    return {
+      surfaceH: u * (trig.height ?? 1.0),
+      launchVy: trig.launchVy ?? 7.5,
+    };
+  }
+  return null;
+}
+
+function createEmptyRacer(id: string): RacerState {
+  return {
+    id,
+    s: 0,
+    d: 0,
+    h: 0,
+    v: 0,
+    vy: 0,
+    vd: 0,
+    steer: 0,
+    lap: 0,
+    nextCheckpointOrder: 1,
+    boostEnergy: 0,
+    posture: 'sit',
+    boosting: false,
+    boostPadTimer: 0,
+    shieldTimer: 0,
+    spinTimer: 0,
+    stallTimer: 0,
+    startBurstTimer: 0,
+    heldItem: null,
+    lastProcessedSeq: 0,
+    lastItemUseSeq: 0,
+    finished: false,
+    connected: true,
+    isAi: false,
+    maxSpeedSeen: 0,
+    airTimeTotal: 0,
+    offroadTimeTotal: 0,
+    airborne: false,
+    onRamp: false,
+    airTrickUsed: false,
+    onBoostPad: false,
+  };
+}
+
+/**
+ * Build the 4×2 staggered start grid behind the start/finish line (s = 0).
+ * Row r (0..3) sits `2.5 + 3*r` metres behind the line; the two columns are
+ * offset `±0.55 * roadWidth/2` left/right of the centerline, with `lap = 0`.
+ */
+export function createStartGrid(
+  meta: TrackMeta,
+  racerIds: readonly string[],
+  laps: number = meta.defaultLaps,
+): RacerState[] {
+  void laps;
+  const total = meta.totalLength;
+  return racerIds.map((id, index) => {
+    const row = Math.floor(index / 2);
+    const column = index % 2;
+    const offset = GRID_FIRST_ROW_OFFSET + row * GRID_ROW_SPACING;
+    const s = wrapArcLength(-offset, total);
+    const roadHalf = sampleTrack(meta, s).roadWidth / 2;
+    const d = (column === 0 ? -1 : 1) * GRID_LANE_FRACTION * roadHalf;
+    return {
+      ...createEmptyRacer(id),
+      s,
+      d,
+    };
+  });
+}
+
+/** Advance one racer by a single fixed step. Mutates and returns `state`. */
+export function stepRacer(
+  state: RacerState,
+  input: PlayerInput,
+  meta: TrackMeta,
+  dt: number,
+  totalLaps: number,
+  options: StepRacerOptions = {},
+): RacerState {
+  if (!(dt > 0) || !Number.isFinite(dt)) return state;
+
+  const prevS = state.s;
+  const prevD = state.d;
+
+  // 1. Decrement action timers
+  state.shieldTimer = Math.max(0, state.shieldTimer - dt);
+  state.boostPadTimer = Math.max(0, state.boostPadTimer - dt);
+  state.spinTimer = Math.max(0, state.spinTimer - dt);
+  state.stallTimer = Math.max(0, state.stallTimer - dt);
+  state.startBurstTimer = Math.max(0, state.startBurstTimer - dt);
+
+  // 2. Sample the track at current progress
+  const sample = sampleTrack(meta, state.s);
+  const steer = clamp(sanitizeFinite(input.steer), -1, 1);
+  state.steer = steer;
+  const throttle = input.throttle === 1 ? 1 : 0;
+  const brake = input.brake === 1 ? 1 : 0;
+  const boostPressed = input.boost === 1;
+  if (Number.isFinite(input.seq)) {
+    state.lastProcessedSeq = Math.max(state.lastProcessedSeq, input.seq);
+  }
+  if (Number.isFinite(input.itemUseSeq)) {
+    state.lastItemUseSeq = Math.max(state.lastItemUseSeq, input.itemUseSeq);
+  }
+
+  // 3. Timed action states
+  const spinning = state.spinTimer > 0;
+  const stalled = state.stallTimer > 0;
+
+  // 4. Boost energy state (ground sprint)
+  const canStartBoost = state.boostEnergy >= BOOST_MIN_ENERGY;
+  const boosting =
+    boostPressed &&
+    !state.finished &&
+    !state.airborne &&
+    (state.boosting ? state.boostEnergy > 0 : canStartBoost);
+  state.boosting = boosting;
+  if (boosting) {
+    state.boostEnergy = Math.max(0, state.boostEnergy - BOOST_DRAIN_PER_SEC * dt);
+  }
+
+  // 5. Target top speed
+  const slopeMod = clamp(
+    1 - sample.slope * (SLOPE_ACCEL_FACTOR / BASE_MAX_SPEED),
+    1 - SLOPE_MAX_SPEED_DELTA,
+    1 + SLOPE_MAX_SPEED_DELTA,
+  );
+  const offroad = Math.abs(state.d) > sample.roadWidth / 2;
+  const sprintActive = boosting || state.startBurstTimer > 0 || state.boostPadTimer > 0;
+  const bypassOffroad = sprintActive;
+  const offroadMod = offroad && !bypassOffroad ? OFFROAD_SPEED_MULT : 1;
+  const boostMod = sprintActive ? BOOST_SPEED_MULT : 1;
+  const rubberBand = sanitizeFinite(options.rubberBand ?? 1, 1);
+  const draft = sanitizeFinite(options.draft ?? 1, 1);
+  const target = stalled ? 0 : BASE_MAX_SPEED * slopeMod * offroadMod * boostMod * rubberBand * draft;
+
+  // 6. Longitudinal velocity update
+  if (stalled || spinning) {
+    state.v = Math.max(0, state.v - BRAKE_DECEL * dt);
+  } else if (brake === 1) {
+    state.v = Math.max(0, state.v - BRAKE_DECEL * dt);
+  } else if (state.v < target) {
+    const accel = throttle === 1 ? ACCEL_RATE : -COAST_DECEL;
+    state.v = clamp(state.v + accel * dt, 0, target);
+  } else if (state.v > target) {
+    const decel = COAST_DECEL + (offroad && !bypassOffroad ? OFFROAD_DECEL : 0);
+    state.v = Math.max(target, state.v - decel * dt);
+  }
+  state.maxSpeedSeen = Math.max(state.maxSpeedSeen, state.v);
+
+  // 7. Curvature inner-line arc-length advance (02 §2.3): right turn kappa > 0, d > 0 faster
+  const curvatureFactor = clamp(1 - sample.curvature * state.d, 0.75, 1.25);
+  const ds = (state.v * dt) / curvatureFactor;
+
+  // 8. Lateral steering velocity (+ crosswind lateral force) and wall clamp
+  const locked = spinning || stalled;
+  const targetVd = locked ? 0 : steer * STEER_MAX_LAT_SPEED;
+  state.vd += (targetVd - state.vd) * Math.min(1, STEER_RESPONSE * dt);
+  if (!locked && state.shieldTimer <= 0) {
+    let windForce = 0;
+    for (const trig of meta.triggers) {
+      if (trig.type !== 'CROSSWIND_ZONE') continue;
+      const length = trig.length ?? 20;
+      if (!isInsideArcZone(state.s, trig.s, length, meta.totalLength)) continue;
+      const width = trig.width ?? sample.roadWidth + 2 * sample.shoulderWidth;
+      if (Math.abs(state.d - trig.d) > width / 2) continue;
+      windForce += trig.force ?? 0;
+    }
+    state.vd += windForce * dt;
+  }
+  state.d += state.vd * dt;
+  const wall = sample.roadWidth / 2 + sample.shoulderWidth;
+  if (state.d > wall) {
+    state.d = wall;
+    if (state.vd > 0) state.vd = 0;
+  } else if (state.d < -wall) {
+    state.d = -wall;
+    if (state.vd < 0) state.vd = 0;
+  }
+  if (Math.abs(state.d) > sample.roadWidth / 2) {
+    state.offroadTimeTotal += dt;
+  }
+
+  // 9. Arc-length advance + ordered CHECKPOINT / lap / finish state machine
+  const unwrappedS = prevS + ds;
+  const newS = wrapArcLength(unwrappedS, meta.totalLength);
+  if (!state.finished && ds > 0) {
+    let maxCheckpointOrder = 0;
+    for (const trig of meta.triggers) {
+      if (trig.type === 'CHECKPOINT') {
+        maxCheckpointOrder = Math.max(maxCheckpointOrder, trig.order ?? 0);
+      }
+    }
+    // Ordered checkpoints: only the expected next order can advance.
+    while (state.nextCheckpointOrder <= maxCheckpointOrder) {
+      const expected = state.nextCheckpointOrder;
+      const cp = meta.triggers.find(
+        (trig) => trig.type === 'CHECKPOINT' && (trig.order ?? 0) === expected,
+      );
+      if (!cp) break;
+      const distToCp = wrapArcLength(cp.s - prevS, meta.totalLength);
+      if (distToCp >= 0 && distToCp <= ds) {
+        state.nextCheckpointOrder += 1;
+      } else {
+        break;
+      }
+    }
+    // Forward crossing of the s = 0 / totalLength start-finish seam.
+    if (unwrappedS >= meta.totalLength) {
+      if (state.lap === 0) {
+        // First crossing from the start grid enters lap 1 without checkpoints.
+        state.lap = 1;
+      } else if (state.nextCheckpointOrder > maxCheckpointOrder) {
+        state.lap += 1;
+        state.nextCheckpointOrder = 1;
+        if (state.lap >= totalLaps + 1) {
+          state.finished = true;
+          state.finishTimeMs = options.elapsedMs ?? 0;
+        }
+      }
+      // Missing checkpoints -> anti-cheat: no lap increment, order preserved.
+    }
+  }
+  state.s = newS;
+
+  // 10. BOOST_PAD instant speed kick + boost window (once on entering the zone)
+  let onBoostPad = false;
+  for (const trig of meta.triggers) {
+    if (trig.type !== 'BOOST_PAD') continue;
+    const length = trig.length ?? 6.0;
+    if (!isInsideArcZone(state.s, trig.s, length, meta.totalLength)) continue;
+    const width = trig.width ?? 2.5;
+    if (Math.abs(state.d - trig.d) > width / 2) continue;
+    onBoostPad = true;
+    if (!state.onBoostPad) {
+      const power = trig.power ?? 1.4;
+      state.v = Math.max(state.v, BASE_MAX_SPEED * power);
+      state.boostPadTimer = Math.max(state.boostPadTimer, BOOST_PAD_DURATION);
+    }
+    break;
+  }
+  state.onBoostPad = onBoostPad;
+
+  // 11. JUMP_RAMP surface elevation, launch, gravity and air tricks
+  const rampNow = findRamp(meta, state.s, state.d);
+  const rampPrev = findRamp(meta, prevS, prevD);
+  const rampSurfaceNow = rampNow ? rampNow.surfaceH : 0;
+  if (state.airborne) {
+    state.vy -= GRAVITY * dt;
+    state.h += state.vy * dt;
+    if (state.h <= rampSurfaceNow) {
+      state.h = rampSurfaceNow;
+      state.vy = 0;
+      state.airborne = false;
+      state.onRamp = rampNow !== null;
+      if (rampNow === null) {
+        state.boostEnergy = clamp(state.boostEnergy + LANDING_BOOST_ENERGY, 0, 100);
+        state.airTrickUsed = false;
+      }
+    }
+  } else if (rampNow) {
+    state.onRamp = true;
+    state.airborne = false;
+    state.vy = 0;
+    state.h = rampSurfaceNow;
+    if (!rampPrev) state.airTrickUsed = false;
+  } else {
+    state.onRamp = false;
+    if (rampPrev && state.v > 0.1) {
+      state.airborne = true;
+      state.vy = rampPrev.launchVy;
+      state.h = Math.max(state.h, rampPrev.surfaceH);
+      state.airTrickUsed = false;
+    } else {
+      state.airborne = false;
+      state.vy = 0;
+      state.h = 0;
+    }
+  }
+  if (state.airborne) {
+    state.airTimeTotal += dt;
+    if (state.h > AIR_TRICK_MIN_HEIGHT && boostPressed && !state.airTrickUsed) {
+      state.boostEnergy = clamp(state.boostEnergy + AIR_TRICK_BOOST_ENERGY, 0, 100);
+      state.airTrickUsed = true;
+    }
+  }
+
+  // 12. Posture
+  if (spinning) {
+    state.posture = 'spin';
+  } else if (state.airborne) {
+    state.posture = 'air';
+  } else if (state.finished) {
+    state.posture = 'celebrate';
+  } else if (boosting) {
+    state.posture = 'sprint';
+  } else if (
+    sample.slope < TUCK_SLOPE_THRESHOLD &&
+    Math.abs(steer) < TUCK_MAX_STEER &&
+    state.v > TUCK_MIN_SPEED
+  ) {
+    state.posture = 'tuck';
+  } else {
+    state.posture = 'sit';
+  }
+
+  return state;
+}
+
+// ---------------------------------------------------------------------------
+// Racers interactions, progress & ranking
+// ---------------------------------------------------------------------------
+
+/**
+ * Gentle lateral separation between nearby racers (02 §2.3): triggers when
+ * `|Δs| < COLLISION_DS`, `|Δd| < COLLISION_DD`, `|Δh| < COLLISION_DH` and adds
+ * an opposite lateral velocity impulse scaled by lateral overlap. Mutates
+ * `racers` in place.
+ */
+export function resolveRacerCollisions(racers: RacerState[], meta: TrackMeta): void {
+  const count = racers.length;
+  if (count < 2) return;
+  const total = meta.totalLength;
+  for (let i = 0; i < count; i++) {
+    const a = racers[i];
+    for (let j = i + 1; j < count; j++) {
+      const b = racers[j];
+      // Racers on different laps (e.g. lapped traffic) do not collide.
+      if (a.lap !== b.lap) continue;
+      const ds = shortestSignedDeltaS(a.s, b.s, total);
+      if (Math.abs(ds) >= COLLISION_DS) continue;
+      const dd = b.d - a.d;
+      if (Math.abs(dd) >= COLLISION_DD) continue;
+      const dh = b.h - a.h;
+      if (Math.abs(dh) >= COLLISION_DH) continue;
+      const overlapFactor = 1 - Math.abs(dd) / COLLISION_DD;
+      const push = COLLISION_PUSH_VD * overlapFactor;
+      // +1: b is to the right of a -> push a left, b right; ties break by index
+      const sepSign = dd > 0 ? 1 : dd < 0 ? -1 : 1;
+      a.vd -= push * sepSign;
+      b.vd += push * sepSign;
+    }
+  }
+}
+
+/**
+ * Rank progress metric (02 §2.1): `lap * totalLength + s`, with lap 0
+ * (start grid behind the line) mapped to the negative offset `s - totalLength`.
+ */
+export function computeProgress(
+  state: Pick<RacerState, 'lap' | 's'>,
+  totalLength: number,
+): number {
+  if (state.lap === 0) return state.s - totalLength;
+  return state.lap * totalLength + state.s;
+}
+
+type RankableRacer = Pick<RacerState, 'id' | 'lap' | 's' | 'finished' | 'finishTimeMs'>;
+
+function compareIds(a: RankableRacer, b: RankableRacer): number {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * Return a new array of racers ranked for the leaderboard: finished racers
+ * first ordered by ascending `finishTimeMs`, then unfinished racers ordered by
+ * descending progress (`computeProgress`), tie-breaking deterministically by id.
+ */
+export function rankRacers<T extends RankableRacer>(
+  racers: readonly T[],
+  totalLength: number,
+): T[] {
+  return [...racers].sort((a, b) => {
+    if (a.finished && b.finished) {
+      const aTime = a.finishTimeMs ?? Number.POSITIVE_INFINITY;
+      const bTime = b.finishTimeMs ?? Number.POSITIVE_INFINITY;
+      if (aTime !== bTime) return aTime - bTime;
+      return compareIds(a, b);
+    }
+    if (a.finished) return -1;
+    if (b.finished) return 1;
+    const pa = computeProgress(a, totalLength);
+    const pb = computeProgress(b, totalLength);
+    if (pa !== pb) return pb - pa;
+    return compareIds(a, b);
+  });
+}

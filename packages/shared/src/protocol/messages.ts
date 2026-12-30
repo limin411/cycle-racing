@@ -1,0 +1,251 @@
+/**
+ * WebSocket protocol types & shared room/item constants (02-technical-architecture.md §3.3).
+ * Zero DOM / Node dependencies.
+ */
+
+export type RoomPhase = 'lobby' | 'countdown' | 'racing' | 'results';
+export type PlayerRole = 'racer' | 'spectator';
+export type Posture = 'sit' | 'sprint' | 'tuck' | 'air' | 'spin' | 'celebrate';
+export type ItemId =
+  | 'energy_drink'
+  | 'banana_peel'
+  | 'traffic_cone'
+  | 'crosswind_gust'
+  | 'aero_shield'
+  | 'slipstream_magnet';
+
+export type DeviceType = 'pc' | 'mobile';
+
+/** Normalised per-tick player input (01 §4.1). */
+export interface PlayerInput {
+  /** Monotonic input sequence number for client-prediction reconciliation. */
+  seq: number;
+  /** -1.0 (far left) .. +1.0 (far right). */
+  steer: number;
+  /** 1 = pedalling throttle (auto-cruise defaults to 1). */
+  throttle: 0 | 1;
+  /** 1 = braking. */
+  brake: 0 | 1;
+  /** 1 = ground sprint / countdown boost start / airborne trick (h > 0.3m). */
+  boost: 0 | 1;
+  /** Monotonic item-use sequence; the server consumes each value idempotently. */
+  itemUseSeq: number;
+}
+
+export interface RoomConfig {
+  trackId: string;
+  /** 1 ~ 3 laps. */
+  laps: number;
+  itemsEnabled: boolean;
+  /** 0 (off) or 4 / 6 / 8 (fill to target total racers; Phase 1 humans only, Phase 2 AI). */
+  fillToRacers: number;
+  rubberBand: boolean;
+}
+
+export interface RoomPlayer {
+  id: string;
+  name: string;
+  color: string;
+  hatId: string;
+  vehicleId: string;
+  device: DeviceType;
+  /** Mid-race joiners start as 'spectator' and are promoted to 'racer' on lobby/rematch. */
+  role: PlayerRole;
+  isHost: boolean;
+  isAi: boolean;
+  ready: boolean;
+  connected: boolean;
+  disconnectedAt?: number;
+}
+
+export interface RoomState {
+  phase: RoomPhase;
+  config: RoomConfig;
+  players: RoomPlayer[];
+  /** Track id currently being raced / showing results for. */
+  activeTrackId: string;
+  /** Server timestamp of the current race's GO! moment. */
+  raceStartedAtServerTime?: number;
+  /** Deadline after the first finisher's 15s finish grace window. */
+  finishDeadlineServerTime?: number;
+}
+
+export interface RacerSnapshot {
+  id: string;
+  s: number;
+  d: number;
+  h: number;
+  v: number;
+  vy: number;
+  vd: number;
+  steer: number;
+  lap: number;
+  rank: number;
+  nextCheckpointOrder: number;
+  boostEnergy: number;
+  posture: Posture;
+  boosting: boolean;
+  boostPadTimer: number;
+  shieldTimer: number;
+  spinTimer: number;
+  stallTimer: number;
+  startBurstTimer: number;
+  heldItem: ItemId | null;
+  lastProcessedSeq: number;
+  lastItemUseSeq: number;
+  finished: boolean;
+  finishTimeMs?: number;
+  connected: boolean;
+  isAi: boolean;
+  maxSpeedSeen: number;
+  airTimeTotal: number;
+  offroadTimeTotal: number;
+}
+
+export interface WorldHazard {
+  id: string;
+  kind: 'banana_peel' | 'traffic_cone';
+  ownerId: string;
+  s: number;
+  d: number;
+  h: number;
+  v: number;
+  expiresAtServerTime: number;
+}
+
+export interface BoxState {
+  id: string;
+  active: boolean;
+  respawnAtServerTime?: number;
+}
+
+export interface RaceResultRow {
+  playerId: string;
+  name: string;
+  color: string;
+  vehicleId: string;
+  hatId: string;
+  rank: number;
+  finishTimeMs: number | null;
+  finished: boolean;
+  disconnected: boolean;
+  isAi: boolean;
+  maxSpeedKmh: number;
+  airTimeSec: number;
+}
+
+export interface PartyAward {
+  id: string;
+  title: string;
+  description: string;
+  playerId: string;
+  playerName: string;
+  valueLabel: string;
+}
+
+// Client -> Server
+export type C2SMessage =
+  | { type: 'join'; name: string; color: string; hatId: string; device: DeviceType }
+  | { type: 'reconnect'; playerId: string; reconnectToken: string }
+  | { type: 'ping'; clientTime: number }
+  | { type: 'select_vehicle'; vehicleId: string }
+  | { type: 'ready'; ready: boolean }
+  | {
+      type: 'room_config';
+      trackId: string;
+      laps: number;
+      itemsEnabled: boolean;
+      fillToRacers: number;
+      rubberBand: boolean;
+    }
+  | { type: 'start_race' }
+  | { type: 'rematch' }
+  | { type: 'return_to_lobby' }
+  | { type: 'input'; data: PlayerInput };
+
+// Server -> Client
+export type S2CMessage =
+  | {
+      type: 'welcome';
+      playerId: string;
+      reconnectToken: string;
+      isHost: boolean;
+      role: PlayerRole;
+      room: RoomState;
+      lanUrl: string;
+      serverTime: number;
+    }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'pong'; clientTime: number; serverTime: number }
+  | { type: 'room_update'; room: RoomState }
+  | {
+      type: 'race_countdown';
+      startAtServerTime: number;
+      countdownMs: number;
+      trackId: string;
+      seed: number;
+    }
+  | {
+      type: 'snapshot';
+      tick: number;
+      serverTime: number;
+      racers: RacerSnapshot[];
+      worldItems: WorldHazard[];
+      itemBoxes: BoxState[];
+    }
+  | {
+      type: 'event';
+      kind:
+        | 'item_pickup'
+        | 'item_hit'
+        | 'boost_pad'
+        | 'lap_complete'
+        | 'finish'
+        | 'boost_start'
+        | 'boost_stall';
+      payload: Record<string, unknown>;
+    }
+  | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[] };
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+export const MAX_RACERS = 8;
+export const MIN_LAPS = 1;
+export const MAX_LAPS = 3;
+export const ALLOWED_LAPS = [1, 2, 3] as const;
+export const FILL_TO_RACERS_OPTIONS = [0, 4, 6, 8] as const;
+export const DEFAULT_TRACK_ID = 'graybox_oval';
+
+export const DEFAULT_ROOM_CONFIG: RoomConfig = {
+  trackId: DEFAULT_TRACK_ID,
+  laps: 2,
+  itemsEnabled: true,
+  fillToRacers: 8,
+  rubberBand: true,
+};
+
+/** 8-colour team palette matching the shared palette atlas (`palette_main.png` row 1). */
+export const TEAM_COLORS: readonly string[] = [
+  '#E63946', // racing red
+  '#2476D6', // ocean blue
+  '#FACC3C', // sun yellow
+  '#40D6A0', // mint green
+  '#FA8430', // vivid orange
+  '#A246E8', // neon purple
+  '#F660A8', // pink
+  '#2CC6DE', // cyan
+];
+
+export const ITEM_IDS: readonly ItemId[] = [
+  'energy_drink',
+  'banana_peel',
+  'traffic_cone',
+  'crosswind_gust',
+  'aero_shield',
+  'slipstream_magnet',
+];
+
+export const POSTURES: readonly Posture[] = ['sit', 'sprint', 'tuck', 'air', 'spin', 'celebrate'];
+export const ROOM_PHASES: readonly RoomPhase[] = ['lobby', 'countdown', 'racing', 'results'];

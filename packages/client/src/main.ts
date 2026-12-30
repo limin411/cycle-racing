@@ -1,8 +1,697 @@
-import { SHARED_PACKAGE_NAME } from '@cycle-racing/shared';
+/**
+ * Cycle Racing client boot & game loop wiring (T1.4).
+ *
+ * Pure Vanilla TypeScript — boots AssetManager, TrackScene, InputManager,
+ * NetClient and AppUI, feeds 30 Hz inputs + predicted/interpolated racers,
+ * drives the requestAnimationFrame loop and publishes `window.__RACE_DEBUG__`.
+ */
 
-const app = document.querySelector<HTMLDivElement>('#app');
-if (app) {
-  app.textContent = 'Cycle Racing booting…';
+import type { PlayerRole, Posture, RoomConfig, RoomPhase, RoomState } from '@cycle-racing/shared';
+
+import { AssetManager } from './engine/AssetManager';
+import {
+  TrackScene,
+  autoDetectQuality,
+  isMobileUserAgent,
+  type RacerRenderState,
+} from './engine/TrackScene';
+import { InputManager } from './input/InputManager';
+import { NetClient } from './net/NetClient';
+import {
+  AppUI,
+  type AppUIHandlers,
+  type HudFrameInfo,
+  type JoinPayload,
+  type UiLanInfo,
+  type UiSettings,
+} from './ui/AppUI';
+
+interface CycleRacingAppDebug {
+  assetManager: AssetManager;
+  trackScene: TrackScene;
+  net: NetClient;
+  input: InputManager;
+  ui: AppUI;
 }
 
-console.log(`[cycle-racing] client skeleton ready (shared: ${SHARED_PACKAGE_NAME})`);
+declare global {
+  interface Window {
+    __CYCLE_RACING_APP__?: CycleRacingAppDebug;
+  }
+}
+
+interface LoadedSettings {
+  settings: UiSettings;
+  /** True when the user already customised settings in a previous session. */
+  explicit: boolean;
+}
+
+const SETTINGS_STORAGE_KEY = 'cycle_racing_settings_v1';
+const INPUT_STEP_SEC = 1 / 30;
+const DEFAULT_TRACK_ID = 'graybox_oval';
+const DEFAULT_VEHICLE_ID = 'graybox_road';
+const FPS_PROBE_SECONDS = 3;
+const LOW_FPS_THRESHOLD = 45;
+const FALLBACK_NOTICE =
+  '若手机无法打开页面：请确认手机与电脑处于同一 Wi-Fi，关闭路由器「AP 隔离」，并允许本机防火墙放行端口。';
+
+function detectMobileDevice(): boolean {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (isMobileUserAgent(ua)) return true;
+  if (typeof window === 'undefined') return false;
+  const coarse =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const touchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
+  return coarse && touchPoints > 0 && window.innerWidth <= 1024;
+}
+
+function defaultSettings(): UiSettings {
+  return {
+    quality: autoDetectQuality(),
+    autoCruise: true,
+    mobileSteerMode: 'buttons',
+  };
+}
+
+function isQualityTier(value: unknown): value is UiSettings['quality'] {
+  return value === 'high' || value === 'medium' || value === 'low';
+}
+
+function loadSavedSettings(): LoadedSettings {
+  const fallback = defaultSettings();
+  try {
+    if (typeof localStorage === 'undefined') return { settings: fallback, explicit: false };
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { settings: fallback, explicit: false };
+    const parsed = JSON.parse(raw) as Partial<UiSettings>;
+    const merged: UiSettings = { ...fallback };
+    let explicit = false;
+    if (isQualityTier(parsed.quality)) {
+      merged.quality = parsed.quality;
+      explicit = true;
+    }
+    if (typeof parsed.autoCruise === 'boolean') merged.autoCruise = parsed.autoCruise;
+    if (parsed.mobileSteerMode === 'buttons' || parsed.mobileSteerMode === 'joystick') {
+      merged.mobileSteerMode = parsed.mobileSteerMode;
+    }
+    return { settings: merged, explicit };
+  } catch {
+    return { settings: fallback, explicit: false };
+  }
+}
+
+function saveSettings(settings: UiSettings): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore storage quota / private-mode failures
+  }
+}
+
+function buildFallbackLanInfo(): UiLanInfo {
+  const origin = typeof location !== 'undefined' ? location.origin : 'http://localhost:3000';
+  const port =
+    typeof location !== 'undefined' && location.port ? Number(location.port) : 3000;
+  return {
+    lanUrl: origin,
+    port: Number.isFinite(port) ? port : 3000,
+    candidates: [],
+    qrDataUrl: '',
+    notice: FALLBACK_NOTICE,
+  };
+}
+
+async function fetchLanInfo(): Promise<UiLanInfo> {
+  try {
+    const response = await fetch('/api/lan-info');
+    if (!response.ok) return buildFallbackLanInfo();
+    const data = (await response.json()) as Partial<UiLanInfo>;
+    const fallback = buildFallbackLanInfo();
+    return {
+      lanUrl: typeof data.lanUrl === 'string' && data.lanUrl ? data.lanUrl : fallback.lanUrl,
+      port: typeof data.port === 'number' ? data.port : fallback.port,
+      candidates: Array.isArray(data.candidates)
+        ? data.candidates.filter((item): item is string => typeof item === 'string')
+        : [],
+      qrDataUrl: typeof data.qrDataUrl === 'string' ? data.qrDataUrl : '',
+      notice: typeof data.notice === 'string' && data.notice ? data.notice : fallback.notice,
+    };
+  } catch {
+    return buildFallbackLanInfo();
+  }
+}
+
+function requireElement<T extends HTMLElement>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error(`[cycle-racing] missing DOM element ${selector}`);
+  return element;
+}
+
+async function main(): Promise<void> {
+  const sceneRoot = requireElement<HTMLElement>('#scene-root');
+  const uiRoot = requireElement<HTMLElement>('#ui-root');
+  const bootPlaceholder = document.querySelector<HTMLElement>('#boot-placeholder');
+
+  const isMobile = detectMobileDevice();
+  const device: 'pc' | 'mobile' = isMobile ? 'mobile' : 'pc';
+  const loadedSettings = loadSavedSettings();
+  const savedSettings = loadedSettings.settings;
+
+  // ---- Assets + LAN info --------------------------------------------------
+  const assetManager = new AssetManager();
+  const catalog = await assetManager.loadCatalog();
+  const lanInfo = await fetchLanInfo();
+
+  // ---- 3D scene + preloaded track / vehicles / hats -----------------------
+  const trackScene = new TrackScene({
+    container: sceneRoot,
+    assetManager,
+    quality: savedSettings.quality,
+    isMobile,
+  });
+  const defaultTrackId = catalog.tracks[0]?.id ?? DEFAULT_TRACK_ID;
+  const defaultVehicleId = catalog.vehicles[0]?.id ?? DEFAULT_VEHICLE_ID;
+  try {
+    await trackScene.loadTrack(defaultTrackId);
+  } catch (error) {
+    console.warn('[cycle-racing] default track preload failed', error);
+  }
+  await Promise.allSettled([
+    assetManager.loadVehicle(defaultVehicleId),
+    ...catalog.props.hats.map((hat) => assetManager.loadProp(hat.id)),
+  ]);
+  trackScene.setPhase('lobby');
+  trackScene.setRole('racer');
+
+  // ---- Input & network ----------------------------------------------------
+  const input = new InputManager();
+  input.setAutoCruise(savedSettings.autoCruise);
+  input.setMobileSteerMode(savedSettings.mobileSteerMode);
+  const net = new NetClient({ autoReconnect: true });
+
+  let phase: RoomPhase = 'lobby';
+  let role: PlayerRole = 'racer';
+  let lastAutoCruise = savedSettings.autoCruise;
+  let userChangedQuality = loadedSettings.explicit;
+  let autoQualityChecked = loadedSettings.explicit;
+  let pendingJoinPayload: JoinPayload | null = null;
+  let ui: AppUI;
+  let wakeLock: WakeLockSentinel | null = null;
+  let disposed = false;
+
+  const requestWakeLock = (): void => {
+    try {
+      if (!window.isSecureContext || !('wakeLock' in navigator)) return;
+      const api = navigator.wakeLock;
+      if (!api) return;
+      void api
+        .request('screen')
+        .then((sentinel) => {
+          wakeLock = sentinel;
+        })
+        .catch(() => undefined);
+    } catch {
+      // optional progressive enhancement only
+    }
+  };
+
+  const applySettings = (settings: UiSettings, persist: boolean): void => {
+    trackScene.setQuality(settings.quality);
+    input.setAutoCruise(settings.autoCruise);
+    input.setMobileSteerMode(settings.mobileSteerMode);
+    lastAutoCruise = settings.autoCruise;
+    if (persist) saveSettings(settings);
+  };
+
+  const attemptJoin = (payload: JoinPayload): void => {
+    if (net.playerId) return; // already joined / reconnecting session active
+    if (net.connectionState === 'connected') {
+      pendingJoinPayload = null;
+      net.join(payload);
+      return;
+    }
+    // Socket still connecting/reconnecting: queue the join and send once open.
+    pendingJoinPayload = payload;
+    ui?.showToast('正在连接服务器，请稍候…', 'info');
+  };
+
+  const handlers: AppUIHandlers = {
+    onJoin: (payload: JoinPayload) => {
+      input.unlockAudio();
+      input.vibrate(20);
+      requestWakeLock();
+      attemptJoin(payload);
+    },
+    onSelectVehicle: (vehicleId: string) => net.selectVehicle(vehicleId),
+    onReady: (ready: boolean) => {
+      input.unlockAudio();
+      net.setReady(ready);
+    },
+    onConfigChange: (config: RoomConfig) => net.updateRoomConfig(config),
+    onStartRace: () => net.startRace(),
+    onRematch: () => net.rematch(),
+    onReturnToLobby: () => net.returnToLobby(),
+    onCycleSpectator: () => {
+      const targetId = trackScene.cycleSpectatorTarget();
+      const player = targetId ? net.room?.players.find((entry) => entry.id === targetId) : null;
+      ui?.showToast(player ? `观战目标：${player.name}` : '切换观战视角', 'info');
+    },
+    onSettingsChange: (settings: UiSettings) => {
+      if (settings.quality !== ui.getSettings().quality) userChangedQuality = true;
+      applySettings(settings, true);
+    },
+  };
+
+  ui = new AppUI({
+    root: uiRoot,
+    catalog,
+    lanInfo,
+    device,
+    isMobile,
+    defaultHatId: catalog.props.hats[0]?.id ?? '',
+    handlers,
+  });
+  ui.setSettings(savedSettings);
+  applySettings(savedSettings, false);
+  input.bindTouchControls(ui.getTouchControlsContainer());
+
+  const preloadVehicles = (room: RoomState | null): void => {
+    if (!room) return;
+    for (const player of room.players) {
+      if (player.role !== 'racer') continue;
+      if (assetManager.hasVehicle(player.vehicleId)) continue;
+      void assetManager.loadVehicle(player.vehicleId).catch(() => undefined);
+    }
+  };
+
+  // Latest-wins track loading (TrackScene also guards stale loads by generation).
+  let trackRequestSeq = 0;
+  const ensureTrack = (trackId: string | null | undefined): void => {
+    if (!trackId) return;
+    const requestId = ++trackRequestSeq;
+    if (trackScene.getTrackId() === trackId && assetManager.hasTrack(trackId)) return;
+    void trackScene
+      .loadTrack(trackId)
+      .then(() => {
+        if (requestId !== trackRequestSeq || disposed) return;
+        trackScene.setPhase(phase);
+        trackScene.setRole(role);
+        if (phase === 'lobby') trackScene.syncRacers([]);
+      })
+      .catch((error) => {
+        if (requestId !== trackRequestSeq || disposed) return;
+        console.warn(`[cycle-racing] failed to load track ${trackId}`, error);
+        ui.showToast(`赛道加载失败：${trackId}`, 'warn');
+      });
+  };
+
+  const syncRoomState = (room: RoomState, localPlayerId: string | null): void => {
+    const local = localPlayerId ? room.players.find((p) => p.id === localPlayerId) : null;
+    phase = room.phase;
+    role = local?.role ?? 'spectator';
+    if (local) {
+      ui.setIdentity({
+        id: local.id,
+        name: local.name,
+        color: local.color,
+        isHost: local.isHost,
+        role: local.role,
+      });
+    }
+    ui.setRoom(room, localPlayerId);
+    ui.setPhase(phase);
+    ui.setRole(role, localPlayerId);
+    trackScene.setPhase(phase);
+    trackScene.setRole(role);
+    preloadVehicles(room);
+    if (phase === 'lobby' || phase === 'countdown') {
+      ui.setResults(null);
+      if (phase === 'lobby') ui.setCountdown(null);
+    }
+    const trackId =
+      phase === 'lobby' || phase === 'countdown'
+        ? room.config.trackId
+        : room.activeTrackId || room.config.trackId;
+    ensureTrack(trackId);
+  };
+
+  // ---- NetClient event wiring --------------------------------------------
+  net.onWelcome((welcome) => {
+    pendingJoinPayload = null;
+    const room = welcome.room;
+    phase = room.phase;
+    role = welcome.role;
+    const local = room.players.find((p) => p.id === welcome.playerId);
+    if (local) {
+      ui.setIdentity({
+        id: local.id,
+        name: local.name,
+        color: local.color,
+        isHost: local.isHost,
+        role: welcome.role,
+      });
+    }
+    ui.setRoom(room, welcome.playerId);
+    ui.setPhase(phase);
+    ui.setRole(role, welcome.playerId);
+    ui.setConnectionState('connected');
+    trackScene.setLocalPlayerId(welcome.playerId);
+    trackScene.setRole(role);
+    trackScene.setPhase(phase);
+    preloadVehicles(room);
+    if (phase !== 'results') ui.setResults(null);
+    ensureTrack(room.activeTrackId || room.config.trackId);
+  });
+
+  net.onRoomUpdate((room) => {
+    syncRoomState(room, net.playerId);
+  });
+
+  net.onCountdown((countdown) => {
+    phase = 'countdown';
+    role = role === 'spectator' ? 'spectator' : 'racer';
+    ui.setResults(null);
+    ui.setPhase('countdown');
+    ui.setRole(role, net.playerId);
+    ui.setCountdown({
+      startAtServerTime: countdown.startAtServerTime,
+      countdownMs: countdown.countdownMs,
+    });
+    trackScene.setPhase('countdown');
+    trackScene.setRole(role);
+    preloadVehicles(net.room);
+    ensureTrack(countdown.trackId);
+  });
+
+  net.onSnapshot((snapshot) => {
+    trackScene.updateBoxes(snapshot.itemBoxes);
+  });
+
+  net.onEvent((event) => {
+    const payload = event.payload ?? {};
+    const playerId = typeof payload.playerId === 'string' ? payload.playerId : null;
+    const localId = net.playerId;
+    const relevant = playerId === null || playerId === localId;
+    if (event.kind === 'boost_start') {
+      if (relevant) {
+        ui.showToast('完美起步! ⚡', 'success');
+        input.vibrate(30);
+      }
+    } else if (event.kind === 'boost_stall') {
+      if (relevant) {
+        ui.showToast('链条打滑!', 'warn');
+        input.vibrate(30);
+      }
+    } else if (event.kind === 'boost_pad') {
+      if (relevant) {
+        ui.showToast('加速带!', 'success');
+        input.vibrate(25);
+      }
+    } else if (event.kind === 'lap_complete') {
+      if (relevant) {
+        const lap = typeof payload.lap === 'number' ? payload.lap : 0;
+        const totalLaps = net.room?.config.laps ?? 0;
+        if (!totalLaps || lap <= totalLaps) ui.showToast(`第 ${lap} 圈!`, 'info');
+      }
+    } else if (event.kind === 'finish') {
+      if (relevant) {
+        ui.showToast('冲线! 🏁', 'success');
+        input.vibrate(40);
+      }
+    } else if (event.kind === 'item_pickup') {
+      if (relevant) {
+        ui.showToast('获得道具!', 'success');
+        input.vibrate(30);
+      }
+    } else if (event.kind === 'item_hit') {
+      if (relevant) {
+        ui.showToast('道具命中!', 'info');
+        input.vibrate(35);
+      }
+    }
+  });
+
+  net.onRaceResult((result) => {
+    phase = 'results';
+    ui.setCountdown(null);
+    ui.setResults(result);
+    ui.setPhase('results');
+    ui.setRole(role, net.playerId);
+    trackScene.setPhase('results');
+    trackScene.setRole(role);
+  });
+
+  net.onError((error) => {
+    if (error.code === 'already_joined') {
+      // Duplicate join attempts are harmless; keep the current session/UI.
+      return;
+    }
+    ui.showToast(error.message || error.code || '连接出错', 'warn');
+    if (error.code === 'invalid_reconnect') {
+      // Stored session rejected: fall back cleanly to the join view on the same socket.
+      phase = 'lobby';
+      role = 'racer';
+      ui.setIdentity(null);
+      ui.setPhase('lobby');
+      ui.setRole('racer');
+      ui.setResults(null);
+      ui.setCountdown(null);
+      trackScene.setLocalPlayerId(null);
+      trackScene.setRole('racer');
+      trackScene.setPhase('lobby');
+      trackScene.syncRacers([]);
+    }
+  });
+
+  net.onConnectionState(({ state, detail }) => {
+    ui.setConnectionState(state, detail);
+    if (state === 'connected' && pendingJoinPayload && !net.playerId) {
+      const payload = pendingJoinPayload;
+      pendingJoinPayload = null;
+      net.join(payload);
+    }
+  });
+
+  net.connect();
+
+  // ---- Main render loop ---------------------------------------------------
+  const buildLocalSnapshot = (): HudFrameInfo['localSnapshot'] => {
+    const room = net.room;
+    const localId = net.playerId;
+    if (!room || !localId) return null;
+    const totalLaps = room.config.laps;
+    const snapshot = net.getLatestSnapshot();
+    const predicted = net.getLocalRacerState();
+    const localSnap = snapshot?.racers.find((racer) => racer.id === localId) ?? null;
+    if (role === 'racer') {
+      if (predicted) {
+        return {
+          rank: localSnap?.rank ?? 1,
+          lap: Math.max(1, predicted.lap),
+          totalLaps,
+          speedKmh: predicted.v * 3.6,
+          boostEnergy: predicted.boostEnergy,
+          boosting: predicted.boosting,
+          posture: predicted.posture as Posture,
+          heldItem: predicted.heldItem,
+          s: predicted.s,
+        };
+      }
+      if (localSnap) {
+        return {
+          rank: localSnap.rank,
+          lap: Math.max(1, localSnap.lap),
+          totalLaps,
+          speedKmh: localSnap.v * 3.6,
+          boostEnergy: localSnap.boostEnergy,
+          boosting: localSnap.boosting,
+          posture: localSnap.posture,
+          heldItem: localSnap.heldItem,
+          s: localSnap.s,
+        };
+      }
+      return null;
+    }
+    // Spectator: HUD follows the current spectator camera target.
+    const focusId = trackScene.getFocusRacerId() ?? trackScene.cycleSpectatorTarget(0);
+    const target = focusId ? snapshot?.racers.find((racer) => racer.id === focusId) : null;
+    if (!target) return null;
+    return {
+      rank: target.rank,
+      lap: Math.max(1, target.lap),
+      totalLaps,
+      speedKmh: target.v * 3.6,
+      boostEnergy: target.boostEnergy,
+      boosting: target.boosting,
+      posture: target.posture,
+      heldItem: target.heldItem,
+      s: target.s,
+    };
+  };
+
+  let lastFrameMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  let inputAccumulator = 0;
+  let fpsSmooth = 60;
+  let sessionElapsed = 0;
+  let fpsProbeSum = 0;
+  let fpsProbeCount = 0;
+
+  const frame = (nowMs: number): void => {
+    if (disposed) return;
+    const dtRaw = (nowMs - lastFrameMs) / 1000;
+    lastFrameMs = nowMs;
+    const dt = Math.min(Math.max(dtRaw, 0.0001), 0.05);
+    const instantFps = 1 / dt;
+    fpsSmooth = fpsSmooth <= 0 ? instantFps : fpsSmooth * 0.9 + instantFps * 0.1;
+    sessionElapsed += dt;
+    if (!autoQualityChecked && sessionElapsed <= FPS_PROBE_SECONDS) {
+      fpsProbeSum += instantFps;
+      fpsProbeCount += 1;
+    }
+
+    // 02 §4.2: auto quality tiering from UA + hardwareConcurrency + first-3s FPS.
+    if (!autoQualityChecked && sessionElapsed >= FPS_PROBE_SECONDS && fpsProbeCount > 0) {
+      autoQualityChecked = true;
+      const avgFps = fpsProbeSum / fpsProbeCount;
+      if (!userChangedQuality && avgFps < LOW_FPS_THRESHOLD) {
+        const current = ui.getSettings().quality;
+        const nextQuality = current === 'high' ? 'medium' : current === 'medium' ? 'low' : null;
+        if (nextQuality) {
+          ui.setSettings({ quality: nextQuality });
+          applySettings(ui.getSettings(), true);
+          ui.showToast('帧率偏低，已自动调整画质', 'info');
+        }
+      }
+    }
+
+    // Feed PlayerInput to the authoritative server at ~30 Hz.
+    inputAccumulator += dt;
+    let steps = 0;
+    while (inputAccumulator >= INPUT_STEP_SEC && steps < 4) {
+      inputAccumulator -= INPUT_STEP_SEC;
+      steps += 1;
+      const playerInput = input.nextInput();
+      if (net.connectionState === 'connected' && net.playerId) {
+        net.sendInput(playerInput);
+      }
+    }
+    if (inputAccumulator > INPUT_STEP_SEC * 4) inputAccumulator = 0;
+
+    // Keep UI auto-cruise toggle in sync when the player presses T.
+    const autoCruiseNow = input.isAutoCruise();
+    if (autoCruiseNow !== lastAutoCruise) {
+      lastAutoCruise = autoCruiseNow;
+      ui.setSettings({ autoCruise: autoCruiseNow });
+      saveSettings(ui.getSettings());
+    }
+
+    trackScene.setLookBack(input.isLookBack());
+
+    // Sync racer views: predicted local + interpolated remotes.
+    let renderRacers: RacerRenderState[] = [];
+    if (phase === 'lobby') {
+      trackScene.syncRacers([]);
+    } else {
+      renderRacers = net.getRenderRacers() as RacerRenderState[];
+      if (renderRacers.length > 0) trackScene.syncRacers(renderRacers);
+    }
+
+    trackScene.renderFrame(dt);
+
+    const baseDebug = window.__RACE_DEBUG__;
+    const predicted = net.getLocalRacerState();
+    const snapshot = net.getLatestSnapshot();
+    const localSnap =
+      snapshot && net.playerId ? snapshot.racers.find((racer) => racer.id === net.playerId) : null;
+    const drawCalls = baseDebug?.drawCalls ?? 0;
+    const triangles = baseDebug?.triangles ?? 0;
+    window.__RACE_DEBUG__ = {
+      drawCalls,
+      triangles,
+      fps: Math.round(fpsSmooth * 10) / 10,
+      quality: ui.getSettings().quality,
+      phase,
+      role,
+      racersCount: renderRacers.length,
+      trackId: trackScene.getTrackId() ?? '',
+      cameraTargetId: trackScene.getFocusRacerId(),
+      localS: predicted?.s ?? localSnap?.s ?? 0,
+      localLap: predicted?.lap ?? localSnap?.lap ?? 0,
+      connected: net.connectionState === 'connected',
+    };
+
+    ui.updateHud({
+      serverNow: net.serverNow(),
+      localSnapshot: buildLocalSnapshot(),
+      fps: Math.round(fpsSmooth * 10) / 10,
+      drawCalls,
+    });
+  };
+
+  let rafId: number | null = null;
+  const rafLoop = (nowMs: number): void => {
+    if (disposed) {
+      rafId = null;
+      return;
+    }
+    rafId = requestAnimationFrame(rafLoop);
+    frame(nowMs);
+  };
+  const startLoop = (): void => {
+    if (disposed || rafId !== null) return;
+    lastFrameMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    rafId = requestAnimationFrame(rafLoop);
+  };
+  const stopLoop = (): void => {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  };
+
+  const cleanup = (): void => {
+    if (disposed) return;
+    disposed = true;
+    stopLoop();
+    try {
+      wakeLock?.release?.().catch(() => undefined);
+    } catch {
+      // ignore
+    }
+    trackScene.dispose();
+    net.dispose();
+    input.dispose();
+    ui.dispose();
+    assetManager.dispose();
+  };
+
+  // Re-request wake lock when returning to a visible tab (auto-released on hide).
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !disposed && net.playerId) requestWakeLock();
+  });
+  // iOS Safari bfcache: pause the loop on pagehide and resume it on pageshow.
+  window.addEventListener('pagehide', (event) => {
+    stopLoop();
+    if ((event as PageTransitionEvent).persisted) return;
+    cleanup();
+  });
+  window.addEventListener('pageshow', () => {
+    if (!disposed) startLoop();
+  });
+
+  startLoop();
+
+  if (bootPlaceholder) bootPlaceholder.remove();
+  const app = document.querySelector<HTMLDivElement>('#app');
+  if (app) app.dataset.engine = 'ready';
+  window.__CYCLE_RACING_APP__ = { assetManager, trackScene, net, input, ui };
+}
+
+main().catch((error) => {
+  console.error('[cycle-racing] boot failed', error);
+  const placeholder = document.querySelector<HTMLElement>('#boot-placeholder');
+  if (placeholder) {
+    placeholder.textContent = `启动失败：${error instanceof Error ? error.message : String(error)}`;
+  }
+});

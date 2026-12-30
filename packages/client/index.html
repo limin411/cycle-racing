@@ -6,10 +6,16 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>Cycle Racing</title>
+    <meta name="theme-color" content="#0b1220" />
+    <title>Cycle Racing — 局域网多人自行车派对</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div id="scene-root" aria-label="3D race scene"></div>
+      <div id="wechat-banner" role="status"></div>
+      <div id="ui-root"></div>
+      <div id="boot-placeholder" class="boot-placeholder">Cycle Racing 载入中…</div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
