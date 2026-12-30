@@ -35,9 +35,12 @@
 4. **[04-blender-export-pipeline.md](./04-blender-export-pipeline.md)** *(当前优先落地)*
    - Blender 右手 Z-Up → Three.js/glTF 右手 Y-Up 精确数学转换规则
    - 导出前自动化校验（Validator）清单
-   - `export_vehicle.py` 与 `export_track.py` 导出脚本规范与完整 JSON Schema
+   - `export_vehicle.py`、`export_track.py`、`export_prop.py`、`generate_palette.py` 导出脚本规范与完整 JSON Schema（含 `catalog.json`）
    - `gltf-transform` 压缩与资源同步 CLI 流水线
-5. **[changelog/](./changelog/README.md)** *(变更留痕)*
+5. **[05-implementation-plan.md](./05-implementation-plan.md)** *(Phase 0~1 执行任务书)*
+   - 子任务拆分表（`T0.1`~`T0.4`、`T1.1`~`T1.5`）、交付物边界与验收命令
+   - `pi`（`minimax-cn/DeepSeek-Flash`）执行 + 审查/打回/接管协作流程
+6. **[changelog/](./changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](./changelog/README.md) 新增一条变更记录并更新索引表。
@@ -66,8 +69,9 @@
 
 ### Phase 0：规范与导出工具先行（1~2 天）
 - [x] 敲定本目录全部设计规范与资产导出契约
-- [ ] 在 `blender/scripts/` 实现 `common/coords.py`、`validator.py`、`export_vehicle.py`、`export_track.py`、`export_prop.py` 与 `create_graybox_samples.py`
-- [ ] 制作一个最简灰盒 `.blend` 样板（含 1 辆占位车 + 1 条环形测试道），跑通 `Blender → .glb + .json → gltf-transform` 完整流水线
+- [ ] 初始化 pnpm Monorepo 根目录、`tsconfig.base.json` 与资产构建依赖
+- [ ] 在 `blender/scripts/` 实现 `common/coords.py`、`common/validator.py`、`generate_palette.py`、`export_vehicle.py`、`export_track.py`、`export_prop.py`、`create_graybox_samples.py` 与管线测试套件
+- [ ] 生成灰盒 `.blend` 样板（1 辆占位车 + 1 条环形测试道 + 6 个道具/头饰/装饰），跑通 `Blender → .glb + .json → scripts/build-assets.mjs → catalog.json` 完整流水线
 
 ### Phase 1：局域网双端可玩 MVP（4~5 天）
 - [ ] 初始化 pnpm Monorepo（`shared` / `server` / `client`）

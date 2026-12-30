@@ -27,7 +27,7 @@ cycle-racing/
 │       ├── src/net/                  # WebSocket 客户端、本地预测与远端快照插值
 │       ├── src/input/                # PC 键盘 + 手机触屏 + 手柄统一输入适配
 │       ├── src/audio/                # Web Audio 合成与音效池
-│       └── src/ui/                   # 大厅、HUD、手机虚拟按键、结算榜
+│       └── src/ui/                   # 零框架原生 TypeScript + HTML/CSS（大厅、HUD、手机虚拟按键、结算榜）
 ├── scripts/                          # 资产后处理流水线（gltf-transform 压缩与同步）
 ├── docs/                             # 设计文档与任务方案
 └── package.json
@@ -67,6 +67,36 @@ cycle-racing/
 3. **加速/减速阻尼与跳台判定**：受击打滑（`spinTimer > 0`）时强阻力减速并锁定转向；所有区域触发器（`BOOST_PAD`、`JUMP_RAMP`、`CROSSWIND_ZONE`）统一以 `s` 为**几何中心**、区间 `[s - length / 2, s + length / 2]`（跨首尾按 `totalLength` 取模）。加速带瞬间赋予固定冲刺速度和 1.2 秒高极速窗口；驶上 `JUMP_RAMP` 期间按通过比例 $u \in [0, 1]$ 将逻辑路面抬升 `rampSurfaceH = u * height`，到达末端离地时赋予 `vy = launchVy`，避免车体先穿模穿过跳台网格再弹起。
 4. **车与车轻量碰撞**：当两车 `|Δs| < 1.9m` 且 `|Δd| < 0.75m` 且 `|Δh| < 1.2m` 时，施加柔和横向弹开冲量，防止穿模的同时保留“卡位挤开对手”的聚会趣味，绝不出现物理鬼畜飞天。
 
+### 2.4 默认街机物理常量表（`packages/shared/src/physics/constants.ts`）
+
+| 常量名 | 默认值 | 单位 / 说明 |
+| :--- | :--- | :--- |
+| `TICK_RATE` | `30` | Hz（固定步长 `dt = 1 / 30`） |
+| `BASE_MAX_SPEED` | `16.0` | m/s（约 `57.6 km/h` 基础极速） |
+| `ACCEL_RATE` | `8.5` | m/s²（正常踩踏加速度） |
+| `COAST_DECEL` | `3.2` | m/s²（松开油门滑行减速度） |
+| `BRAKE_DECEL` | `14.0` | m/s²（刹车减速度） |
+| `OFFROAD_SPEED_MULT` | `0.68` | 路肩/草地极速倍率（冲刺时无视） |
+| `OFFROAD_DECEL` | `10.0` | m/s²（进入路肩额外阻力） |
+| `SLOPE_ACCEL_FACTOR` | `9.0` | m/s²（坡度重力影响系数，乘以 `-slope`） |
+| `SLOPE_MAX_SPEED_DELTA` | `0.25` | 坡度修正极速最大浮幅（`±25%`） |
+| `STEER_MAX_LAT_SPEED` | `6.5` | m/s（满转向横向变道速度） |
+| `STEER_RESPONSE` | `10.0` | 横向速度逼近目标的响应系数（1/s） |
+| `GRAVITY` | `22.0` | m/s²（街机腾空重力） |
+| `BOOST_SPEED_MULT` | `1.38` | 摇车冲刺极速倍率 |
+| `BOOST_MIN_ENERGY` | `30` | 触发冲刺的最低氮气值（0~100） |
+| `BOOST_DRAIN_PER_SEC` | `28` | 冲刺每秒消耗氮气 |
+| `BOOST_PAD_DURATION` | `1.2` | 秒（加速带高极速窗口） |
+| `BOOST_START_WINDOW_MS` | `1000` | ms（`GO!` 前弹射起步有效窗口） |
+| `BOOST_START_BURST_SEC` | `1.5` | 秒（完美起步爆发时长） |
+| `BOOST_START_STALL_SEC` | `0.5` | 秒（按早打滑停滞时长） |
+| `COLLISION_DS` | `1.9` | m（纵向碰撞判定阈值） |
+| `COLLISION_DD` | `0.75` | m（横向碰撞判定阈值） |
+| `COLLISION_DH` | `1.2` | m（垂直碰撞判定阈值） |
+| `COLLISION_PUSH_VD` | `4.5` | m/s（横向柔和弹开速度） |
+| `FINISH_GRACE_SEC` | `15.0` | 秒（首名冲线后本局结束倒计时） |
+| `DISCONNECT_TIMEOUT_SEC` | `10.0` | 秒（竞速中断线托管与房主迁移超时） |
+
 ---
 
 ## 3. 局域网联机与同步架构
@@ -93,6 +123,122 @@ cycle-racing/
 采用 JSON 控制信令（大厅/房间事件）+ 紧凑数组/二进制帧（高频竞速快照），首期统一轻量 JSON 即可满足 12 人局 < 25 KB/s：
 
 ```ts
+export type RoomPhase = 'lobby' | 'countdown' | 'racing' | 'results';
+export type PlayerRole = 'racer' | 'spectator';
+export type Posture = 'sit' | 'sprint' | 'tuck' | 'air' | 'spin' | 'celebrate';
+export type ItemId =
+  | 'energy_drink'
+  | 'banana_peel'
+  | 'traffic_cone'
+  | 'crosswind_gust'
+  | 'aero_shield'
+  | 'slipstream_magnet';
+
+export interface RoomConfig {
+  trackId: string;
+  laps: number;          // 1 ~ 3
+  itemsEnabled: boolean;
+  fillToRacers: number;  // 0（关闭）或 4 / 6 / 8（自动补满目标总人数，默认 8；Phase 1 仅跑真人，Phase 2 接入 AI）
+  rubberBand: boolean;
+}
+
+export interface RoomPlayer {
+  id: string;
+  name: string;
+  color: string;
+  hatId: string;
+  vehicleId: string;
+  device: 'pc' | 'mobile';
+  role: PlayerRole;       // 中途进房为 'spectator'，回大厅或 rematch 自动晋升为 'racer'
+  isHost: boolean;
+  isAi: boolean;
+  ready: boolean;
+  connected: boolean;
+  disconnectedAt?: number;
+}
+
+export interface RoomState {
+  phase: RoomPhase;
+  config: RoomConfig;
+  players: RoomPlayer[];
+  activeTrackId: string;             // 当前正在进行/结算的赛道 ID
+  raceStartedAtServerTime?: number;  // 当前局 GO! 时刻的服务端时间戳
+  finishDeadlineServerTime?: number; // 首名冲线后的 15 秒关局截止时间
+}
+
+export interface RacerSnapshot {
+  id: string;
+  s: number;
+  d: number;
+  h: number;
+  v: number;
+  vy: number;
+  vd: number;
+  steer: number;
+  lap: number;
+  rank: number;
+  nextCheckpointOrder: number;
+  boostEnergy: number;
+  posture: Posture;
+  boosting: boolean;
+  boostPadTimer: number;
+  shieldTimer: number;
+  spinTimer: number;
+  stallTimer: number;
+  startBurstTimer: number;
+  heldItem: ItemId | null;
+  lastProcessedSeq: number;
+  lastItemUseSeq: number;
+  finished: boolean;
+  finishTimeMs?: number;
+  connected: boolean;
+  isAi: boolean;
+  maxSpeedSeen: number;
+  airTimeTotal: number;
+  offroadTimeTotal: number;
+}
+
+export interface WorldHazard {
+  id: string;
+  kind: 'banana_peel' | 'traffic_cone';
+  ownerId: string;
+  s: number;
+  d: number;
+  h: number;
+  v: number;
+  expiresAtServerTime: number;
+}
+
+export interface BoxState {
+  id: string;
+  active: boolean;
+  respawnAtServerTime?: number;
+}
+
+export interface RaceResultRow {
+  playerId: string;
+  name: string;
+  color: string;
+  vehicleId: string;
+  hatId: string;
+  rank: number;
+  finishTimeMs: number | null; // 未完赛为 null
+  finished: boolean;
+  disconnected: boolean;
+  isAi: boolean;
+  maxSpeedKmh: number;
+  airTimeSec: number;
+}
+
+export interface PartyAward {
+  id: string;
+  title: string;
+  description: string;
+  playerId: string;
+  playerName: string;
+  valueLabel: string;
+}
+
 // Client -> Server
 type C2SMessage =
   | { type: 'join'; name: string; color: string; hatId: string; device: 'pc' | 'mobile' }
@@ -100,7 +246,7 @@ type C2SMessage =
   | { type: 'ping'; clientTime: number }
   | { type: 'select_vehicle'; vehicleId: string }
   | { type: 'ready'; ready: boolean }
-  | { type: 'room_config'; trackId: string; laps: number; itemsEnabled: boolean; aiCount: number; rubberBand: boolean }
+  | { type: 'room_config'; trackId: string; laps: number; itemsEnabled: boolean; fillToRacers: number; rubberBand: boolean }
   | { type: 'start_race' }
   | { type: 'rematch' }
   | { type: 'return_to_lobby' }
@@ -108,14 +254,26 @@ type C2SMessage =
 
 // Server -> Client
 type S2CMessage =
-  | { type: 'welcome'; playerId: string; reconnectToken: string; isHost: boolean; room: RoomState; lanUrl: string }
+  | {
+      type: 'welcome';
+      playerId: string;
+      reconnectToken: string;
+      isHost: boolean;
+      role: PlayerRole;          // 若中途进房则为 'spectator'
+      room: RoomState;
+      lanUrl: string;
+      serverTime: number;
+    }
+  | { type: 'error'; code: string; message: string }
   | { type: 'pong'; clientTime: number; serverTime: number }
   | { type: 'room_update'; room: RoomState }
   | { type: 'race_countdown'; startAtServerTime: number; countdownMs: number; trackId: string; seed: number }
   | { type: 'snapshot'; tick: number; serverTime: number; racers: RacerSnapshot[]; worldItems: WorldHazard[]; itemBoxes: BoxState[] }
-  | { type: 'event'; kind: 'item_pickup' | 'item_hit' | 'boost_pad' | 'lap_complete' | 'finish'; payload: Record<string, unknown> }
+  | { type: 'event'; kind: 'item_pickup' | 'item_hit' | 'boost_pad' | 'lap_complete' | 'finish' | 'boost_start' | 'boost_stall'; payload: Record<string, unknown> }
   | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[] };
 ```
+
+> **中途进房观战流转**：当 `room.phase !== 'lobby'` 时收到 `join`，服务端分配 `role: 'spectator'` 并返回当前 `room.activeTrackId`，随后照常推送 `snapshot` 与 `race_result`；客户端进入实时 3D 观战（支持一键切换观战目标），在服务端处理 `return_to_lobby` 或 `rematch` 时自动将所有在线 `spectator` 晋升为 `racer`。
 
 ---
 

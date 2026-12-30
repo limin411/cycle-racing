@@ -81,7 +81,7 @@ def scale_b2t(s: Vector) -> list[float]:
    - 单个 Prop / 道具（按 `03` §5 类别分级）：`hat_* > 400 tris` → `ERROR`；`item_* > 500 tris` → `ERROR`；装饰 Prop `> 800 tris` → `ERROR`
 
 ### 3.2 车辆专项校验项
-1. 必需节点存在性检查：`Bike_Root`, `Frame_Body`, `Wheel_Front`, `Wheel_Rear`, `Fork_Handlebar`, `Crankset`, `Mount_Hat`, `Mount_FX_Boost`, `Rider_Armature`, `Rider_Mesh`（缺一即 `ERROR`）。
+1. 必需节点存在性检查：`Bike_Root`, `Frame_Body`, `Wheel_Front`, `Wheel_Rear`, `Fork_Handlebar`, `Crankset`, `Mount_Hat`, `Mount_FX_Boost`, `Rider_Armature`, `Rider_Mesh`（缺一即 `ERROR`）；且除 `Bike_Root` 外所有必需节点必须沿父链归属于 `Bike_Root`（否则 `ERROR`）。
 2. 父子关系检查：`Wheel_Front.parent == Fork_Handlebar`（否则 `ERROR`）；`Mount_Hat.parent == Rider_Armature and Mount_Hat.parent_type == 'BONE' and Mount_Hat.parent_bone == 'Head'`（否则 `ERROR`）。
 3. `Fork_Handlebar` 变换检查：无论为 Empty 或 Mesh，局部旋转须为 `(0,0,0)`、缩放须为 `(1,1,1)`（否则 `ERROR`）。
 4. 车轮原点居中、贴地与圆度检查：
@@ -94,7 +94,7 @@ def scale_b2t(s: Vector) -> list[float]:
 
 ### 3.3 赛道专项校验项
 1. 必需集合检查：`TRACK_SPLINE`、`TRACK_VISUAL`、`TRACK_TRIGGERS` 存在（`TRACK_INSTANCES` 可为空）。
-2. 中心线检查：`TRACK_SPLINE` 内恰好只有 1 个 `CURVE` 对象 `Track_Centerline`，且满足 `spline.use_cyclic_u == True`、`spline.type in {'BEZIER', 'POLY'}`、`curve.twist_mode == 'Z_UP'`（否则 `ERROR`）。
+2. 中心线检查：`TRACK_SPLINE` 内恰好只有 1 个 `CURVE` 对象 `Track_Centerline`，其 `len(curve.splines) == 1`、缩放为 `(1, 1, 1)`，且满足 `spline.use_cyclic_u == True`、`spline.type in {'BEZIER', 'POLY'}`、`curve.twist_mode == 'Z_UP'`（否则 `ERROR`）。
 3. 最小弯道半径检查：基于重采样切线计算水平曲率，若最小弯道半径 `< max(roadWidth / 2) + shoulderWidth + 2.0m` 报 `ERROR`（防止内侧路面自交）。
 4. 起终点检查：`TRACK_TRIGGERS` 中 `trigger_type == "START_FINISH"` 的空物体**有且仅有 1 个**（否则 `ERROR`）。
 5. 实例与触发器完整性检查：`TRACK_INSTANCES` 中的 Empty 严禁负缩放（`ERROR`）；每个触发器的 `trigger_type` 必须在白名单枚举内，`JUMP_RAMP` 缺失 `height` 时报 `WARN` 并回退默认值 `1.0`；触发器到中心线的投影距离超过当地半宽（`roadWidth / 2 + shoulderWidth`）的 `1.5` 倍时报 `WARN`（防止误将道具箱摆到山沟里）。
@@ -274,9 +274,27 @@ def scale_b2t(s: Vector) -> list[float]:
 ## 6. 导出脚本 3：`export_prop.py`（道具 / 头饰 / 装饰）
 
 用于导出 `blender/props/*.blend` 中的轻量单个资产（如 `item_banana.glb`、`hat_duck.glb`、`tree_palm.glb`）：
+- **调用方式**：
+  ```bash
+  /Applications/Blender.app/Contents/MacOS/Blender \
+    -b blender/props/item_box.blend \
+    --python blender/scripts/export_prop.py \
+    -- --id item_box --out build/raw/props/item_box [--origin bottom|center]
+  ```
 - **按类别分级面数校验**（对齐 `03` §5）：`hat_*` ≤ `400 tris`、`item_*` ≤ `500 tris`、其他装饰资产 ≤ `800 tris`；校验已应用旋转与缩放（无负缩放）。
-- **原点校验**：默认要求底部贴地 `Z ≈ 0`；**`item_box` 例外**，支持 `--origin center`（或 `id == "item_box"` 自动豁免），校验原点位于几何正中心方便自转悬浮。
+- **原点校验**：默认 `--origin bottom` 要求底部贴地 `Z ≈ 0`；**`item_box` 例外**，未显式传 `--origin` 时自动采用 `center`，校验原点位于几何正中心方便自转悬浮。
 - 导出单个 `.glb` 到 `build/raw/props/<id>.glb`。
+
+---
+
+## 6.5 共享色板与贴图生成脚本：`generate_palette.py`
+
+纯 Python（仅依赖标准库 `struct` + `zlib`）生成两张基础资产贴图到 `blender/palettes/`：
+- `blender/palettes/palette_main.png`：`256×256` RGBA 无损 PNG，按 `16×16` 网格划分（每色块 `16×16 px`），同时在模块内导出 `PALETTE_COLORS` 映射表与 `palette_uv(col, row)` 中心坐标计算函数（确保 UV 精确落在色块中心，避免边缘采样串色）。
+  - Row 0：中性与基础材质（柏油深灰、路肩土黄、草地翠绿/深绿、沙地、白标线、红白路肩、金属银/深钢、橡胶黑、木棕、皮肤等）
+  - Row 1：高饱和车队与聚会色（竞速红、海洋蓝、阳光黄、薄荷绿、活力橙、霓虹紫、粉红、青色等）
+  - Row 2：霓虹与发光点缀色（加速青、警告橙、紫红等）
+- `blender/palettes/boost_pad_arrow.png`：`256×256` RGBA 发光箭头贴图（用于 `MAT_BoostPad` 流动 UV 动画；在 `build-assets.mjs` 中会被正常转为 WebP 以实测豁免/压缩双路径）。
 
 ---
 
@@ -306,11 +324,55 @@ def scale_b2t(s: Vector) -> list[float]:
 | `props/<id>.glb` | `packages/client/public/assets/props/<id>.glb` |
 | *（自动扫描汇总生成）* | `packages/client/public/assets/catalog.json` 与 `packages/shared/src/assets/catalog.json`（列出所有可用车辆、赛道、头饰与道具 ID/显示名/路径） |
 
+### 7.1 `catalog.json` Schema 示例
+
+```json
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-30T12:00:00.000Z",
+  "vehicles": [
+    {
+      "id": "graybox_road",
+      "displayName": "灰盒公路车",
+      "modelUrl": "/assets/vehicles/graybox_road/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/graybox_road/manifest.json",
+      "triangles": 1200
+    }
+  ],
+  "tracks": [
+    {
+      "id": "graybox_oval",
+      "displayName": "灰盒测试环道",
+      "modelUrl": "/assets/tracks/graybox_oval/track.glb",
+      "metaUrl": "/assets/tracks/graybox_oval/meta.json",
+      "totalLength": 1000.0,
+      "defaultLaps": 2,
+      "skyPreset": "sunny_day"
+    }
+  ],
+  "props": {
+    "items": [
+      { "id": "item_box", "modelUrl": "/assets/props/item_box.glb" },
+      { "id": "item_banana", "modelUrl": "/assets/props/item_banana.glb" },
+      { "id": "item_cone", "modelUrl": "/assets/props/item_cone.glb" }
+    ],
+    "hats": [
+      { "id": "hat_crown", "modelUrl": "/assets/props/hat_crown.glb" }
+    ],
+    "decor": [
+      { "id": "tree_palm", "modelUrl": "/assets/props/tree_palm.glb" },
+      { "id": "lamp_post", "modelUrl": "/assets/props/lamp_post.glb" }
+    ]
+  }
+}
+```
+
 ---
 
 ## 8. 推荐首步落地清单
 
 按此规范，下一步最稳妥的推进顺序是：
-1. 先创建 `blender/scripts/` 下的 `common/coords.py`、`common/validator.py`、`export_vehicle.py`、`export_track.py`、`export_prop.py`。
-2. 再写一个 `blender/scripts/create_graybox_samples.py`，直接用 Blender Python 自动生成 1 个符合全部规范的**灰盒自行车 `.blend`** 和 1 个**灰盒环形赛道 `.blend`**（含加速带、跳台、道具箱、实例树点），用来第一时间验证整条导出管线！
-3. 导出管线绿灯通过后，立刻搭建 `packages/shared + server + client` 跑通局域网 PC + 手机联机！
+1. 初始化根目录 `package.json`、`pnpm-workspace.yaml`、`tsconfig.base.json` 与三个子包骨架，安装 `@gltf-transform/*`、`meshoptimizer`、`sharp` 等构建与运行依赖。
+2. 先创建 `blender/scripts/` 下的 `common/coords.py`、`common/validator.py`、`generate_palette.py`、`export_vehicle.py`、`export_track.py`、`export_prop.py`。
+3. 再写一个 `blender/scripts/create_graybox_samples.py`，直接用 Blender Python 自动生成 1 个符合全部规范的**灰盒自行车 `.blend`**、1 个**灰盒环形赛道 `.blend`**（含加速带、跳台、侧风区、道具箱、实例树/灯点）以及 **6 个灰盒道具/头饰/装饰 `.blend`**（`item_box`、`item_banana`、`item_cone`、`hat_crown`、`tree_palm`、`lamp_post`），并用自动化负向测试套件验证 `validator.py` 确实能阻断错误资产！
+4. 编写 `scripts/build-assets.mjs` 跑通 `Blender 5.3 → .glb + .json → @gltf-transform（色板豁免 WebP）→ catalog.json` 完整绿灯后，立刻推进 `packages/shared + server + client` 局域网 PC + 手机联机！
