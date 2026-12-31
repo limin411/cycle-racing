@@ -50,6 +50,7 @@ import {
   createStartGrid,
   getCatalog,
   getTrackMeta,
+  isAiDifficulty,
   isCornerCharging,
   rankRacers,
   resolveRacerCollisions,
@@ -605,6 +606,8 @@ export class RoomManager {
     const itemsEnabled = message.itemsEnabled;
     const fillToRacers = message.fillToRacers;
     const rubberBand = message.rubberBand;
+    const aiDifficulty =
+      message.aiDifficulty === undefined ? this.config.aiDifficulty : message.aiDifficulty;
     let trackValid = false;
     if (typeof trackId === 'string' && trackId.length > 0) {
       try {
@@ -625,7 +628,8 @@ export class RoomManager {
       !lapsValid ||
       typeof itemsEnabled !== 'boolean' ||
       !fillValid ||
-      typeof rubberBand !== 'boolean'
+      typeof rubberBand !== 'boolean' ||
+      !isAiDifficulty(aiDifficulty)
     ) {
       this.sendError(client, 'invalid_room_config', 'Invalid room configuration values');
       return;
@@ -636,6 +640,7 @@ export class RoomManager {
       itemsEnabled: itemsEnabled as boolean,
       fillToRacers: fillToRacers as number,
       rubberBand: rubberBand as boolean,
+      aiDifficulty,
     };
     this.broadcastRoomUpdate();
   }
@@ -986,7 +991,11 @@ export class RoomManager {
           input = defaultInput();
         } else {
           if (!record.ai) {
-            record.ai = new AiDriver(racer.id, this.seedSeq * 0x9e3779b1);
+            record.ai = new AiDriver(
+              racer.id,
+              this.seedSeq * 0x9e3779b1,
+              this.config.aiDifficulty,
+            );
           }
           input = record.ai.plan(
             racer,
@@ -1442,7 +1451,7 @@ export class RoomManager {
         lastInput: defaultInput(),
         boostPressAt: null,
         disconnectHandled: false,
-        ai: new AiDriver(id, (this.seedSeq * 0x9e3779b1) >>> 0),
+        ai: new AiDriver(id, (this.seedSeq * 0x9e3779b1) >>> 0, this.config.aiDifficulty),
       };
       this.records.set(id, record);
       allParticipants.push(record);

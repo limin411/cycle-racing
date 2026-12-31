@@ -294,6 +294,34 @@ describe('RoomManager lobby & round lifecycle', () => {
       itemsEnabled: false,
       fillToRacers: 4,
       rubberBand: false,
+      aiDifficulty: 'medium',
+    });
+  });
+
+  it('room_config validates aiDifficulty, accepts three levels and keeps prior value when omitted', () => {
+    const h = createHarness();
+    const a = h.client();
+    const b = h.client();
+    h.join(a, 'Alice');
+    h.join(b, 'Bob');
+
+    const base = { ...h.room.getRoomState().config, type: 'room_config' as const };
+    h.sendTo(a, { ...base, aiDifficulty: 'easy' });
+    expect(b.last('room_update')?.room.config.aiDifficulty).toBe('easy');
+
+    h.sendTo(a, { ...base, aiDifficulty: 'hard' });
+    expect(b.last('room_update')?.room.config.aiDifficulty).toBe('hard');
+
+    h.sendTo(a, { ...base, aiDifficulty: 'nightmare' as never });
+    expect(a.last('error')?.code).toBe('invalid_room_config');
+    expect(h.room.getRoomState().config.aiDifficulty).toBe('hard');
+
+    // Old clients that omit aiDifficulty keep the current room setting.
+    const { aiDifficulty: _omitted, ...legacy } = base;
+    h.sendTo(a, { ...legacy, laps: 1 });
+    expect(b.last('room_update')?.room.config).toMatchObject({
+      laps: 1,
+      aiDifficulty: 'hard',
     });
   });
 

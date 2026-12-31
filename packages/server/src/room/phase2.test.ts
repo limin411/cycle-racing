@@ -88,7 +88,13 @@ function createHarness(): Harness {
 function configure(
   h: Harness,
   host: FakeClient,
-  patch: Partial<{ laps: number; itemsEnabled: boolean; fillToRacers: number; rubberBand: boolean }>,
+  patch: Partial<{
+    laps: number;
+    itemsEnabled: boolean;
+    fillToRacers: number;
+    rubberBand: boolean;
+    aiDifficulty: 'easy' | 'medium' | 'hard';
+  }>,
 ) {
   h.send(host, {
     type: 'room_config',
@@ -97,6 +103,7 @@ function configure(
     itemsEnabled: true,
     fillToRacers: 0,
     rubberBand: true,
+    aiDifficulty: 'medium',
     ...patch,
   });
 }

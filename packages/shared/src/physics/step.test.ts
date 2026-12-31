@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AI_DIFFICULTIES,
+  AI_DIFFICULTY_LABELS,
+  DEFAULT_AI_DIFFICULTY,
   DEFAULT_ROOM_CONFIG,
   ITEM_IDS,
   TEAM_COLORS,
+  isAiDifficulty,
   type PlayerInput,
   type RoomConfig,
 } from '../protocol/messages.js';
@@ -74,7 +78,19 @@ describe('protocol messages & constants', () => {
       itemsEnabled: true,
       fillToRacers: 8,
       rubberBand: true,
+      aiDifficulty: 'medium',
     });
+  });
+
+  it('exposes three AI difficulty levels with labels and a medium default', () => {
+    expect(AI_DIFFICULTIES).toEqual(['easy', 'medium', 'hard']);
+    expect(AI_DIFFICULTY_LABELS).toEqual({ easy: '简单', medium: '中等', hard: '困难' });
+    expect(DEFAULT_AI_DIFFICULTY).toBe('medium');
+    expect(DEFAULT_ROOM_CONFIG.aiDifficulty).toBe('medium');
+    expect(isAiDifficulty('easy')).toBe(true);
+    expect(isAiDifficulty('hard')).toBe(true);
+    expect(isAiDifficulty('nightmare')).toBe(false);
+    expect(isAiDifficulty(undefined)).toBe(false);
   });
 
   it('exports a TEAM_COLORS palette and the 6 ITEM_IDS', () => {

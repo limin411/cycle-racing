@@ -16,6 +16,16 @@ export type ItemId =
 
 export type DeviceType = 'pc' | 'mobile';
 
+/** Phase 3: server AI skill level selected in the lobby. */
+export type AiDifficulty = 'easy' | 'medium' | 'hard';
+export const AI_DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
+export const DEFAULT_AI_DIFFICULTY: AiDifficulty = 'medium';
+export const AI_DIFFICULTY_LABELS: Record<AiDifficulty, string> = {
+  easy: '简单',
+  medium: '中等',
+  hard: '困难',
+};
+
 /** Normalised per-tick player input (01 §4.1). */
 export interface PlayerInput {
   /** Monotonic input sequence number for client-prediction reconciliation. */
@@ -40,6 +50,8 @@ export interface RoomConfig {
   /** 0 (off) or 4 / 6 / 8 (fill to target total racers; Phase 1 humans only, Phase 2 AI). */
   fillToRacers: number;
   rubberBand: boolean;
+  /** Phase 3: AI skill profile applied when fillToRacers > 0 or a disconnected racer is taken over. */
+  aiDifficulty: AiDifficulty;
 }
 
 export interface RoomPlayer {
@@ -173,6 +185,8 @@ export type C2SMessage =
       itemsEnabled: boolean;
       fillToRacers: number;
       rubberBand: boolean;
+      /** Optional for backward compatibility; omitted keeps the current/default difficulty. */
+      aiDifficulty?: AiDifficulty;
     }
   | { type: 'start_race' }
   | { type: 'rematch' }
@@ -245,7 +259,12 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   itemsEnabled: true,
   fillToRacers: 8,
   rubberBand: true,
+  aiDifficulty: DEFAULT_AI_DIFFICULTY,
 };
+
+export function isAiDifficulty(value: unknown): value is AiDifficulty {
+  return value === 'easy' || value === 'medium' || value === 'hard';
+}
 
 /** 8-colour team palette matching the shared palette atlas (`palette_main.png` row 1). */
 export const TEAM_COLORS: readonly string[] = [

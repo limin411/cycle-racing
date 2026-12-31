@@ -3,7 +3,11 @@ import {
   TEAM_COLORS,
   ALLOWED_LAPS,
   FILL_TO_RACERS_OPTIONS,
+  AI_DIFFICULTIES,
+  AI_DIFFICULTY_LABELS,
+  DEFAULT_AI_DIFFICULTY,
   ITEM_IDS,
+  type AiDifficulty,
   type AssetCatalog,
   type ItemId,
   type PartyAward,
@@ -389,6 +393,7 @@ function configKey(config: RoomConfig): string {
     config.itemsEnabled ? '1' : '0',
     String(config.fillToRacers),
     config.rubberBand ? '1' : '0',
+    config.aiDifficulty,
   ].join('|');
 }
 
@@ -517,6 +522,10 @@ const SHELL_HTML = `
           <label class="config-field" for="fill-select">
             <span class="config-label">AI补位目标人数</span>
             <select id="fill-select" class="select-input"></select>
+          </label>
+          <label class="config-field" for="ai-difficulty-select">
+            <span class="config-label">AI 难度</span>
+            <select id="ai-difficulty-select" class="select-input"></select>
           </label>
           <label class="config-toggle" for="items-toggle">
             <input id="items-toggle" type="checkbox" />
@@ -793,6 +802,7 @@ export class AppUI {
   private trackSelect!: HTMLSelectElement;
   private lapsSelect!: HTMLSelectElement;
   private fillSelect!: HTMLSelectElement;
+  private aiDifficultySelect!: HTMLSelectElement;
   private itemsToggle!: HTMLInputElement;
   private rubberbandToggle!: HTMLInputElement;
   private configSummaryEl!: HTMLElement;
@@ -1346,6 +1356,7 @@ export class AppUI {
     this.trackSelect = requireEl<HTMLSelectElement>(this.root, '#track-select');
     this.lapsSelect = requireEl<HTMLSelectElement>(this.root, '#laps-select');
     this.fillSelect = requireEl<HTMLSelectElement>(this.root, '#fill-select');
+    this.aiDifficultySelect = requireEl<HTMLSelectElement>(this.root, '#ai-difficulty-select');
     this.itemsToggle = requireEl<HTMLInputElement>(this.root, '#items-toggle');
     this.rubberbandToggle = requireEl<HTMLInputElement>(this.root, '#rubberband-toggle');
     this.configSummaryEl = requireEl<HTMLElement>(this.root, '#config-summary');
@@ -1434,6 +1445,11 @@ export class AppUI {
     for (const fill of this.fillOptions) {
       const label = fill === 0 ? '关闭（仅真人）' : `补满至 ${fill} 人`;
       this.fillSelect.appendChild(makeOption(String(fill), label));
+    }
+
+    this.aiDifficultySelect.innerHTML = '';
+    for (const difficulty of AI_DIFFICULTIES) {
+      this.aiDifficultySelect.appendChild(makeOption(difficulty, AI_DIFFICULTY_LABELS[difficulty]));
     }
   }
 
@@ -1529,6 +1545,7 @@ export class AppUI {
     this.trackSelect.addEventListener('change', onConfigControlChange);
     this.lapsSelect.addEventListener('change', onConfigControlChange);
     this.fillSelect.addEventListener('change', onConfigControlChange);
+    this.aiDifficultySelect.addEventListener('change', onConfigControlChange);
     this.itemsToggle.addEventListener('change', onConfigControlChange);
     this.rubberbandToggle.addEventListener('change', onConfigControlChange);
 
@@ -1684,6 +1701,7 @@ export class AppUI {
       itemsEnabled: true,
       fillToRacers: fillTarget,
       rubberBand: true,
+      aiDifficulty: DEFAULT_AI_DIFFICULTY,
     };
   }
 
@@ -1844,6 +1862,11 @@ export class AppUI {
       String(config.fillToRacers),
       config.fillToRacers === 0 ? '关闭（仅真人）' : `补满至 ${config.fillToRacers} 人`,
     );
+    this.syncSelectValue(
+      this.aiDifficultySelect,
+      config.aiDifficulty,
+      AI_DIFFICULTY_LABELS[config.aiDifficulty] ?? config.aiDifficulty,
+    );
     if (this.itemsToggle.checked !== config.itemsEnabled) this.itemsToggle.checked = config.itemsEnabled;
     if (this.rubberbandToggle.checked !== config.rubberBand) this.rubberbandToggle.checked = config.rubberBand;
     this.renderConfigSummary(config);
@@ -1859,6 +1882,12 @@ export class AppUI {
       [
         'AI 补位目标',
         config.fillToRacers === 0 ? '关闭（仅真人）' : `补满至 ${config.fillToRacers} 人（自动补入 AI）`,
+      ],
+      [
+        'AI 难度',
+        config.fillToRacers === 0
+          ? '未启用（仅真人）'
+          : (AI_DIFFICULTY_LABELS[config.aiDifficulty] ?? config.aiDifficulty),
       ],
       ['聚会平衡', config.rubberBand ? '开启 · 温和橡皮筋' : '关闭 · 纯竞技'],
     ];
@@ -1884,12 +1913,18 @@ export class AppUI {
     const laps = Number.isFinite(lapsParsed) ? lapsParsed : base.laps;
     const fillParsed = Number.parseInt(this.fillSelect.value, 10);
     const fillToRacers = Number.isFinite(fillParsed) ? fillParsed : base.fillToRacers;
+    const difficultyValue = this.aiDifficultySelect.value;
+    const aiDifficulty: AiDifficulty =
+      difficultyValue === 'easy' || difficultyValue === 'medium' || difficultyValue === 'hard'
+        ? difficultyValue
+        : (base.aiDifficulty ?? DEFAULT_AI_DIFFICULTY);
     return {
       trackId,
       laps,
       itemsEnabled: this.itemsToggle.checked,
       fillToRacers,
       rubberBand: this.rubberbandToggle.checked,
+      aiDifficulty,
     };
   }
 

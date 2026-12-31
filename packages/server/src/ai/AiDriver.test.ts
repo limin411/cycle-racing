@@ -8,7 +8,7 @@ import {
   type RoomConfig,
 } from '@cycle-racing/shared';
 
-import { AiDriver } from './AiDriver.js';
+import { AI_DIFFICULTY_PROFILES, AiDriver } from './AiDriver.js';
 
 const meta = getTrackMeta('graybox_oval');
 const config: RoomConfig = {
@@ -17,6 +17,7 @@ const config: RoomConfig = {
   itemsEnabled: true,
   fillToRacers: 0,
   rubberBand: true,
+  aiDifficulty: 'medium',
 };
 
 function makeRacer(): RacerState {
@@ -59,7 +60,7 @@ describe('AiDriver determinism and item delay', () => {
     expect(seqA).not.toEqual(seqB);
   });
 
-  it('uses a 0.5-1.5s think delay after acquiring a held item, even after waiting empty-handed', () => {
+  it('uses a 0.5-1.5s medium think delay after acquiring a held item, even after waiting empty-handed', () => {
     const driver = new AiDriver('ai_1', 7);
     const racer = makeRacer();
     // Wait >2s empty-handed so any global/startup timer has already expired.
@@ -79,5 +80,80 @@ describe('AiDriver determinism and item delay', () => {
     }
     expect(usedAt).toBeGreaterThanOrEqual(0.5 - 1e-9);
     expect(usedAt).toBeLessThanOrEqual(1.5 + 1e-9);
+  });
+});
+
+describe('AiDriver difficulty profiles', () => {
+  function firstUseDelay(difficulty: 'easy' | 'medium' | 'hard'): number {
+    const driver = new AiDriver('ai_1', 7, difficulty);
+    const racer = makeRacer();
+    racer.heldItem = 'aero_shield';
+    const dt = 1 / 30;
+    for (let i = 1; i <= 120; i++) {
+      const input = driver.plan(racer, ctxFor(racer), dt);
+      if (input.itemUseSeq > 0) return i * dt;
+    }
+    return Infinity;
+  }
+
+  it('orders item thinking delays easy > medium > hard while staying deterministic', () => {
+    const easy = firstUseDelay('easy');
+    const medium = firstUseDelay('medium');
+    const hard = firstUseDelay('hard');
+    expect(easy).toBeGreaterThan(medium);
+    expect(medium).toBeGreaterThan(hard);
+    expect(easy).toBeGreaterThanOrEqual(AI_DIFFICULTY_PROFILES.easy.itemDelayMin - 1e-9);
+    expect(easy).toBeLessThanOrEqual(AI_DIFFICULTY_PROFILES.easy.itemDelayMax + 1e-9);
+    expect(hard).toBeGreaterThanOrEqual(AI_DIFFICULTY_PROFILES.hard.itemDelayMin - 1e-9);
+    expect(hard).toBeLessThanOrEqual(AI_DIFFICULTY_PROFILES.hard.itemDelayMax + 1e-9);
+    expect(firstUseDelay('easy')).toBe(easy);
+  });
+
+  it('easy periodically lifts throttle while medium/hard always pedal on clear straights', () => {
+    for (const difficulty of ['easy', 'medium', 'hard'] as const) {
+      const driver = new AiDriver('ai_1', 11, difficulty);
+      const racer = makeRacer();
+      const inputs = runSequence(driver, racer, 24);
+      const lifted = inputs.filter((input) => input.throttle === 0).length;
+      if (difficulty === 'easy') {
+        expect(lifted).toBeGreaterThanOrEqual(3);
+      } else {
+        expect(lifted).toBe(0);
+      }
+    }
+  });
+
+  it('hard exploits boosts on bends where medium and easy hold back', () => {
+    const curvedMeta = {
+      ...meta,
+      samples: meta.samples.map((sample) => ({ ...sample, curvature: 0.01 })),
+    };
+    const result: Record<string, 0 | 1> = {};
+    for (const difficulty of ['easy', 'medium', 'hard'] as const) {
+      const racer = makeRacer();
+      racer.boostEnergy = 100;
+      const driver = new AiDriver('ai_1', 9, difficulty);
+      const input = driver.plan(
+        racer,
+        { meta: curvedMeta, racers: [racer], worldItems: [], itemBoxes: [], config },
+        1 / 30,
+      );
+      result[difficulty] = input.boost;
+    }
+    expect(result).toEqual({ easy: 0, medium: 0, hard: 1 });
+  });
+
+  it('profiles are monotonically stronger from easy to hard', () => {
+    const { easy, medium, hard } = AI_DIFFICULTY_PROFILES;
+    expect(easy.lookahead).toBeLessThan(medium.lookahead);
+    expect(medium.lookahead).toBeLessThan(hard.lookahead);
+    expect(easy.itemBoxSeekRange).toBeLessThan(medium.itemBoxSeekRange);
+    expect(medium.itemBoxSeekRange).toBeLessThan(hard.itemBoxSeekRange);
+    expect(easy.itemDelayMin).toBeGreaterThan(medium.itemDelayMin);
+    expect(medium.itemDelayMin).toBeGreaterThan(hard.itemDelayMin);
+    expect(easy.steerGain).toBeLessThan(medium.steerGain);
+    expect(medium.steerGain).toBeLessThan(hard.steerGain);
+    expect(easy.boostMaxCurvature).toBeLessThan(medium.boostMaxCurvature);
+    expect(medium.boostMaxCurvature).toBeLessThan(hard.boostMaxCurvature);
   });
 });

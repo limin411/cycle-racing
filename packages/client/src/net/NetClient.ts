@@ -747,6 +747,7 @@ export class NetClient {
       itemsEnabled: config.itemsEnabled,
       fillToRacers: config.fillToRacers,
       rubberBand: config.rubberBand,
+      aiDifficulty: config.aiDifficulty,
     });
   }
 
