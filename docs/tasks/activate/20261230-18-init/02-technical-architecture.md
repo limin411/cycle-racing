@@ -134,12 +134,15 @@ export type ItemId =
   | 'aero_shield'
   | 'slipstream_magnet';
 
+export type AiDifficulty = 'easy' | 'medium' | 'hard';
+
 export interface RoomConfig {
-  trackId: string;
+  trackId: string;       // 默认 'sunny_seaside'；灰盒 'graybox_oval' 仅自动测试可见
   laps: number;          // 1 ~ 3
   itemsEnabled: boolean;
   fillToRacers: number;  // 0（关闭）或 4 / 6 / 8（自动补满目标总人数，默认 8；Phase 1 仅跑真人，Phase 2 接入 AI）
   rubberBand: boolean;
+  aiDifficulty: AiDifficulty; // Phase 3：简单/中等/困难，默认 'medium'
 }
 
 export interface RoomPlayer {
@@ -255,7 +258,7 @@ type C2SMessage =
   | { type: 'ping'; clientTime: number }
   | { type: 'select_vehicle'; vehicleId: string }
   | { type: 'ready'; ready: boolean }
-  | { type: 'room_config'; trackId: string; laps: number; itemsEnabled: boolean; fillToRacers: number; rubberBand: boolean }
+  | { type: 'room_config'; trackId: string; laps: number; itemsEnabled: boolean; fillToRacers: number; rubberBand: boolean; aiDifficulty?: AiDifficulty }
   | { type: 'start_race' }
   | { type: 'rematch' }
   | { type: 'return_to_lobby' }
@@ -299,6 +302,8 @@ type S2CMessage =
 ```
 
 > **中途进房观战流转**：当 `room.phase !== 'lobby'` 时收到 `join`，服务端分配 `role: 'spectator'` 并返回当前 `room.activeTrackId`，随后照常推送 `snapshot` 与 `race_result`；客户端进入实时 3D 观战（支持一键切换观战目标），在服务端处理 `return_to_lobby` 或 `rematch` 时自动将所有在线 `spectator` 晋升为 `racer`。
+
+> **Phase 3 协议/资产扩展（见 07）**：`RoomConfig.aiDifficulty`（C2S 可选，旧客户端省略时保留当前房间值）；`TrackMeta` 增加可选 `hiddenInLobby`（灰盒测试道置 true），`catalog.json` 的 `vehicles/tracks` 条目支持可选 `hidden: true`（大厅过滤灰盒车/灰盒道）；`TrackMeta.skyPreset` 支持 `sunny_day` 与 `neon_night`，由客户端 `resolveSkyPreset()` 切换天空/灯光/雾；默认赛道 `sunny_seaside`，默认车辆 `road_bike`。
 
 ---
 

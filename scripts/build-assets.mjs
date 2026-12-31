@@ -592,6 +592,7 @@ async function buildVehicles(io, cache, { force, stats, catalog, toolsFp }, blen
       modelUrl: `/assets/vehicles/${id}/vehicle.glb`,
       manifestUrl: `/assets/vehicles/${id}/manifest.json`,
       triangles: manifest.stats?.triangles ?? 0,
+      ...(manifest.hiddenInLobby === true ? { hidden: true } : {}),
     });
   }
 }
@@ -665,6 +666,7 @@ async function buildTracks(io, cache, { force, stats, catalog, toolsFp }, blendP
       totalLength: meta.totalLength,
       defaultLaps: meta.defaultLaps,
       skyPreset: meta.skyPreset,
+      ...(meta.hiddenInLobby === true ? { hidden: true } : {}),
     });
   }
 }

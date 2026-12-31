@@ -6,7 +6,11 @@
  * drives the requestAnimationFrame loop and publishes `window.__RACE_DEBUG__`.
  */
 
-import { ITEM_ROLL_DURATION_MS } from '@cycle-racing/shared';
+import {
+  DEFAULT_TRACK_ID,
+  DEFAULT_VEHICLE_ID,
+  ITEM_ROLL_DURATION_MS,
+} from '@cycle-racing/shared';
 import type { PlayerRole, Posture, RoomConfig, RoomPhase, RoomState } from '@cycle-racing/shared';
 
 import { AssetManager } from './engine/AssetManager';
@@ -46,8 +50,6 @@ declare global {
 }
 
 const INPUT_STEP_SEC = 1 / 30;
-const DEFAULT_TRACK_ID = 'graybox_oval';
-const DEFAULT_VEHICLE_ID = 'graybox_road';
 const FPS_PROBE_SECONDS = 3;
 const LOW_FPS_THRESHOLD = 45;
 const FALLBACK_NOTICE =
@@ -124,8 +126,16 @@ async function main(): Promise<void> {
     quality: savedSettings.quality,
     isMobile,
   });
-  const defaultTrackId = catalog.tracks[0]?.id ?? DEFAULT_TRACK_ID;
-  const defaultVehicleId = catalog.vehicles[0]?.id ?? DEFAULT_VEHICLE_ID;
+  const visibleTracks = catalog.tracks.filter((track) => track.hidden !== true);
+  const defaultTrackId =
+    visibleTracks.find((track) => track.id === DEFAULT_TRACK_ID)?.id ??
+    visibleTracks[0]?.id ??
+    DEFAULT_TRACK_ID;
+  const visibleVehicles = catalog.vehicles.filter((vehicle) => vehicle.hidden !== true);
+  const defaultVehicleId =
+    visibleVehicles.find((vehicle) => vehicle.id === DEFAULT_VEHICLE_ID)?.id ??
+    visibleVehicles[0]?.id ??
+    DEFAULT_VEHICLE_ID;
   try {
     await trackScene.loadTrack(defaultTrackId);
   } catch (error) {
@@ -236,7 +246,10 @@ async function main(): Promise<void> {
     lanInfo,
     device,
     isMobile,
-    defaultHatId: catalog.props.hats[0]?.id ?? '',
+    defaultHatId:
+      catalog.props.hats.find((hat) => hat.id === 'hat_crown')?.id ??
+      catalog.props.hats[0]?.id ??
+      '',
     handlers,
   });
   ui.setSettings(savedSettings);
@@ -694,6 +707,7 @@ async function main(): Promise<void> {
       role,
       racersCount: renderRacers.length,
       trackId: trackScene.getTrackId() ?? '',
+      skyPreset: trackScene.getSkyPreset(),
       cameraTargetId: trackScene.getFocusRacerId(),
       localS: predicted?.s ?? localSnap?.s ?? 0,
       localLap: predicted?.lap ?? localSnap?.lap ?? 0,

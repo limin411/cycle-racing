@@ -44,7 +44,31 @@ BLENDER = os.environ.get("BLENDER_PATH") or (
 
 VEHICLE_BLEND = VEHICLES_DIR / "graybox_road.blend"
 TRACK_BLEND = TRACKS_DIR / "graybox_oval.blend"
-PROP_IDS = ["item_box", "item_banana", "item_cone", "hat_crown", "tree_palm", "lamp_post"]
+PROP_IDS = [
+    "item_box", "item_banana", "item_cone",
+    "hat_crown", "hat_cap", "hat_helmet", "hat_bunny",
+    "tree_palm", "tree_pine", "lamp_post", "beach_umbrella", "spectator_stand", "neon_sign",
+]
+
+FORMAL_VEHICLES = {
+    "road_bike": {"displayName": "追风公路车", "wheelRadius": 0.34, "wheelbase": 1.10},
+    "mountain_bike": {"displayName": "山野山地车", "wheelRadius": 0.36, "wheelbase": 1.12},
+}
+
+FORMAL_TRACKS = {
+    "sunny_seaside": {
+        "displayName": "阳光海滨环道",
+        "skyPreset": "sunny_day",
+        "windCount": 1,
+        "decor": ["beach_umbrella", "lamp_post", "spectator_stand", "tree_palm"],
+    },
+    "neon_city": {
+        "displayName": "霓虹都市立交",
+        "skyPreset": "neon_night",
+        "windCount": 2,
+        "decor": ["lamp_post", "neon_sign", "spectator_stand", "tree_pine"],
+    },
+}
 
 STANDARD_ANIMATIONS = {
     "Pedal_Sit": {"duration": 1.0, "loop": True, "baseSpeedRef": 14.0},
@@ -60,8 +84,15 @@ PROP_SPECS = {
     "item_banana": {"origin": "bottom", "budget": 500},
     "item_cone": {"origin": "bottom", "budget": 500},
     "hat_crown": {"origin": "bottom", "budget": 400},
+    "hat_cap": {"origin": "bottom", "budget": 400},
+    "hat_helmet": {"origin": "bottom", "budget": 400},
+    "hat_bunny": {"origin": "bottom", "budget": 400},
     "tree_palm": {"origin": "bottom", "budget": 800},
+    "tree_pine": {"origin": "bottom", "budget": 800},
     "lamp_post": {"origin": "bottom", "budget": 800},
+    "beach_umbrella": {"origin": "bottom", "budget": 800},
+    "spectator_stand": {"origin": "bottom", "budget": 800},
+    "neon_sign": {"origin": "bottom", "budget": 800},
 }
 
 
@@ -126,27 +157,40 @@ def ensure_samples() -> None:
         p = PROPS_DIR / f"{prop_id}.blend"
         if not p.exists():
             missing.append(p)
+    for vehicle_id in FORMAL_VEHICLES:
+        p = VEHICLES_DIR / f"{vehicle_id}.blend"
+        if not p.exists():
+            missing.append(p)
+    for track_id in FORMAL_TRACKS:
+        p = TRACKS_DIR / f"{track_id}.blend"
+        if not p.exists():
+            missing.append(p)
     if missing:
-        print(f"[test_pipeline] missing {len(missing)} sample .blend file(s); generating...")
-        proc = subprocess.run(
-            [
-                BLENDER,
-                "-b",
-                "--factory-startup",
-                "--python-exit-code",
-                "1",
-                "--python",
-                str(SCRIPTS_DIR / "create_graybox_samples.py"),
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=300,
-            cwd=str(REPO_ROOT),
-        )
-        if proc.returncode != 0:
-            print(proc.stdout[-3000:])
-            raise SystemExit("failed to create graybox sample blends")
+        print(f"[test_pipeline] missing {len(missing)} .blend file(s); generating...")
+        for script, extra_args in (
+            ("create_graybox_samples.py", ["--", "--only", "base"]),
+            ("create_formal_assets.py", ["--", "--only", "all"]),
+        ):
+            proc = subprocess.run(
+                [
+                    BLENDER,
+                    "-b",
+                    "--factory-startup",
+                    "--python-exit-code",
+                    "1",
+                    "--python",
+                    str(SCRIPTS_DIR / script),
+                    *extra_args,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=300,
+                cwd=str(REPO_ROOT),
+            )
+            if proc.returncode != 0:
+                print(proc.stdout[-3000:])
+                raise SystemExit(f"failed to generate sample blends via {script}")
     for png in ("palette_main.png", "boost_pad_arrow.png"):
         if not (PALETTE_DIR / png).exists():
             raise SystemExit(f"missing palette texture blender/palettes/{png}; run generate_palette.py")
@@ -617,6 +661,12 @@ def test_props(runner: TestRunner, tmp: Path) -> None:
             0 < tris <= spec["budget"],
             str(tris),
         )
+        if prop_id == "neon_sign":
+            runner.check(
+                "prop neon_sign: includes MAT_Emissive_Trim glow panels",
+                "MAT_Emissive_Trim" in glb_material_names(doc),
+                str(glb_material_names(doc)),
+            )
         mn, mx = glb_bbox(doc)
         if mn is None:
             runner.check(f"prop {prop_id}: has POSITION bounds", False)
@@ -634,6 +684,177 @@ def test_props(runner: TestRunner, tmp: Path) -> None:
                 max(abs(c) for c in center) <= 0.02,
                 f"center={[round(c, 4) for c in center]}",
             )
+
+
+# ---------------------------------------------------------------------------
+# Formal Phase 3 assets
+# ---------------------------------------------------------------------------
+
+
+def test_formal_vehicles(runner: TestRunner, tmp: Path) -> None:
+    runner.section("Positive export: formal vehicles (road_bike / mountain_bike)")
+    for vehicle_id, spec in FORMAL_VEHICLES.items():
+        blend = VEHICLES_DIR / f"{vehicle_id}.blend"
+        out_dir = tmp / "vehicles" / vehicle_id
+        code, out = run_blender(
+            blend,
+            SCRIPTS_DIR / "export_vehicle.py",
+            ["--id", vehicle_id, "--out", str(out_dir)],
+        )
+        runner.check(
+            f"formal vehicle {vehicle_id}: export PASS",
+            code == 0 and "Validator [vehicle]: PASS" in out,
+            out[-900:],
+        )
+        manifest_path = out_dir / "vehicle_manifest.json"
+        glb_path = out_dir / "vehicle.glb"
+        if not manifest_path.exists() or not glb_path.exists():
+            runner.check(f"formal vehicle {vehicle_id}: outputs exist", False)
+            continue
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        metrics = manifest.get("metrics", {})
+        runner.check(
+            f"formal vehicle {vehicle_id}: id/displayName",
+            manifest.get("id") == vehicle_id and manifest.get("displayName") == spec["displayName"],
+            str(manifest.get("displayName")),
+        )
+        runner.check(
+            f"formal vehicle {vehicle_id}: wheel radii & wheelbase",
+            abs(metrics.get("wheelRadiusFront", 0) - spec["wheelRadius"]) <= 0.01
+            and abs(metrics.get("wheelRadiusRear", 0) - spec["wheelRadius"]) <= 0.01
+            and abs(metrics.get("wheelbase", 0) - spec["wheelbase"]) <= 0.03,
+            f"metrics={metrics}",
+        )
+        runner.check(
+            f"formal vehicle {vehicle_id}: length 1.6-1.9m, height 1.45-1.7m",
+            1.6 <= metrics.get("length", 0) <= 1.9 and 1.45 <= metrics.get("height", 0) <= 1.7,
+            f"length={metrics.get('length')} height={metrics.get('height')}",
+        )
+        anims = manifest.get("animations", {})
+        runner.check(
+            f"formal vehicle {vehicle_id}: 6 standard 30FPS animations",
+            set(anims) == set(STANDARD_ANIMATIONS)
+            and all(
+                abs(anims.get(name, {}).get("duration", -1) - anim_spec["duration"]) <= 0.01
+                for name, anim_spec in STANDARD_ANIMATIONS.items()
+            ),
+            str({k: v.get("duration") for k, v in anims.items()}),
+        )
+        runner.check(
+            f"formal vehicle {vehicle_id}: bones <= 24, triangles <= 8000",
+            manifest.get("stats", {}).get("bones", 99) <= 24
+            and manifest.get("stats", {}).get("triangles", 99999) <= 8000,
+            str(manifest.get("stats")),
+        )
+        gltf = read_glb(glb_path)
+        nodes = gltf.get("nodes", [])
+        parents = glb_parent_map(gltf)
+        wf = node_index(gltf, "Wheel_Front")
+        fh = node_index(gltf, "Fork_Handlebar")
+        mh = node_index(gltf, "Mount_Hat")
+        head = node_index(gltf, "Head")
+        runner.check(
+            f"formal vehicle {vehicle_id}: GLB hierarchy + palette/team materials",
+            wf is not None
+            and fh is not None
+            and parents.get(wf) == fh
+            and mh is not None
+            and head is not None
+            and parents.get(mh) == head
+            and {"MAT_TeamColor", "MAT_Palette"} <= set(glb_material_names(gltf))
+            and any("palette_main" in n for n in glb_image_names(gltf)),
+            f"mats={glb_material_names(gltf)} images={glb_image_names(gltf)}",
+        )
+
+
+def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
+    runner.section("Positive export: formal tracks (sunny_seaside / neon_city)")
+    for track_id, spec in FORMAL_TRACKS.items():
+        blend = TRACKS_DIR / f"{track_id}.blend"
+        out_dir = tmp / "tracks" / track_id
+        code, out = run_blender(
+            blend,
+            SCRIPTS_DIR / "export_track.py",
+            ["--id", track_id, "--step", "2.0", "--out", str(out_dir)],
+        )
+        runner.check(
+            f"formal track {track_id}: export PASS",
+            code == 0 and "Validator [track]: PASS" in out,
+            out[-900:],
+        )
+        meta_path = out_dir / "track_meta.json"
+        glb_path = out_dir / "track.glb"
+        if not meta_path.exists() or not glb_path.exists():
+            runner.check(f"formal track {track_id}: outputs exist", False)
+            continue
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        total_length = meta.get("totalLength", 0.0)
+        samples = meta.get("samples", [])
+        runner.check(
+            f"formal track {track_id}: displayName/skyPreset/hiddenInLobby",
+            meta.get("displayName") == spec["displayName"]
+            and meta.get("skyPreset") == spec["skyPreset"]
+            and meta.get("hiddenInLobby") is False,
+            f"{meta.get('displayName')} {meta.get('skyPreset')} hidden={meta.get('hiddenInLobby')}",
+        )
+        runner.check(
+            f"formal track {track_id}: length 900-1500m, uniform samples",
+            900.0 <= total_length <= 1500.0
+            and len(samples) == meta.get("sampleCount")
+            and abs(meta["sampleStep"] * meta["sampleCount"] - total_length) <= 1e-3,
+            f"length={total_length} count={len(samples)}",
+        )
+        widths = [s["roadWidth"] for s in samples]
+        runner.check(
+            f"formal track {track_id}: road width 9-14m, gentle slopes",
+            min(widths) >= 9.0
+            and max(widths) <= 14.0
+            and max(abs(s["slope"]) for s in samples) < 0.12,
+            f"widths={min(widths):.2f}..{max(widths):.2f}",
+        )
+        triggers = meta.get("triggers", [])
+        by_type: dict[str, list[dict]] = {}
+        for trig in triggers:
+            by_type.setdefault(trig.get("type", ""), []).append(trig)
+        checkpoints = sorted(by_type.get("CHECKPOINT", []), key=lambda t: t.get("order", 0))
+        runner.check(
+            f"formal track {track_id}: triggers (start/5 checkpoints/3 pads/ramp/boxes/wind)",
+            len(by_type.get("START_FINISH", [])) == 1
+            and [c.get("order") for c in checkpoints] == [1, 2, 3, 4, 5]
+            and [c["s"] for c in checkpoints] == sorted(c["s"] for c in checkpoints)
+            and len(by_type.get("BOOST_PAD", [])) == 3
+            and len(by_type.get("JUMP_RAMP", [])) == 1
+            and len(by_type.get("CROSSWIND_ZONE", [])) == spec["windCount"]
+            and len(by_type.get("ITEM_BOX", [])) == 8,
+            str({k: len(v) for k, v in by_type.items()}),
+        )
+        instances = meta.get("instances", {})
+        runner.check(
+            f"formal track {track_id}: themed decor instances",
+            sorted(instances) == spec["decor"]
+            and all(
+                all(c > 0 for c in inst["scale"])
+                for group in instances.values()
+                for inst in group
+            ),
+            str({k: len(v) for k, v in instances.items()}),
+        )
+        gltf = read_glb(glb_path)
+        runner.check(
+            f"formal track {track_id}: 3 palette/boost/emissive materials + palette textures",
+            {"MAT_Palette", "MAT_BoostPad", "MAT_Emissive_Trim"} <= set(glb_material_names(gltf))
+            and any("palette_main" in n for n in glb_image_names(gltf))
+            and any("boost_pad_arrow" in n for n in glb_image_names(gltf))
+            and not gltf.get("animations")
+            and not gltf.get("skins"),
+            f"mats={glb_material_names(gltf)} images={glb_image_names(gltf)}",
+        )
+        tris = glb_triangle_count(gltf)
+        runner.check(
+            f"formal track {track_id}: {tris} tris < 35000",
+            0 < tris < 35000,
+            str(tris),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -804,6 +1025,8 @@ def main() -> int:
         print(f"[test_pipeline] temp export dir: {tmp}")
         test_vehicle(runner, tmp)
         test_track(runner, tmp)
+        test_formal_vehicles(runner, tmp)
+        test_formal_tracks(runner, tmp)
         test_props(runner, tmp)
         test_negatives(runner, tmp)
 

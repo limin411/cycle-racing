@@ -661,6 +661,7 @@ def _write_nla_action(arm, ad, name: str, frames: int, spec: dict):
 def build_vehicle(path: Path) -> None:
     scene = reset_scene()
     scene["display_name"] = VEHICLE_DISPLAY_NAME
+    scene["hidden_in_lobby"] = True
     mats = {
         "MAT_Palette": make_palette_material(),
         "MAT_TeamColor": make_team_color_material(),
@@ -668,6 +669,7 @@ def build_vehicle(path: Path) -> None:
 
     root = add_empty("Bike_Root", (0, 0, 0), display_size=0.35)
     root["display_name"] = VEHICLE_DISPLAY_NAME
+    root["hidden_in_lobby"] = True
 
     # Frame / rear wheel / crankset / FX mount
     frame = _build_frame_builder().to_object("Frame_Body", mats, parent=root, recalc_normals=True)
@@ -822,6 +824,7 @@ def build_track(path: Path) -> None:
     scene["display_name"] = TRACK_DISPLAY_NAME
     scene["default_laps"] = 2
     scene["sky_preset"] = "sunny_day"
+    scene["hidden_in_lobby"] = True
     mats = {
         "MAT_Palette": make_palette_material(),
         "MAT_BoostPad": make_boost_pad_material(),
@@ -856,6 +859,7 @@ def build_track(path: Path) -> None:
     curve_obj["shoulder_width"] = TRACK_SHOULDER_WIDTH
     curve_obj["default_laps"] = 2
     curve_obj["sky_preset"] = "sunny_day"
+    curve_obj["hidden_in_lobby"] = True
     curve_obj["display_name"] = TRACK_DISPLAY_NAME
 
     # ---- Sample the curve directly & build uniform frames ------------------
@@ -1277,7 +1281,17 @@ PROP_BUILDERS = [
 ]
 
 
+def _parse_only() -> str:
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    only = "all"
+    for i, arg in enumerate(argv):
+        if arg == "--only" and i + 1 < len(argv):
+            only = argv[i + 1]
+    return only
+
+
 def main() -> int:
+    only = _parse_only()
     # 1. Ensure palette textures exist (pure stdlib generator)
     info = gp.generate_all(PALETTE_DIR)
     print(
@@ -1286,17 +1300,18 @@ def main() -> int:
         f"{info['boostArrow']['path']} ({info['boostArrow']['width']}x{info['boostArrow']['height']})"
     )
 
-    # 2. Vehicle
-    build_vehicle(VEHICLES_DIR / "graybox_road.blend")
+    # 2. Vehicle / track baseline (default; formal props are owned by
+    # create_formal_assets.py and must not be overwritten by this script).
+    if only in ("all", "base"):
+        build_vehicle(VEHICLES_DIR / "graybox_road.blend")
+        build_track(TRACKS_DIR / "graybox_oval.blend")
 
-    # 3. Track
-    build_track(TRACKS_DIR / "graybox_oval.blend")
+    # 3. Props (explicit opt-in only; kept for legacy negative validator tests).
+    if only in ("all", "props"):
+        for prop_id, builder in PROP_BUILDERS:
+            builder(PROPS_DIR / f"{prop_id}.blend")
 
-    # 4. Props
-    for prop_id, builder in PROP_BUILDERS:
-        builder(PROPS_DIR / f"{prop_id}.blend")
-
-    print("[graybox] ALL SAMPLE BLENDS CREATED")
+    print(f"[graybox] sample blends ready ({only})")
     return 0
 
 

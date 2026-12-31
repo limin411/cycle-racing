@@ -8,6 +8,8 @@
 
 import catalogJson from './catalog.json' with { type: 'json' };
 import grayboxOvalMetaJson from './tracks/graybox_oval.meta.json' with { type: 'json' };
+import sunnySeasideMetaJson from './tracks/sunny_seaside.meta.json' with { type: 'json' };
+import neonCityMetaJson from './tracks/neon_city.meta.json' with { type: 'json' };
 
 import type { TrackMeta } from '../track/spline.js';
 
@@ -17,6 +19,8 @@ export interface VehicleCatalogEntry {
   modelUrl: string;
   manifestUrl: string;
   triangles: number;
+  /** Hidden dev/graybox vehicle (not shown in the lobby selector). */
+  hidden?: boolean;
 }
 
 export interface TrackCatalogEntry {
@@ -27,6 +31,8 @@ export interface TrackCatalogEntry {
   totalLength: number;
   defaultLaps: number;
   skyPreset: string;
+  /** Hidden dev/test track (not shown in the lobby track selector). */
+  hidden?: boolean;
 }
 
 export interface PropCatalogEntry {
@@ -50,6 +56,8 @@ const CATALOG = catalogJson as unknown as AssetCatalog;
 
 const TRACK_METAS: Record<string, TrackMeta> = {
   graybox_oval: grayboxOvalMetaJson as unknown as TrackMeta,
+  sunny_seaside: sunnySeasideMetaJson as unknown as TrackMeta,
+  neon_city: neonCityMetaJson as unknown as TrackMeta,
 };
 
 /** List of track ids bundled with static metadata loaders. */

@@ -64,6 +64,8 @@ export interface TrackMeta {
   defaultShoulderWidth: number;
   defaultLaps: number;
   skyPreset: string;
+  /** Dev-only tracks (e.g. graybox_oval) stay loadable by tests but hidden in the lobby. */
+  hiddenInLobby?: boolean;
   samples: TrackSample[];
   triggers: TrackTrigger[];
   instances: Record<string, TrackInstance[]>;

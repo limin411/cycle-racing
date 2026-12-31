@@ -21,7 +21,7 @@
 
 ### 1.3 明确不在本轮范围
 - 正式 Low-Poly 车辆/赛道/材质资产替换（Phase 3）；灰盒资产继续使用。
-- 大厅 AI 难度选择器（`RoomConfig` 本轮不新增 `aiDifficulty` 字段，AI 使用固定中等强度常量，后续如需再加）。
+- 大厅 AI 难度选择器（`RoomConfig` 本轮不新增 `aiDifficulty` 字段，AI 使用固定中等强度常量；该功能已在 Phase 3 按 `07-phase3-implementation-plan.md` 落地）。
 - 存档/账号/公网联机/排行榜持久化。
 - 任何外部 CDN 资源（字体、音频、WASM、贴图）。
 

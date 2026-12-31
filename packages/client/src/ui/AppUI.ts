@@ -6,6 +6,8 @@ import {
   AI_DIFFICULTIES,
   AI_DIFFICULTY_LABELS,
   DEFAULT_AI_DIFFICULTY,
+  DEFAULT_TRACK_ID,
+  DEFAULT_VEHICLE_ID,
   ITEM_IDS,
   type AiDifficulty,
   type AssetCatalog,
@@ -244,6 +246,12 @@ function readStringField(obj: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+function readBooleanField(obj: unknown, key: string): boolean | null {
+  if (!obj || typeof obj !== 'object') return null;
+  const value = (obj as Record<string, unknown>)[key];
+  return typeof value === 'boolean' ? value : null;
+}
+
 function readNumberField(obj: unknown, key: string): number | null {
   if (!obj || typeof obj !== 'object') return null;
   const value = (obj as Record<string, unknown>)[key];
@@ -316,9 +324,12 @@ function readVehicleOptions(catalog: AssetCatalog): VehicleOption[] {
   for (const raw of rawList) {
     const id = readStringField(raw, 'id');
     if (!id) continue;
+    if (readBooleanField(raw, 'hidden') === true) continue;
     const displayName = readStringField(raw, 'displayName') ?? id;
     list.push({ id, displayName });
   }
+  const preferred = list.findIndex((vehicle) => vehicle.id === DEFAULT_VEHICLE_ID);
+  if (preferred > 0) list.unshift(...list.splice(preferred, 1));
   return list;
 }
 
@@ -328,10 +339,13 @@ function readTrackOptions(catalog: AssetCatalog): TrackOption[] {
   for (const raw of rawList) {
     const id = readStringField(raw, 'id');
     if (!id) continue;
+    if (readBooleanField(raw, 'hidden') === true) continue;
     const displayName = readStringField(raw, 'displayName') ?? id;
     const defaultLaps = readNumberField(raw, 'defaultLaps');
     list.push({ id, displayName, defaultLaps });
   }
+  const preferred = list.findIndex((track) => track.id === DEFAULT_TRACK_ID);
+  if (preferred > 0) list.unshift(...list.splice(preferred, 1));
   return list;
 }
 

@@ -1,13 +1,28 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-30T14:40:36.670Z",
+  "generatedAt": "2026-12-31T12:43:29.429Z",
   "vehicles": [
     {
       "id": "graybox_road",
       "displayName": "灰盒公路车",
       "modelUrl": "/assets/vehicles/graybox_road/vehicle.glb",
       "manifestUrl": "/assets/vehicles/graybox_road/manifest.json",
-      "triangles": 860
+      "triangles": 860,
+      "hidden": true
+    },
+    {
+      "id": "mountain_bike",
+      "displayName": "山野山地车",
+      "modelUrl": "/assets/vehicles/mountain_bike/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/mountain_bike/manifest.json",
+      "triangles": 1644
+    },
+    {
+      "id": "road_bike",
+      "displayName": "追风公路车",
+      "modelUrl": "/assets/vehicles/road_bike/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/road_bike/manifest.json",
+      "triangles": 1620
     }
   ],
   "tracks": [
@@ -17,6 +32,25 @@
       "modelUrl": "/assets/tracks/graybox_oval/track.glb",
       "metaUrl": "/assets/tracks/graybox_oval/meta.json",
       "totalLength": 994.6072,
+      "defaultLaps": 2,
+      "skyPreset": "sunny_day",
+      "hidden": true
+    },
+    {
+      "id": "neon_city",
+      "displayName": "霓虹都市立交",
+      "modelUrl": "/assets/tracks/neon_city/track.glb",
+      "metaUrl": "/assets/tracks/neon_city/meta.json",
+      "totalLength": 984.3536,
+      "defaultLaps": 2,
+      "skyPreset": "neon_night"
+    },
+    {
+      "id": "sunny_seaside",
+      "displayName": "阳光海滨环道",
+      "modelUrl": "/assets/tracks/sunny_seaside/track.glb",
+      "metaUrl": "/assets/tracks/sunny_seaside/meta.json",
+      "totalLength": 975.1893,
       "defaultLaps": 2,
       "skyPreset": "sunny_day"
     }
@@ -38,18 +72,46 @@
     ],
     "hats": [
       {
+        "id": "hat_bunny",
+        "modelUrl": "/assets/props/hat_bunny.glb"
+      },
+      {
+        "id": "hat_cap",
+        "modelUrl": "/assets/props/hat_cap.glb"
+      },
+      {
         "id": "hat_crown",
         "modelUrl": "/assets/props/hat_crown.glb"
+      },
+      {
+        "id": "hat_helmet",
+        "modelUrl": "/assets/props/hat_helmet.glb"
       }
     ],
     "decor": [
+      {
+        "id": "beach_umbrella",
+        "modelUrl": "/assets/props/beach_umbrella.glb"
+      },
       {
         "id": "lamp_post",
         "modelUrl": "/assets/props/lamp_post.glb"
       },
       {
+        "id": "neon_sign",
+        "modelUrl": "/assets/props/neon_sign.glb"
+      },
+      {
+        "id": "spectator_stand",
+        "modelUrl": "/assets/props/spectator_stand.glb"
+      },
+      {
         "id": "tree_palm",
         "modelUrl": "/assets/props/tree_palm.glb"
+      },
+      {
+        "id": "tree_pine",
+        "modelUrl": "/assets/props/tree_pine.glb"
       }
     ]
   }

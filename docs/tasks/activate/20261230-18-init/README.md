@@ -42,7 +42,9 @@
    - `pi`（`minimax-cn/DeepSeek-Flash`）执行 + 审查/打回/接管协作流程
 6. **[06-phase2-implementation-plan.md](./06-phase2-implementation-plan.md)** *(Phase 2 执行任务书)*
    - 子任务拆分表（`T2.1`~`T2.7`）：道具系统、尾流/氮气/橡皮筋、AI 补位与断线托管、Web Audio 音效、HUD 与屏幕特效、端到端验收
-7. **[changelog/](./changelog/README.md)** *(变更留痕)*
+7. **[07-phase3-implementation-plan.md](./07-phase3-implementation-plan.md)** *(Phase 3 执行任务书 / 人工交接清单)*
+   - 程序化正式车辆/骑手/道具头饰、阳光海滨环道 + 霓虹都市立交、昼夜天空预设、AI 难度三档、资产管线命令与人工交接项
+8. **[changelog/](./changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](./changelog/README.md) 新增一条变更记录并更新索引表。
@@ -87,7 +89,10 @@
 - [x] 加入 AI 车队补位与 Web Audio 引擎（风声、棘轮、道具音效、倒计时与冲线欢呼）
 - [x] 补全 HUD（小地图、氮气条、道具槽、名次动态提示、受击/破风屏幕特效）
 
-### Phase 3：正式 Blender 风格化资产替换与打磨（1~2 周）
-- [ ] 按规范制作正式 Low-Poly 公路车/山地车 + 骑手绑定与 6 套动画
-- [ ] 制作第 1 条主题赛道（如**阳光海滨环道**）与第 2 条进阶赛道（如**霓虹都市立交**或**森林下坡速降**）
-- [ ] 真机多端联调（iOS Safari / Android Chrome / macOS & Windows Chrome），做画质分级与包体优化
+### Phase 3：正式 Blender 风格化资产替换与打磨（程序化初版已完成，待人工验收）
+> 可执行任务书与交接清单见 **[07-phase3-implementation-plan.md](./07-phase3-implementation-plan.md)**。
+- [x] 程序化正式低模初版：`road_bike` / `mountain_bike` + 共享骑手绑定与 6 套动画；道具/头饰/装饰升级（待人工美术验收）
+- [x] 两条主题赛道：**阳光海滨环道**（`sunny_seaside`）与**霓虹都市立交**（`neon_city`）+ 昼/夜天空预设；灰盒道仅留给自动测试
+- [x] 大厅 AI 难度三档（简单 / 中等 / 困难，默认中等）与默认赛道/车辆切换
+- [ ] 真机多端联调（iOS Safari / Android Chrome / 多手机同局）与手感试玩
+- [ ] 正式美术人工审美验收与局部打磨（车辆比例/动画/灯光/装饰摆放）

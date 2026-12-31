@@ -325,6 +325,43 @@ describe('RoomManager lobby & round lifecycle', () => {
     });
   });
 
+  it('supports themed Phase 3 tracks, formal vehicles and AI difficulty end-to-end', () => {
+    const h = createHarness();
+    const host = h.client();
+    h.join(host, 'Host');
+    h.sendTo(host, {
+      type: 'room_config',
+      trackId: 'neon_city',
+      laps: 1,
+      itemsEnabled: true,
+      fillToRacers: 4,
+      rubberBand: true,
+      aiDifficulty: 'hard',
+    });
+    expect(host.last('room_update')?.room.config).toMatchObject({
+      trackId: 'neon_city',
+      aiDifficulty: 'hard',
+    });
+
+    h.sendTo(host, { type: 'select_vehicle', vehicleId: 'road_bike' });
+    expect(host.last('room_update')?.room.players.find((p) => p.id === 'p1')?.vehicleId).toBe('road_bike');
+
+    h.sendTo(host, { type: 'start_race' });
+    const countdown = host.last('race_countdown');
+    expect(countdown).toMatchObject({ type: 'race_countdown', trackId: 'neon_city' });
+    const go = countdown!.startAtServerTime;
+    h.setNow(go);
+    h.room.tick();
+    const racers = h.room.getRacers();
+    expect(racers).toHaveLength(4);
+    const ai = racers.filter((racer) => racer.isAi);
+    expect(ai).toHaveLength(3);
+    expect(ai.every((racer) => h.room.getRoomState().players.find((p) => p.id === racer.id)?.vehicleId === 'road_bike')).toBe(true);
+    expect(h.room.getItemBoxes()).toHaveLength(8);
+    expect(h.room.getRoomState().activeTrackId).toBe('neon_city');
+    expect(h.room.getRoomState().players.find((p) => p.id === 'p1')?.vehicleId).toBe('road_bike');
+  });
+
   it('start_race is host-only and emits room_update + race_countdown with start grid', () => {
     const h = createHarness();
     const a = h.client();
@@ -464,7 +501,10 @@ describe('RoomManager racing simulation', () => {
     expect(racer.lap).toBe(1);
     expect(racer.s).toBeLessThan(60);
     expect(lastSnap.tick).toBe(30);
-    expect(lastSnap.itemBoxes).toHaveLength(6);
+    const expectedBoxCount = getTrackMeta(DEFAULT_ROOM_CONFIG.trackId).triggers.filter(
+      (trigger) => trigger.type === 'ITEM_BOX',
+    ).length;
+    expect(lastSnap.itemBoxes).toHaveLength(expectedBoxCount);
     expect(lastSnap.itemBoxes.every((box) => box.active)).toBe(true);
     expect(a.all('event').some((e) => e.kind === 'lap_complete' && e.payload.playerId === wa.playerId)).toBe(true);
 
@@ -1179,7 +1219,11 @@ describe('RoomManager item box respawn & clean shutdown', () => {
     h.join(a, 'Alice');
     const go = startAndGo(h, [a]);
     const boxes = h.room.getItemBoxes();
-    expect(boxes).toHaveLength(6);
+    expect(boxes).toHaveLength(
+      getTrackMeta(DEFAULT_ROOM_CONFIG.trackId).triggers.filter(
+        (trigger) => trigger.type === 'ITEM_BOX',
+      ).length,
+    );
     boxes[0].active = false;
     boxes[0].respawnAtServerTime = go + 4000;
     h.setNow(go + 3900);

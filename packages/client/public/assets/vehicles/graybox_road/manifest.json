@@ -29,6 +29,7 @@
     "mountFxBoost": "Mount_FX_Boost"
   },
   "teamColorMaterial": "MAT_TeamColor",
+  "hiddenInLobby": true,
   "animations": {
     "Pedal_Sit": {
       "duration": 1.0,

@@ -23,6 +23,7 @@ import {
 } from '@cycle-racing/shared';
 
 import { AssetManager } from './AssetManager';
+import { resolveSkyPreset } from './skyPresets';
 import { VehicleView, type VehicleVisualState } from './VehicleView';
 
 export type QualityTier = 'high' | 'medium' | 'low';
@@ -36,6 +37,7 @@ export interface RaceDebugState {
   role: PlayerRole;
   racersCount: number;
   trackId: string;
+  skyPreset: string;
   cameraTargetId: string | null;
   /** Local racer progress (metres) when available (T1.4 wiring). */
   localS?: number;
@@ -152,6 +154,7 @@ export class TrackScene {
   private lastCameraTargetId: string | null = null;
 
   private trackId: string | null = null;
+  private skyPreset = 'sunny_day';
   private loadGeneration = 0;
   private meta: TrackMeta | null = null;
   private trackRoot: THREE.Object3D | null = null;
@@ -296,6 +299,41 @@ export class TrackScene {
     return this.trackId;
   }
 
+  getSkyPreset(): string {
+    return this.skyPreset;
+  }
+
+  /** Apply the theme sky/lighting preset (sunny day vs neon night). */
+  private applySkyPreset(preset: string | undefined): void {
+    const config = resolveSkyPreset(preset);
+    const night = config.key === 'neon_night';
+    this.skyPreset = config.key;
+    const fogChanged = night ? !this.scene.fog : Boolean(this.scene.fog);
+    this.skyMaterial.uniforms.topColor.value.setHex(config.skyTop);
+    this.skyMaterial.uniforms.bottomColor.value.setHex(config.skyBottom);
+    this.skyMaterial.uniforms.offset.value = config.skyOffset;
+    this.skyMaterial.uniforms.exponent.value = config.skyExponent;
+    this.renderer.setClearColor(config.clearColor, 1);
+    if (config.fogColor !== null) {
+      this.scene.fog = new THREE.FogExp2(config.fogColor, config.fogDensity);
+    } else {
+      this.scene.fog = null;
+    }
+    this.hemiLight.color.setHex(config.hemiSky);
+    this.hemiLight.groundColor.setHex(config.hemiGround);
+    this.hemiLight.intensity = config.hemiIntensity;
+    this.dirLight.color.setHex(config.dirColor);
+    this.dirLight.intensity = config.dirIntensity;
+    if (fogChanged) {
+      this.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) if (material) material.needsUpdate = true;
+      });
+    }
+  }
+
   getMeta(): TrackMeta | null {
     return this.meta;
   }
@@ -316,6 +354,7 @@ export class TrackScene {
     this.pendingViews.clear();
     this.trackId = trackId;
     this.meta = asset.meta;
+    this.applySkyPreset(asset.meta.skyPreset);
     this.lastCameraTargetId = null;
 
     // Mount static track visual scene (materials/geometries owned by AssetManager).
@@ -1087,6 +1126,7 @@ export class TrackScene {
         role: this.role,
         racersCount: this.views.size,
         trackId: this.trackId ?? '',
+        skyPreset: this.skyPreset,
         cameraTargetId: this.cameraTargetId,
       };
     }

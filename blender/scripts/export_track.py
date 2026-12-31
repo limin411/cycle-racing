@@ -395,6 +395,7 @@ def main() -> int:
     shoulder_width = float(curve_prop(curve_obj, "shoulder_width", DEFAULT_SHOULDER_WIDTH))
     default_laps = int(round(float(curve_prop(curve_obj, "default_laps", DEFAULT_LAPS))))
     sky_preset = str(curve_prop(curve_obj, "sky_preset", DEFAULT_SKY_PRESET))
+    hidden_in_lobby = bool(curve_prop(curve_obj, "hidden_in_lobby", False))
     display_name = str(
         args.display_name
         or idprop_get(scene, "display_name")
@@ -496,6 +497,7 @@ def main() -> int:
         "defaultShoulderWidth": round(shoulder_width, 4),
         "defaultLaps": default_laps,
         "skyPreset": sky_preset,
+        "hiddenInLobby": hidden_in_lobby,
         "samples": serialized_samples,
         "triggers": triggers,
         "instances": instances,

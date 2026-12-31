@@ -9,6 +9,7 @@
   "defaultShoulderWidth": 2.5,
   "defaultLaps": 2,
   "skyPreset": "sunny_day",
+  "hiddenInLobby": true,
   "samples": [
     {
       "s": 0.0,

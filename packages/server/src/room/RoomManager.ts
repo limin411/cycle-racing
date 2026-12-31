@@ -27,6 +27,7 @@ import {
   CROSSWIND_GUST_RANGE_M,
   DEFAULT_ROOM_CONFIG,
   DEFAULT_TRACK_ID,
+  DEFAULT_VEHICLE_ID,
   DISCONNECT_TIMEOUT_SEC,
   DRAFT_ENERGY_PER_SEC,
   ENERGY_DRINK_SUPER_SPRINT_SEC,
@@ -127,6 +128,15 @@ function clamp(value: number, min: number, max: number): number {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function pickDefaultVehicleId(): string {
+  const vehicles = getCatalog().vehicles;
+  return (
+    vehicles.find((vehicle) => vehicle.id === DEFAULT_VEHICLE_ID)?.id ??
+    vehicles[0]?.id ??
+    DEFAULT_VEHICLE_ID
+  );
 }
 
 export class RoomManager {
@@ -424,7 +434,7 @@ export class RoomManager {
     if (isHost) {
       for (const other of this.records.values()) other.player.isHost = false;
     }
-    const defaultVehicle = getCatalog().vehicles[0]?.id ?? 'graybox_road';
+    const defaultVehicle = pickDefaultVehicleId();
 
     const player: RoomPlayer = {
       id,
@@ -1425,7 +1435,7 @@ export class RoomManager {
         : participants.length;
     const aiCount = Math.max(0, desiredTotal - participants.length);
     const allParticipants = [...participants];
-    const defaultVehicle = getCatalog().vehicles[0]?.id ?? 'graybox_road';
+    const defaultVehicle = pickDefaultVehicleId();
     for (let i = 0; i < aiCount; i++) {
       const id = `ai_${++this.aiSeq}`;
       const color =

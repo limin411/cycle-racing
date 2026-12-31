@@ -73,7 +73,7 @@ describe('protocol messages & constants', () => {
   it('exports DEFAULT_ROOM_CONFIG with fillToRacers 8', () => {
     const cfg: RoomConfig = DEFAULT_ROOM_CONFIG;
     expect(cfg).toEqual({
-      trackId: 'graybox_oval',
+      trackId: 'sunny_seaside',
       laps: 2,
       itemsEnabled: true,
       fillToRacers: 8,

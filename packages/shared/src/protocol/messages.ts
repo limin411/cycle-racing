@@ -251,7 +251,8 @@ export const MIN_LAPS = 1;
 export const MAX_LAPS = 3;
 export const ALLOWED_LAPS = [1, 2, 3] as const;
 export const FILL_TO_RACERS_OPTIONS = [0, 4, 6, 8] as const;
-export const DEFAULT_TRACK_ID = 'graybox_oval';
+export const DEFAULT_TRACK_ID = 'sunny_seaside';
+export const DEFAULT_VEHICLE_ID = 'road_bike';
 
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   trackId: DEFAULT_TRACK_ID,

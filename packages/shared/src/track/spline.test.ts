@@ -29,19 +29,47 @@ describe('assets catalog & track meta loading', () => {
       displayName: '灰盒公路车',
       triangles: 860,
     });
-    expect(catalog.tracks[0]).toMatchObject({
-      id: 'graybox_oval',
+    expect(catalog.vehicles.map((v) => v.id)).toEqual(['graybox_road', 'mountain_bike', 'road_bike']);
+    expect(catalog.vehicles.find((v) => v.id === 'road_bike')).toMatchObject({
+      displayName: '追风公路车',
+    });
+    expect(catalog.vehicles.find((v) => v.id === 'mountain_bike')).toMatchObject({
+      displayName: '山野山地车',
+    });
+    expect(catalog.vehicles.find((v) => v.id === 'graybox_road')?.hidden).toBe(true);
+    expect(catalog.vehicles.find((v) => v.id === 'road_bike')?.hidden).not.toBe(true);
+    expect(catalog.tracks.map((t) => t.id)).toEqual(['graybox_oval', 'neon_city', 'sunny_seaside']);
+    expect(catalog.tracks.find((t) => t.id === 'graybox_oval')).toMatchObject({
+      defaultLaps: 2,
+      skyPreset: 'sunny_day',
+      hidden: true,
+    });
+    expect(catalog.tracks.find((t) => t.id === 'sunny_seaside')).toMatchObject({
+      displayName: '阳光海滨环道',
       defaultLaps: 2,
       skyPreset: 'sunny_day',
     });
+    expect(catalog.tracks.find((t) => t.id === 'neon_city')).toMatchObject({
+      displayName: '霓虹都市立交',
+      skyPreset: 'neon_night',
+    });
+    expect(catalog.tracks.find((t) => t.id === 'sunny_seaside')?.hidden).not.toBe(true);
     expect(catalog.props.items.map((p) => p.id)).toEqual(['item_banana', 'item_box', 'item_cone']);
-    expect(catalog.props.hats.map((p) => p.id)).toEqual(['hat_crown']);
-    expect(catalog.props.decor.map((p) => p.id)).toEqual(['lamp_post', 'tree_palm']);
+    expect(catalog.props.hats.map((p) => p.id)).toEqual(['hat_bunny', 'hat_cap', 'hat_crown', 'hat_helmet']);
+    expect(catalog.props.decor.map((p) => p.id)).toEqual([
+      'beach_umbrella',
+      'lamp_post',
+      'neon_sign',
+      'spectator_stand',
+      'tree_palm',
+      'tree_pine',
+    ]);
   });
 
   it('loads track meta statically via getTrackMeta', () => {
     const meta = getTrackMeta('graybox_oval');
     expect(meta.id).toBe('graybox_oval');
+    expect(meta.hiddenInLobby).toBe(true);
     expect(meta.totalLength).toBeGreaterThan(900);
     expect(meta.samples.length).toBe(meta.sampleCount);
     expect(meta.triggers.filter((t) => t.type === 'JUMP_RAMP')).toHaveLength(1);
@@ -49,6 +77,49 @@ describe('assets catalog & track meta loading', () => {
     expect(() => getTrackMeta('does_not_exist')).toThrow(/unknown track/i);
     expect(() => getTrackMeta('constructor')).toThrow(/unknown track/i);
     expect(() => getTrackMeta('toString')).toThrow(/unknown track/i);
+  });
+
+  it('loads both themed Phase 3 tracks with valid geometry, triggers and decor', () => {
+    for (const expected of [
+      { id: 'sunny_seaside', name: '阳光海滨环道', sky: 'sunny_day', winds: 1, decor: ['beach_umbrella', 'lamp_post', 'spectator_stand', 'tree_palm'] },
+      { id: 'neon_city', name: '霓虹都市立交', sky: 'neon_night', winds: 2, decor: ['lamp_post', 'neon_sign', 'spectator_stand', 'tree_pine'] },
+    ]) {
+      const meta = getTrackMeta(expected.id);
+      expect(meta.id).toBe(expected.id);
+      expect(meta.displayName).toBe(expected.name);
+      expect(meta.skyPreset).toBe(expected.sky);
+      expect(meta.hiddenInLobby).not.toBe(true);
+      expect(meta.totalLength).toBeGreaterThanOrEqual(900);
+      expect(meta.totalLength).toBeLessThanOrEqual(1500);
+      expect(meta.samples).toHaveLength(meta.sampleCount);
+      expect(meta.samples[0].s).toBe(0);
+      // uniform spacing + unit frames
+      for (let i = 0; i < meta.samples.length; i += 17) {
+        const sample = meta.samples[i];
+        expect(sample.s).toBeCloseTo(i * meta.sampleStep, 3);
+        for (const key of ['tangent', 'right', 'up'] as const) {
+          expect(Math.hypot(...sample[key])).toBeCloseTo(1, 3);
+        }
+        expect(sample.roadWidth).toBeGreaterThanOrEqual(9);
+        expect(sample.roadWidth).toBeLessThanOrEqual(14);
+      }
+      const byType = (type: string) => meta.triggers.filter((t) => t.type === type);
+      expect(byType('START_FINISH')).toHaveLength(1);
+      const checkpoints = byType('CHECKPOINT').sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      expect(checkpoints.map((c) => c.order)).toEqual([1, 2, 3, 4, 5]);
+      const cpPositions = checkpoints.map((c) => c.s);
+      expect([...cpPositions].sort((a, b) => a - b)).toEqual(cpPositions);
+      expect(byType('BOOST_PAD')).toHaveLength(3);
+      expect(byType('JUMP_RAMP')).toHaveLength(1);
+      expect(byType('CROSSWIND_ZONE')).toHaveLength(expected.winds);
+      expect(byType('ITEM_BOX')).toHaveLength(8);
+      expect(Object.keys(meta.instances).sort()).toEqual(expected.decor);
+      for (const instances of Object.values(meta.instances)) {
+        for (const inst of instances) {
+          expect(inst.scale.every((value) => value > 0)).toBe(true);
+        }
+      }
+    }
   });
 });
 

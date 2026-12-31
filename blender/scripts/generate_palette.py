@@ -5,7 +5,8 @@ Outputs (to ``blender/palettes/`` by default):
 
 * ``palette_main.png`` — 256x256 RGBA, 16x16 grid of 16x16 px colour cells.
   Row 0 = neutral / base materials, Row 1 = saturated team & party colours,
-  Row 2 = neon / emissive accents, remaining cells = reserved dark filler.
+  Row 2 = neon / emissive accents, Row 3 = Phase 3 seaside & neon-city theme
+  accents, remaining cells = reserved dark filler.
 * ``boost_pad_arrow.png`` — 256x256 RGBA glowing chevron arrows, vertically
   tileable (scrolling ``map.offset.y`` loops seamlessly).
 
@@ -96,6 +97,25 @@ ROW_DEFINITIONS: list[list[tuple[str, tuple[int, int, int, int]]]] = [
         ("warning_stripe_yellow", (250, 212, 46, 255)),
         ("water_shallow", (96, 188, 224, 255)),
         ("water_deep", (36, 108, 168, 255)),
+    ],
+    # ---- Row 3: Phase 3 seaside & neon-city theme accents ------------------
+    [
+        ("ocean_foam", (214, 245, 250, 255)),
+        ("roof_coral", (230, 104, 86, 255)),
+        ("boardwalk_wood", (184, 136, 86, 255)),
+        ("shadow_slate", (40, 48, 66, 255)),
+        ("building_mid", (82, 94, 122, 255)),
+        ("building_dark", (30, 36, 54, 255)),
+        ("neon_pink_glow", (255, 86, 196, 255)),
+        ("neon_cyan_glow", (66, 236, 255, 255)),
+        ("neon_purple_glow", (164, 92, 255, 255)),
+        ("neon_teal_glow", (42, 226, 186, 255)),
+        ("bike_olive", (106, 124, 74, 255)),
+        ("bike_rubber", (36, 38, 42, 255)),
+        ("seaside_grass", (88, 178, 112, 255)),
+        ("sail_white", (246, 244, 236, 255)),
+        ("sunset_orange", (255, 154, 92, 255)),
+        ("night_asphalt", (26, 30, 44, 255)),
     ],
 ]
 

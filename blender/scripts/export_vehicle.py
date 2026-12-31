@@ -182,6 +182,10 @@ def build_manifest(vehicle_id: str, display_name: str, scene) -> dict:
         },
         "nodes": dict(EXPECTED_NODES),
         "teamColorMaterial": V.TEAM_COLOR_MATERIAL,
+        "hiddenInLobby": bool(
+            idprop_get(bike_root, "hidden_in_lobby")
+            or idprop_get(scene, "hidden_in_lobby")
+        ),
         "animations": collect_animations(arm, scene),
     }
 
