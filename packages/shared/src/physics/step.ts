@@ -29,9 +29,14 @@ import {
   COLLISION_DH,
   COLLISION_DS,
   COLLISION_PUSH_VD,
+  CONE_SPEED_MULT,
+  CROSSWIND_GUST_FORCE,
   GRAVITY,
+  LANDING_ENERGY,
+  MAGNET_SPEED_MULT,
   OFFROAD_DECEL,
   OFFROAD_SPEED_MULT,
+  PERFECT_LANDING_ENERGY,
   SLOPE_ACCEL_FACTOR,
   SLOPE_MAX_SPEED_DELTA,
   STEER_MAX_LAT_SPEED,
@@ -67,6 +72,23 @@ export interface RacerState {
   stallTimer: number;
   startBurstTimer: number;
   heldItem: ItemId | null;
+  /** Phase 2: item sealed in the 1.2s roulette roll (not usable yet). */
+  pendingItem: ItemId | null;
+  /** Server timestamp (ms) when the current roulette roll completes. */
+  itemRollEndsAt?: number;
+  /** Phase 2 timers / status. */
+  superSprintTimer: number;
+  magnetTargetId: string | null;
+  magnetTimer: number;
+  crosswindTimer: number;
+  coneSlowTimer: number;
+  drafting: boolean;
+  lastConsumedItemSeq: number;
+  /** Party award statistics. */
+  itemsUsed: number;
+  itemHits: number;
+  shieldBlocks: number;
+  bananaHits: number;
   lastProcessedSeq: number;
   lastItemUseSeq: number;
   finished: boolean;
@@ -91,13 +113,13 @@ export interface StepRacerOptions {
   elapsedMs?: number;
   /** Optional drafting/slipstream top-speed multiplier (e.g. 1.15); defaults to 1. */
   draft?: number;
+  /** Target lateral offset of the racer locked by slipstream_magnet (if any). */
+  magnetTargetD?: number | null;
 }
 
 const GRID_FIRST_ROW_OFFSET = 2.5;
 const GRID_ROW_SPACING = 3.0;
 const GRID_LANE_FRACTION = 0.55;
-const AIR_TRICK_BOOST_ENERGY = 15;
-const LANDING_BOOST_ENERGY = 25;
 const AIR_TRICK_MIN_HEIGHT = 0.3;
 const TUCK_SLOPE_THRESHOLD = -0.015;
 const TUCK_MAX_STEER = 0.25;
@@ -150,6 +172,18 @@ function createEmptyRacer(id: string): RacerState {
     stallTimer: 0,
     startBurstTimer: 0,
     heldItem: null,
+    pendingItem: null,
+    superSprintTimer: 0,
+    magnetTargetId: null,
+    magnetTimer: 0,
+    crosswindTimer: 0,
+    coneSlowTimer: 0,
+    drafting: false,
+    lastConsumedItemSeq: 0,
+    itemsUsed: 0,
+    itemHits: 0,
+    shieldBlocks: 0,
+    bananaHits: 0,
     lastProcessedSeq: 0,
     lastItemUseSeq: 0,
     finished: false,
@@ -212,6 +246,10 @@ export function stepRacer(
   state.spinTimer = Math.max(0, state.spinTimer - dt);
   state.stallTimer = Math.max(0, state.stallTimer - dt);
   state.startBurstTimer = Math.max(0, state.startBurstTimer - dt);
+  state.superSprintTimer = Math.max(0, state.superSprintTimer - dt);
+  state.magnetTimer = Math.max(0, state.magnetTimer - dt);
+  state.crosswindTimer = Math.max(0, state.crosswindTimer - dt);
+  state.coneSlowTimer = Math.max(0, state.coneSlowTimer - dt);
 
   // 2. Sample the track at current progress
   const sample = sampleTrack(meta, state.s);
@@ -239,7 +277,7 @@ export function stepRacer(
     !state.airborne &&
     (state.boosting ? state.boostEnergy > 0 : canStartBoost);
   state.boosting = boosting;
-  if (boosting) {
+  if (boosting && state.superSprintTimer <= 0) {
     state.boostEnergy = Math.max(0, state.boostEnergy - BOOST_DRAIN_PER_SEC * dt);
   }
 
@@ -250,13 +288,20 @@ export function stepRacer(
     1 + SLOPE_MAX_SPEED_DELTA,
   );
   const offroad = Math.abs(state.d) > sample.roadWidth / 2;
-  const sprintActive = boosting || state.startBurstTimer > 0 || state.boostPadTimer > 0;
+  const superSprint = state.superSprintTimer > 0;
+  const sprintActive =
+    boosting || superSprint || state.startBurstTimer > 0 || state.boostPadTimer > 0;
   const bypassOffroad = sprintActive;
   const offroadMod = offroad && !bypassOffroad ? OFFROAD_SPEED_MULT : 1;
   const boostMod = sprintActive ? BOOST_SPEED_MULT : 1;
   const rubberBand = sanitizeFinite(options.rubberBand ?? 1, 1);
   const draft = sanitizeFinite(options.draft ?? 1, 1);
-  const target = stalled ? 0 : BASE_MAX_SPEED * slopeMod * offroadMod * boostMod * rubberBand * draft;
+  const magnetActive = state.magnetTimer > 0 && state.magnetTargetId !== null;
+  const magnetMod = magnetActive ? MAGNET_SPEED_MULT : 1;
+  const coneMod = state.coneSlowTimer > 0 ? CONE_SPEED_MULT : 1;
+  const target = stalled
+    ? 0
+    : BASE_MAX_SPEED * slopeMod * offroadMod * boostMod * rubberBand * draft * magnetMod * coneMod;
 
   // 6. Longitudinal velocity update
   if (stalled || spinning) {
@@ -278,7 +323,15 @@ export function stepRacer(
 
   // 8. Lateral steering velocity (+ crosswind lateral force) and wall clamp
   const locked = spinning || stalled;
-  const targetVd = locked ? 0 : steer * STEER_MAX_LAT_SPEED;
+  const magnetSteerVd =
+    magnetActive && typeof options.magnetTargetD === 'number' && Number.isFinite(options.magnetTargetD)
+      ? clamp(
+          (options.magnetTargetD - state.d) * 4,
+          -STEER_MAX_LAT_SPEED * 1.2,
+          STEER_MAX_LAT_SPEED * 1.2,
+        )
+      : null;
+  const targetVd = locked ? 0 : magnetSteerVd !== null ? magnetSteerVd : steer * STEER_MAX_LAT_SPEED;
   state.vd += (targetVd - state.vd) * Math.min(1, STEER_RESPONSE * dt);
   if (!locked && state.shieldTimer <= 0) {
     let windForce = 0;
@@ -289,6 +342,10 @@ export function stepRacer(
       const width = trig.width ?? sample.roadWidth + 2 * sample.shoulderWidth;
       if (Math.abs(state.d - trig.d) > width / 2) continue;
       windForce += trig.force ?? 0;
+    }
+    // Phase 2 crosswind_gust item pushes towards the nearest track edge.
+    if (state.crosswindTimer > 0) {
+      windForce += (state.d >= 0 ? 1 : -1) * CROSSWIND_GUST_FORCE;
     }
     state.vd += windForce * dt;
   }
@@ -378,8 +435,12 @@ export function stepRacer(
       state.airborne = false;
       state.onRamp = rampNow !== null;
       if (rampNow === null) {
-        state.boostEnergy = clamp(state.boostEnergy + LANDING_BOOST_ENERGY, 0, 100);
-        state.airTrickUsed = false;
+        // Landing always grants +25; an air trick performed during this jump
+        // adds the +15 perfect-landing bonus on touchdown.
+        state.boostEnergy = clamp(state.boostEnergy + LANDING_ENERGY, 0, 100);
+        if (state.airTrickUsed) {
+          state.boostEnergy = clamp(state.boostEnergy + PERFECT_LANDING_ENERGY, 0, 100);
+        }
       }
     }
   } else if (rampNow) {
@@ -404,7 +465,6 @@ export function stepRacer(
   if (state.airborne) {
     state.airTimeTotal += dt;
     if (state.h > AIR_TRICK_MIN_HEIGHT && boostPressed && !state.airTrickUsed) {
-      state.boostEnergy = clamp(state.boostEnergy + AIR_TRICK_BOOST_ENERGY, 0, 100);
       state.airTrickUsed = true;
     }
   }
@@ -416,7 +476,7 @@ export function stepRacer(
     state.posture = 'air';
   } else if (state.finished) {
     state.posture = 'celebrate';
-  } else if (boosting) {
+  } else if (boosting || superSprint) {
     state.posture = 'sprint';
   } else if (
     sample.slope < TUCK_SLOPE_THRESHOLD &&
@@ -449,6 +509,8 @@ export function resolveRacerCollisions(racers: RacerState[], meta: TrackMeta): v
     const a = racers[i];
     for (let j = i + 1; j < count; j++) {
       const b = racers[j];
+      // Energy-drink super sprint ignores light racer collisions.
+      if (a.superSprintTimer > 0 || b.superSprintTimer > 0) continue;
       // Racers on different laps (e.g. lapped traffic) do not collide.
       if (a.lap !== b.lap) continue;
       const ds = shortestSignedDeltaS(a.s, b.s, total);

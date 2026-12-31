@@ -19,6 +19,7 @@ import {
   type Posture,
   type RoomPhase,
   type TrackMeta,
+  type WorldHazard,
 } from '@cycle-racing/shared';
 
 import { AssetManager } from './AssetManager';
@@ -64,6 +65,14 @@ export interface RacerRenderState {
   posture?: Posture;
   boosting?: boolean;
   boostPadTimer?: number;
+  shieldTimer?: number;
+  spinTimer?: number;
+  superSprintTimer?: number;
+  drafting?: boolean;
+  magnetTargetId?: string | null;
+  crosswindTimer?: number;
+  pendingItem?: string | null;
+  itemRollEndsAtServerTime?: number | null;
 }
 
 export interface TrackSceneOptions {
@@ -152,6 +161,18 @@ export class TrackScene {
   private boxInstanced: THREE.InstancedMesh | null = null;
   private boxGeometry: THREE.BufferGeometry | null = null;
   private boxMaterial: THREE.Material | THREE.Material[] | null = null;
+
+  private latestWorldItems: WorldHazard[] = [];
+  private readonly hazardViews = new Map<string, THREE.Object3D>();
+  private readonly hazardPools: Record<'banana_peel' | 'traffic_cone', THREE.Object3D[]> = {
+    banana_peel: [],
+    traffic_cone: [],
+  };
+  private readonly hazardTemplates: Partial<Record<'banana_peel' | 'traffic_cone', THREE.Object3D>> = {};
+  private readonly hazardLoading = new Set<'banana_peel' | 'traffic_cone'>();
+  private magnetLine: THREE.Line | null = null;
+  private magnetLineGeometry: THREE.BufferGeometry | null = null;
+  private magnetLineMaterial: THREE.LineBasicMaterial | null = null;
 
   private readonly sky: THREE.Mesh;
   private readonly skyGeometry: THREE.SphereGeometry;
@@ -420,6 +441,15 @@ export class TrackScene {
     this.boxMaterial = null;
     this.boxDefs = [];
     this.boxStates.clear();
+    for (const view of this.hazardViews.values()) view.removeFromParent();
+    this.hazardViews.clear();
+    for (const kind of ['banana_peel', 'traffic_cone'] as const) {
+      for (const view of this.hazardPools[kind]) {
+        view.removeFromParent();
+      }
+      this.hazardPools[kind] = [];
+    }
+    this.latestWorldItems = [];
     this.trackId = null;
     this.meta = null;
     this.lastCameraTargetId = null;
@@ -521,6 +551,12 @@ export class TrackScene {
       posture: racer.posture,
       boosting: racer.boosting,
       boostPadTimer: racer.boostPadTimer,
+      shieldTimer: racer.shieldTimer ?? 0,
+      spinTimer: racer.spinTimer ?? 0,
+      superSprintTimer: racer.superSprintTimer ?? 0,
+      drafting: racer.drafting === true,
+      magnetTargetId: racer.magnetTargetId ?? null,
+      crosswindTimer: racer.crosswindTimer ?? 0,
     });
   }
 
@@ -553,6 +589,136 @@ export class TrackScene {
   updateBoxes(boxes: BoxState[]): void {
     this.boxStates.clear();
     for (const box of boxes) this.boxStates.set(box.id, box.active);
+  }
+
+  /** Sync authoritative hazards (banana peels / traffic cones) into pooled views. */
+  updateWorldItems(items: WorldHazard[], _serverNow?: number): void {
+    this.latestWorldItems = items.map((item) => ({ ...item }));
+    if (!this.meta) return;
+    const seen = new Set<string>();
+    for (const item of items) {
+      seen.add(item.id);
+      const kind = item.kind;
+      let view: THREE.Object3D | undefined = this.hazardViews.get(item.id);
+      if (!view) {
+        const acquired = this.acquireHazardView(kind);
+        if (!acquired) continue;
+        view = acquired;
+        this.hazardViews.set(item.id, view);
+      }
+      const sample = sampleTrack(this.meta, item.s);
+      const lift = kind === 'banana_peel' ? 0.08 : 0.01;
+      view.position.set(
+        sample.pos[0] + sample.right[0] * item.d + sample.up[0] * (item.h + lift),
+        sample.pos[1] + sample.right[1] * item.d + sample.up[1] * (item.h + lift),
+        sample.pos[2] + sample.right[2] * item.d + sample.up[2] * (item.h + lift),
+      );
+      if (kind === 'traffic_cone') {
+        const yaw = Math.atan2(sample.tangent[0], sample.tangent[2]);
+        view.rotation.set(0, yaw, 0);
+      }
+    }
+    for (const [id, view] of [...this.hazardViews.entries()]) {
+      if (seen.has(id)) continue;
+      view.removeFromParent();
+      this.hazardViews.delete(id);
+      const kind = this.latestWorldItemKind.get(id);
+      if (kind && view) this.hazardPools[kind].push(view);
+      this.latestWorldItemKind.delete(id);
+    }
+    for (const item of items) {
+      const view = this.hazardViews.get(item.id);
+      if (view) this.latestWorldItemKind.set(item.id, item.kind);
+    }
+  }
+
+  private readonly latestWorldItemKind = new Map<string, 'banana_peel' | 'traffic_cone'>();
+
+  private acquireHazardView(kind: 'banana_peel' | 'traffic_cone'): THREE.Object3D | null {
+    const pooled = this.hazardPools[kind].pop();
+    if (pooled) {
+      this.scene.add(pooled);
+      return pooled;
+    }
+    const template = this.hazardTemplates[kind];
+    if (!template) {
+      this.ensureHazardTemplate(kind);
+      return null;
+    }
+    const clone = template.clone(true);
+    clone.name = `Hazard_${kind}`;
+    this.scene.add(clone);
+    return clone;
+  }
+
+  private ensureHazardTemplate(kind: 'banana_peel' | 'traffic_cone'): void {
+    if (this.hazardTemplates[kind] || this.hazardLoading.has(kind)) return;
+    const propId = kind === 'banana_peel' ? 'item_banana' : 'item_cone';
+    this.hazardLoading.add(kind);
+    void this.assetManager
+      .loadProp(propId)
+      .then((prop) => {
+        this.hazardLoading.delete(kind);
+        if (this.disposed) return;
+        if (!this.hazardTemplates[kind]) {
+          this.hazardTemplates[kind] = prop.scene.clone(true);
+        }
+        // Re-sync any hazards waiting for this template.
+        const pending = this.latestWorldItems;
+        for (const view of this.hazardViews.values()) view.removeFromParent();
+        this.hazardViews.clear();
+        this.latestWorldItemKind.clear();
+        this.updateWorldItems(pending);
+      })
+      .catch((error) => {
+        this.hazardLoading.delete(kind);
+        console.warn(`[TrackScene] hazard prop "${propId}" unavailable`, error);
+      });
+  }
+
+  private updateMagnetLine(): void {
+    if (!this.meta) return;
+    let source: RacerRenderState | undefined;
+    let target: RacerRenderState | undefined;
+    for (const [id, racer] of this.racerTargets) {
+      if (racer.magnetTargetId) {
+        const t = this.racerTargets.get(racer.magnetTargetId);
+        if (t) {
+          source = racer;
+          target = t;
+          void id;
+          break;
+        }
+      }
+    }
+    if (!source || !target) {
+      if (this.magnetLine) this.magnetLine.visible = false;
+      return;
+    }
+    if (!this.magnetLine) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(6), 3),
+      );
+      const material = new THREE.LineBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85,
+      });
+      this.magnetLineGeometry = geometry;
+      this.magnetLineMaterial = material;
+      this.magnetLine = new THREE.Line(geometry, material);
+      this.magnetLine.frustumCulled = false;
+      this.scene.add(this.magnetLine);
+    }
+    const a = computeVehicleTransform(this.meta, source);
+    const b = computeVehicleTransform(this.meta, target);
+    const attr = this.magnetLineGeometry!.getAttribute('position') as THREE.BufferAttribute;
+    attr.setXYZ(0, a.position[0], a.position[1] + 1.0, a.position[2]);
+    attr.setXYZ(1, b.position[0], b.position[1] + 1.0, b.position[2]);
+    attr.needsUpdate = true;
+    this.magnetLine.visible = true;
   }
 
   private updateBoxMatrices(time: number): void {
@@ -727,6 +893,12 @@ export class TrackScene {
       posture: target.posture,
       boosting: target.boosting,
       boostPadTimer: target.boostPadTimer,
+      shieldTimer: target.shieldTimer ?? 0,
+      spinTimer: target.spinTimer ?? 0,
+      superSprintTimer: target.superSprintTimer ?? 0,
+      drafting: target.drafting === true,
+      magnetTargetId: target.magnetTargetId ?? null,
+      crosswindTimer: target.crosswindTimer ?? 0,
     };
   }
 
@@ -777,6 +949,12 @@ export class TrackScene {
         visual.posture = target.posture;
         visual.boosting = target.boosting;
         visual.boostPadTimer = target.boostPadTimer;
+        visual.shieldTimer = target.shieldTimer ?? 0;
+        visual.spinTimer = target.spinTimer ?? 0;
+        visual.superSprintTimer = target.superSprintTimer ?? 0;
+        visual.drafting = target.drafting === true;
+        visual.magnetTargetId = target.magnetTargetId ?? null;
+        visual.crosswindTimer = target.crosswindTimer ?? 0;
       }
       view.update(visual, dt);
     }
@@ -791,7 +969,12 @@ export class TrackScene {
     const meta = this.meta;
 
     // Boost FOV kick: 62 deg -> 74 deg while sprint-boosting / on a boost pad.
-    const boostActive = Boolean(focus && (focus.boosting || (focus.boostPadTimer ?? 0) > 0));
+    const boostActive = Boolean(
+      focus &&
+        (focus.boosting ||
+          (focus.boostPadTimer ?? 0) > 0 ||
+          (focus.superSprintTimer ?? 0) > 0),
+    );
     const targetFov = boostActive ? BOOST_FOV : BASE_FOV;
     const nextFov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-5 * dt));
     if (Math.abs(nextFov - this.camera.fov) > 0.01) {
@@ -888,6 +1071,7 @@ export class TrackScene {
 
     this.assetManager.scrollBoostPads(dt, 1.25);
     this.updateVehicles(dt);
+    this.updateMagnetLine();
     this.updateBoxMatrices(this.elapsed);
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
@@ -929,6 +1113,12 @@ export class TrackScene {
     this.viewColors.clear();
     this.attachedHats.clear();
     this.pendingViews.clear();
+    if (this.magnetLine) this.magnetLine.removeFromParent();
+    this.magnetLineGeometry?.dispose();
+    this.magnetLineMaterial?.dispose();
+    this.magnetLine = null;
+    this.magnetLineGeometry = null;
+    this.magnetLineMaterial = null;
     this.clearTrack();
     this.sky.removeFromParent();
     this.skyGeometry.dispose();

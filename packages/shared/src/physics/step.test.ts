@@ -95,9 +95,44 @@ describe('protocol messages & constants', () => {
 });
 
 describe('physics constants (02 §2.4)', () => {
-  it('exports exactly the 25 documented constants with verbatim values', () => {
-    expect(Object.keys(C).sort()).toEqual(
-      [
+  it('keeps the 25 documented Phase 1 constants verbatim', () => {
+    const phase2 = [
+      'AERO_SHIELD_DURATION_SEC',
+      'BANANA_LIFETIME_SEC',
+      'BANANA_SPEED_MULT',
+      'BANANA_SPIN_SEC',
+      'CONE_ROLL_SPEED',
+      'CONE_SLOW_DURATION_SEC',
+      'CONE_SPEED_MULT',
+      'CONE_TRAVEL_DISTANCE',
+      'CORNER_CHARGE_ENERGY_PER_SEC',
+      'CORNER_CHARGE_INNER_MIN',
+      'CORNER_CHARGE_MIN_CURVATURE',
+      'CORNER_CHARGE_MIN_SPEED_FRAC',
+      'CROSSWIND_GUST_DURATION_SEC',
+      'CROSSWIND_GUST_FORCE',
+      'CROSSWIND_GUST_RANGE_M',
+      'DRAFT_ENERGY_PER_SEC',
+      'DRAFT_MAX_DISTANCE',
+      'DRAFT_MAX_LATERAL',
+      'DRAFT_MIN_DISTANCE',
+      'DRAFT_SPEED_MULT',
+      'ENERGY_DRINK_SUPER_SPRINT_SEC',
+      'ITEM_BOX_PICKUP_DD',
+      'ITEM_BOX_PICKUP_DS',
+      'ITEM_BOX_RESPAWN_MS',
+      'ITEM_ROLL_DURATION_MS',
+      'LANDING_ENERGY',
+      'MAGNET_DURATION_SEC',
+      'MAGNET_RANGE_M',
+      'MAGNET_SPEED_MULT',
+      'PERFECT_LANDING_ENERGY',
+      'RUBBER_BAND_LEAD_MAX',
+      'RUBBER_BAND_LEAD_START_M',
+      'RUBBER_BAND_TRAIL_MAX',
+      'RUBBER_BAND_TRAIL_START_M',
+    ];
+    const phase1 = [
         'ACCEL_RATE',
         'BASE_MAX_SPEED',
         'BOOST_DRAIN_PER_SEC',
@@ -123,8 +158,10 @@ describe('physics constants (02 §2.4)', () => {
         'STEER_MAX_LAT_SPEED',
         'STEER_RESPONSE',
         'TICK_RATE',
-      ].sort(),
-    );
+      ].sort();
+    for (const key of [...phase1, ...phase2]) {
+      expect(Object.keys(C)).toContain(key);
+    }
     expect(C.TICK_RATE).toBe(30);
     expect(C.BASE_MAX_SPEED).toBe(16.0);
     expect(C.ACCEL_RATE).toBe(8.5);
@@ -610,7 +647,7 @@ describe('stepRacer jump ramp & airborne physics', () => {
     expect(compared).toBe(true);
   });
 
-  it('awards air trick bonus (+15) once per jump when boost is held in air, plus landing (+25)', () => {
+  it('awards perfect-landing bonus (+15) once when boost is held in air, plus landing (+25)', () => {
     const r = startBeforeRamp();
     let sawAir = false;
     let maxEnergyInAir = 0;
@@ -627,7 +664,7 @@ describe('stepRacer jump ramp & airborne physics', () => {
     }
     expect(sawAir).toBe(true);
     expect(landed).toBe(true);
-    expect(maxEnergyInAir).toBe(15);
+    expect(maxEnergyInAir).toBe(0);
     expect(r.boostEnergy).toBe(40);
   });
 

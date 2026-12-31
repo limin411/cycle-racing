@@ -25,6 +25,12 @@ export interface VehicleVisualState extends VehicleTransformInput {
   posture?: Posture;
   boosting?: boolean;
   boostPadTimer?: number;
+  shieldTimer?: number;
+  spinTimer?: number;
+  superSprintTimer?: number;
+  drafting?: boolean;
+  magnetTargetId?: string | null;
+  crosswindTimer?: number;
 }
 
 export interface VehicleViewOptions {
@@ -84,6 +90,10 @@ export class VehicleView {
   private readonly blobTexture: THREE.CanvasTexture | THREE.DataTexture;
   private readonly blobMaterial: THREE.MeshBasicMaterial;
   private readonly blobGeometry: THREE.CircleGeometry;
+  private readonly shieldMesh: THREE.Mesh;
+  private readonly shieldGeometry: THREE.SphereGeometry;
+  private readonly shieldMaterial: THREE.MeshBasicMaterial;
+  private shieldPhase = 0;
 
   private prevS: number | null = null;
   private crankAngle = 0;
@@ -128,6 +138,21 @@ export class VehicleView {
     this.blobTexture = shadowParts.texture;
     this.blobMaterial = shadowParts.material;
     this.shadow = shadowParts.mesh;
+
+    this.shieldGeometry = new THREE.SphereGeometry(1, 16, 12);
+    this.shieldMaterial = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.shieldMesh = new THREE.Mesh(this.shieldGeometry, this.shieldMaterial);
+    this.shieldMesh.position.set(0, 0.85, 0);
+    this.shieldMesh.scale.set(0.95, 1.25, 1.45);
+    this.shieldMesh.visible = false;
+    this.shieldMesh.renderOrder = 4;
+    this.root.add(this.shieldMesh);
 
     if (this.parent) {
       this.parent.add(this.root);
@@ -430,6 +455,16 @@ export class VehicleView {
       this.crankset.rotation.x = this.crankAngle;
     }
 
+    // Aero shield bubble visual (T2.6): translucent pulsing sphere around rider.
+    const shieldActive = (state.shieldTimer ?? 0) > 0;
+    this.shieldMesh.visible = shieldActive;
+    if (shieldActive) {
+      this.shieldPhase += safeDt;
+      const pulse = 1 + Math.sin(this.shieldPhase * 8) * 0.04;
+      this.shieldMesh.scale.set(0.95 * pulse, 1.25 * pulse, 1.45 * pulse);
+      this.shieldMaterial.opacity = 0.18 + Math.sin(this.shieldPhase * 6) * 0.05;
+    }
+
     this.mixer.update(safeDt);
     this.updateShadow(state);
   }
@@ -461,5 +496,7 @@ export class VehicleView {
     this.blobGeometry.dispose();
     this.blobMaterial.dispose();
     this.blobTexture.dispose();
+    this.shieldGeometry.dispose();
+    this.shieldMaterial.dispose();
   }
 }

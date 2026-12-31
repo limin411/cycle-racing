@@ -15,6 +15,7 @@ import {
   type PlayerRole,
 } from '@cycle-racing/shared';
 import type { QualityTier } from '../engine/TrackScene';
+import { MiniMap, type MiniMapRacer } from './MiniMap';
 
 export interface UiLanInfo {
   lanUrl: string;
@@ -28,6 +29,8 @@ export interface UiSettings {
   quality: QualityTier;
   autoCruise: boolean;
   mobileSteerMode: 'buttons' | 'joystick';
+  soundEnabled: boolean;
+  masterVolume: number;
 }
 
 export interface JoinPayload {
@@ -72,10 +75,19 @@ export interface HudFrameInfo {
     boosting: boolean;
     posture: Posture;
     heldItem: ItemId | null;
+    pendingItem?: ItemId | null;
+    itemRollEndsAtServerTime?: number | null;
+    superSprintTimer?: number;
+    drafting?: boolean;
+    shieldTimer?: number;
+    spinTimer?: number;
+    crosswindTimer?: number;
     s?: number;
   } | null;
   fps: number;
   drawCalls: number;
+  trackId?: string;
+  racers?: MiniMapRacer[];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -133,7 +145,10 @@ interface HudCache {
   boostReady: boolean;
   boostBoosting: boolean;
   itemId: string;
+  itemRolling: boolean;
   perf: string;
+  rankDelta: string;
+  status: string;
   posture: string;
   boosting: boolean | null;
 }
@@ -498,7 +513,7 @@ const SHELL_HTML = `
             <select id="laps-select" class="select-input"></select>
           </label>
           <label class="config-field" for="fill-select">
-            <span class="config-label">AI补位目标人数（Phase 2启用）</span>
+            <span class="config-label">AI补位目标人数</span>
             <select id="fill-select" class="select-input"></select>
           </label>
           <label class="config-toggle" for="items-toggle">
@@ -549,6 +564,7 @@ const SHELL_HTML = `
         <span class="hud-boost-icon" aria-hidden="true">⚡</span>
         <span id="hud-boost-text" class="hud-boost-text">0</span>
       </div>
+      <div id="hud-status" class="hud-status" hidden></div>
     </div>
 
     <div class="hud-top-right">
@@ -560,6 +576,8 @@ const SHELL_HTML = `
       <button id="settings-btn" type="button" class="hud-icon-btn" aria-label="设置" title="设置" aria-expanded="false">⚙️</button>
     </div>
   </div>
+  <canvas id="hud-minimap" class="hud-minimap" width="240" height="240" aria-label="赛道小地图"></canvas>
+  <div id="hud-rank-delta" class="hud-rank-delta" aria-live="polite"></div>
 </section>
 
 <div id="countdown-overlay" class="countdown-overlay" aria-live="assertive" hidden>
@@ -626,7 +644,15 @@ const SHELL_HTML = `
         <option value="joystick">滑动摇杆</option>
       </select>
     </label>
-    <p class="settings-tip">画质与自动巡航实时生效；手机转向模式仅触屏操控时生效。</p>
+    <label class="setting-row" for="sound-toggle">
+      <span class="setting-label">游戏音效</span>
+      <input id="sound-toggle" type="checkbox" class="toggle-input" checked />
+    </label>
+    <label class="setting-row" for="volume-slider">
+      <span class="setting-label">音量</span>
+      <input id="volume-slider" type="range" class="range-input" min="0" max="100" step="5" value="70" />
+    </label>
+    <p class="settings-tip">画质、音效与自动巡航实时生效；手机转向模式仅触屏操控时生效。</p>
   </div>
 </aside>
 
@@ -695,10 +721,17 @@ export class AppUI {
     boostReady: false,
     boostBoosting: false,
     itemId: '__unset__',
+    itemRolling: false,
     perf: '',
+    rankDelta: '',
+    status: '',
     posture: '',
     boosting: null,
   };
+
+  private lastRank: number | null = null;
+  private rankDeltaTimer: number | null = null;
+  private effectTimer: number | null = null;
 
   private toastQueue: ToastItem[] = [];
   private toastActive: ToastItem | null = null;
@@ -776,6 +809,10 @@ export class AppUI {
   private hudItemIcon!: HTMLElement;
   private hudItemLabel!: HTMLElement;
   private hudPerf!: HTMLElement;
+  private hudStatus!: HTMLElement;
+  private hudRankDelta!: HTMLElement;
+  private hudMinimap!: HTMLCanvasElement;
+  private miniMap!: MiniMap;
   private settingsBtn!: HTMLButtonElement;
   private globalSettingsBtn!: HTMLButtonElement;
   private joinPending = false;
@@ -793,6 +830,8 @@ export class AppUI {
   private qualitySelect!: HTMLSelectElement;
   private autocruiseToggle!: HTMLInputElement;
   private steerModeSelect!: HTMLSelectElement;
+  private soundToggle!: HTMLInputElement;
+  private volumeSlider!: HTMLInputElement;
 
   private resultsPanel!: HTMLElement;
   private resultsSubtitle!: HTMLElement;
@@ -828,6 +867,8 @@ export class AppUI {
       quality: defaultQuality,
       autoCruise: true,
       mobileSteerMode: 'buttons',
+      soundEnabled: true,
+      masterVolume: 0.7,
     };
 
     const wantedColor = (options.defaultColor ?? '').trim();
@@ -1046,7 +1087,27 @@ export class AppUI {
     this.lastSnapshot = snapshot;
     if (snapshot) this.updateSnapshotHud(snapshot);
 
+    if (info.trackId) this.miniMap.setTrack(info.trackId);
+    if (info.racers) this.miniMap.setRacers(info.racers);
+    this.miniMap.render();
+
     this.updateCountdown(info.serverNow);
+  }
+
+  /** Trigger a brief full-screen CSS feedback pulse (hit / shield / draft / finish). */
+  flashEffect(kind: 'hit' | 'shield' | 'draft' | 'finish'): void {
+    if (this.disposed) return;
+    const root = this.root;
+    root.classList.remove('fx-hit', 'fx-shield', 'fx-draft', 'fx-finish');
+    // Force reflow so repeated triggers restart the animation.
+    void root.offsetWidth;
+    root.classList.add(`fx-${kind}`);
+    if (this.effectTimer !== null) window.clearTimeout(this.effectTimer);
+    this.effectTimer = window.setTimeout(() => {
+      this.effectTimer = null;
+      if (this.disposed) return;
+      root.classList.remove('fx-hit', 'fx-shield', 'fx-draft', 'fx-finish');
+    }, 420);
   }
 
   clearHud(): void {
@@ -1076,8 +1137,9 @@ export class AppUI {
     this.hudBoostText.textContent = '0';
 
     this.hudCache.itemId = '';
+    this.hudCache.itemRolling = false;
     this.hudItem.classList.add('is-empty');
-    this.hudItem.classList.remove('has-item');
+    this.hudItem.classList.remove('has-item', 'is-rolling');
     this.hudItem.dataset.itemId = '';
     this.hudItemIcon.textContent = '🎁';
     this.hudItemLabel.textContent = '无道具';
@@ -1089,8 +1151,23 @@ export class AppUI {
 
     this.hudCache.posture = '';
     this.hudCache.boosting = false;
+    this.hudCache.status = '';
+    this.hudStatus.hidden = true;
+    this.hudStatus.textContent = '';
+    this.hudStatus.className = 'hud-status';
     this.root.dataset.boosting = 'false';
     delete this.root.dataset.posture;
+    delete this.root.dataset.drafting;
+    delete this.root.dataset.shield;
+    delete this.root.dataset.spin;
+    delete this.root.dataset.crosswind;
+    this.lastRank = null;
+    if (this.rankDeltaTimer !== null) {
+      window.clearTimeout(this.rankDeltaTimer);
+      this.rankDeltaTimer = null;
+    }
+    this.hudRankDelta.textContent = '';
+    this.hudRankDelta.className = 'hud-rank-delta';
 
     this.countdownInfo = null;
     this.stopCountdownTicker();
@@ -1107,6 +1184,10 @@ export class AppUI {
     if (isQualityTier(settings.quality)) next.quality = settings.quality;
     if (typeof settings.autoCruise === 'boolean') next.autoCruise = settings.autoCruise;
     if (isSteerMode(settings.mobileSteerMode)) next.mobileSteerMode = settings.mobileSteerMode;
+    if (typeof settings.soundEnabled === 'boolean') next.soundEnabled = settings.soundEnabled;
+    if (typeof settings.masterVolume === 'number' && Number.isFinite(settings.masterVolume)) {
+      next.masterVolume = Math.min(1, Math.max(0, settings.masterVolume));
+    }
     this.settings = next;
     this.syncSettingsUi();
   }
@@ -1126,6 +1207,9 @@ export class AppUI {
     this.stopCountdownTicker();
     this.clearToastTimers();
     this.clearJoinPending();
+    if (this.rankDeltaTimer !== null) window.clearTimeout(this.rankDeltaTimer);
+    if (this.effectTimer !== null) window.clearTimeout(this.effectTimer);
+    this.miniMap?.dispose();
     if (this.copyFeedbackTimer !== null) {
       window.clearTimeout(this.copyFeedbackTimer);
       this.copyFeedbackTimer = null;
@@ -1276,6 +1360,10 @@ export class AppUI {
     this.hudItemIcon = requireEl<HTMLElement>(this.root, '#hud-item-icon');
     this.hudItemLabel = requireEl<HTMLElement>(this.root, '#hud-item-label');
     this.hudPerf = requireEl<HTMLElement>(this.root, '#hud-perf');
+    this.hudStatus = requireEl<HTMLElement>(this.root, '#hud-status');
+    this.hudRankDelta = requireEl<HTMLElement>(this.root, '#hud-rank-delta');
+    this.hudMinimap = requireEl<HTMLCanvasElement>(this.root, '#hud-minimap');
+    this.miniMap = new MiniMap(this.hudMinimap);
     this.settingsBtn = requireEl<HTMLButtonElement>(this.root, '#settings-btn');
     this.globalSettingsBtn = requireEl<HTMLButtonElement>(this.root, '#global-settings-btn');
 
@@ -1291,6 +1379,8 @@ export class AppUI {
     this.qualitySelect = requireEl<HTMLSelectElement>(this.root, '#quality-select');
     this.autocruiseToggle = requireEl<HTMLInputElement>(this.root, '#autocruise-toggle');
     this.steerModeSelect = requireEl<HTMLSelectElement>(this.root, '#steer-mode-select');
+    this.soundToggle = requireEl<HTMLInputElement>(this.root, '#sound-toggle');
+    this.volumeSlider = requireEl<HTMLInputElement>(this.root, '#volume-slider');
 
     this.resultsPanel = requireEl<HTMLElement>(this.root, '#results-panel');
     this.resultsSubtitle = requireEl<HTMLElement>(this.root, '#results-subtitle');
@@ -1479,6 +1569,13 @@ export class AppUI {
     this.steerModeSelect.addEventListener('change', () => {
       const value = this.steerModeSelect.value;
       if (isSteerMode(value)) this.applyUserSettings({ mobileSteerMode: value });
+    });
+    this.soundToggle.addEventListener('change', () => {
+      this.applyUserSettings({ soundEnabled: this.soundToggle.checked });
+    });
+    this.volumeSlider.addEventListener('input', () => {
+      const value = Number(this.volumeSlider.value) / 100;
+      if (Number.isFinite(value)) this.applyUserSettings({ masterVolume: value });
     });
 
     this.cycleSpectatorBtn.addEventListener('click', () => {
@@ -1756,7 +1853,7 @@ export class AppUI {
       ['道具', config.itemsEnabled ? '开启 · 聚会互坑' : '关闭'],
       [
         'AI 补位目标',
-        config.fillToRacers === 0 ? '关闭（仅真人）' : `补满至 ${config.fillToRacers} 人（Phase 2 启用）`,
+        config.fillToRacers === 0 ? '关闭（仅真人）' : `补满至 ${config.fillToRacers} 人（自动补入 AI）`,
       ],
       ['聚会平衡', config.rubberBand ? '开启 · 温和橡皮筋' : '关闭 · 纯竞技'],
     ];
@@ -1983,6 +2080,15 @@ export class AppUI {
       this.hudCache.rank = rankText;
       this.hudRank.textContent = rankText;
     }
+    if (this.phase === 'racing') {
+      if (this.lastRank !== null && rankNum !== this.lastRank) {
+        const delta = this.lastRank - rankNum;
+        this.showRankDelta(delta);
+      }
+      this.lastRank = rankNum;
+    } else {
+      this.lastRank = rankNum;
+    }
 
     const totalLapsRaw = snapshot.totalLaps > 0 ? snapshot.totalLaps : (this.room?.config.laps ?? 1);
     const totalLaps = Math.max(1, Math.round(totalLapsRaw));
@@ -2023,20 +2129,30 @@ export class AppUI {
     }
 
     const heldItem = snapshot.heldItem ?? null;
-    const itemKey = heldItem ?? '';
-    if (itemKey !== this.hudCache.itemId) {
+    const pendingItem = snapshot.pendingItem ?? null;
+    const itemKey = heldItem ? `held:${heldItem}` : pendingItem ? `roll:${pendingItem}` : '';
+    if (itemKey !== this.hudCache.itemId || !heldItem !== this.hudCache.itemRolling) {
       this.hudCache.itemId = itemKey;
-      const meta = getItemMeta(heldItem);
-      if (meta && heldItem) {
-        this.hudItem.classList.remove('is-empty');
+      this.hudCache.itemRolling = !heldItem && pendingItem !== null;
+      const activeItem = heldItem ?? pendingItem;
+      const meta = getItemMeta(activeItem);
+      if (heldItem && meta) {
+        this.hudItem.classList.remove('is-empty', 'is-rolling');
         this.hudItem.classList.add('has-item');
         this.hudItem.dataset.itemId = heldItem;
         this.hudItemIcon.textContent = meta.icon;
         this.hudItemLabel.textContent = meta.label;
         this.hudItem.setAttribute('aria-label', `持有道具：${meta.label}`);
+      } else if (pendingItem && meta) {
+        this.hudItem.classList.remove('is-empty', 'has-item');
+        this.hudItem.classList.add('is-rolling');
+        this.hudItem.dataset.itemId = pendingItem;
+        this.hudItemIcon.textContent = meta.icon;
+        this.hudItemLabel.textContent = '抽取中…';
+        this.hudItem.setAttribute('aria-label', `道具抽取中：${meta.label}`);
       } else {
         this.hudItem.classList.add('is-empty');
-        this.hudItem.classList.remove('has-item');
+        this.hudItem.classList.remove('has-item', 'is-rolling');
         this.hudItem.dataset.itemId = '';
         this.hudItemIcon.textContent = '🎁';
         this.hudItemLabel.textContent = '无道具';
@@ -2055,6 +2171,54 @@ export class AppUI {
       this.hudCache.boosting = boosting;
       this.root.dataset.boosting = boosting ? 'true' : 'false';
     }
+
+    // Phase 2 status chips & screen-edge effects (drafting / shield / spin / crosswind).
+    const drafting = snapshot.drafting === true;
+    const shielded = (snapshot.shieldTimer ?? 0) > 0;
+    const spinning = (snapshot.spinTimer ?? 0) > 0;
+    const crosswind = (snapshot.crosswindTimer ?? 0) > 0;
+    const superSprint = (snapshot.superSprintTimer ?? 0) > 0;
+    this.root.dataset.drafting = drafting ? 'true' : 'false';
+    this.root.dataset.shield = shielded ? 'true' : 'false';
+    this.root.dataset.spin = spinning ? 'true' : 'false';
+    this.root.dataset.crosswind = crosswind ? 'true' : 'false';
+    let status = '';
+    let statusClass = '';
+    if (spinning) {
+      status = '🌀 打滑!';
+      statusClass = 'is-danger';
+    } else if (crosswind) {
+      status = '💨 横风!';
+      statusClass = 'is-danger';
+    } else if (shielded) {
+      status = '🛡️ 护盾';
+      statusClass = 'is-shield';
+    } else if (superSprint) {
+      status = '🚀 超级冲刺';
+      statusClass = 'is-sprint';
+    } else if (drafting) {
+      status = '🔥 吸尾流';
+      statusClass = 'is-draft';
+    }
+    if (status !== this.hudCache.status) {
+      this.hudCache.status = status;
+      this.hudStatus.hidden = status.length === 0;
+      this.hudStatus.textContent = status;
+      this.hudStatus.className = `hud-status ${statusClass}`;
+    }
+  }
+
+  private showRankDelta(delta: number): void {
+    if (delta === 0) return;
+    const up = delta > 0;
+    this.hudRankDelta.textContent = up ? `▲ ${delta}` : `▼ ${Math.abs(delta)}`;
+    this.hudRankDelta.className = `hud-rank-delta is-visible ${up ? 'is-up' : 'is-down'}`;
+    if (this.rankDeltaTimer !== null) window.clearTimeout(this.rankDeltaTimer);
+    this.rankDeltaTimer = window.setTimeout(() => {
+      this.rankDeltaTimer = null;
+      if (this.disposed) return;
+      this.hudRankDelta.className = 'hud-rank-delta';
+    }, 1200);
   }
 
   /* ---------------------------------------------------------------------- */
@@ -2203,6 +2367,18 @@ export class AppUI {
       next.mobileSteerMode = patch.mobileSteerMode;
       changed = true;
     }
+    if (typeof patch.soundEnabled === 'boolean' && patch.soundEnabled !== next.soundEnabled) {
+      next.soundEnabled = patch.soundEnabled;
+      changed = true;
+    }
+    if (
+      typeof patch.masterVolume === 'number' &&
+      Number.isFinite(patch.masterVolume) &&
+      patch.masterVolume !== next.masterVolume
+    ) {
+      next.masterVolume = Math.min(1, Math.max(0, patch.masterVolume));
+      changed = true;
+    }
     this.settings = next;
     this.syncSettingsUi();
     if (changed) {
@@ -2218,6 +2394,11 @@ export class AppUI {
     }
     const mode = this.settings.mobileSteerMode;
     if (this.steerModeSelect.value !== mode) this.steerModeSelect.value = mode;
+    if (this.soundToggle.checked !== this.settings.soundEnabled) {
+      this.soundToggle.checked = this.settings.soundEnabled;
+    }
+    const volumePct = String(Math.round(this.settings.masterVolume * 100));
+    if (this.volumeSlider.value !== volumePct) this.volumeSlider.value = volumePct;
 
     const previousMode = this.mobileControls.dataset.steerMode;
     this.mobileControls.dataset.steerMode = mode;

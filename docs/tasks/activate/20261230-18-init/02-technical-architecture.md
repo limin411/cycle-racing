@@ -166,6 +166,7 @@ export interface RoomState {
   finishDeadlineServerTime?: number; // 首名冲线后的 15 秒关局截止时间
 }
 
+// Phase 2 字段（06 §3）为向后兼容的可选字段；服务端在所有快照中显式下发。
 export interface RacerSnapshot {
   id: string;
   s: number;
@@ -187,6 +188,13 @@ export interface RacerSnapshot {
   stallTimer: number;
   startBurstTimer: number;
   heldItem: ItemId | null;
+  pendingItem?: ItemId | null;
+  itemRollEndsAtServerTime?: number | null;
+  superSprintTimer?: number;
+  drafting?: boolean;
+  magnetTargetId?: string | null;
+  crosswindTimer?: number;
+  coneSlowTimer?: number;
   lastProcessedSeq: number;
   lastItemUseSeq: number;
   finished: boolean;
@@ -269,7 +277,23 @@ type S2CMessage =
   | { type: 'room_update'; room: RoomState }
   | { type: 'race_countdown'; startAtServerTime: number; countdownMs: number; trackId: string; seed: number }
   | { type: 'snapshot'; tick: number; serverTime: number; racers: RacerSnapshot[]; worldItems: WorldHazard[]; itemBoxes: BoxState[] }
-  | { type: 'event'; kind: 'item_pickup' | 'item_hit' | 'boost_pad' | 'lap_complete' | 'finish' | 'boost_start' | 'boost_stall'; payload: Record<string, unknown> }
+  | {
+      type: 'event';
+      kind:
+        | 'item_pickup'
+        | 'item_hit'
+        | 'boost_pad'
+        | 'lap_complete'
+        | 'finish'
+        | 'boost_start'
+        | 'boost_stall'
+        | 'item_roll_start'
+        | 'item_roll_ready'
+        | 'item_use'
+        | 'shield_break'
+        | 'item_expire';
+      payload: Record<string, unknown>;
+    }
   | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[] };
 ```
 

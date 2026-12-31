@@ -91,6 +91,20 @@ export interface RacerSnapshot {
   stallTimer: number;
   startBurstTimer: number;
   heldItem: ItemId | null;
+  /** Phase 2: item sealed during the 1.2s roulette roll (not yet usable). */
+  pendingItem?: ItemId | null;
+  /** Phase 2: server timestamp when the roulette roll completes. */
+  itemRollEndsAtServerTime?: number | null;
+  /** Phase 2: remaining seconds of energy-drink super sprint. */
+  superSprintTimer?: number;
+  /** Phase 2: true while drafting behind another racer (or shielded). */
+  drafting?: boolean;
+  /** Phase 2: racer id locked by slipstream_magnet, if any. */
+  magnetTargetId?: string | null;
+  /** Phase 2: remaining seconds of incoming crosswind gust. */
+  crosswindTimer?: number;
+  /** Phase 2: remaining seconds of traffic-cone slow. */
+  coneSlowTimer?: number;
   lastProcessedSeq: number;
   lastItemUseSeq: number;
   finished: boolean;
@@ -202,7 +216,12 @@ export type S2CMessage =
         | 'lap_complete'
         | 'finish'
         | 'boost_start'
-        | 'boost_stall';
+        | 'boost_stall'
+        | 'item_roll_start'
+        | 'item_roll_ready'
+        | 'item_use'
+        | 'shield_break'
+        | 'item_expire';
       payload: Record<string, unknown>;
     }
   | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[] };

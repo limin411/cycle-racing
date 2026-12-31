@@ -1,0 +1,435 @@
+/**
+ * Fully procedural Web Audio sound system (06-phase2 §5 T2.5).
+ *
+ * Zero audio files / external assets: every cue is synthesised with oscillators,
+ * filtered noise buffers and gain envelopes. The AudioContext is supplied by
+ * InputManager and only resumed from a user-gesture callback.
+ */
+
+export type SoundName =
+  | 'boost_start'
+  | 'boost_stall'
+  | 'boost_pad'
+  | 'boost_sprint'
+  | 'lap_complete'
+  | 'finish'
+  | 'countdown_3'
+  | 'countdown_2'
+  | 'countdown_1'
+  | 'countdown_go'
+  | 'item_pickup'
+  | 'item_roll_start'
+  | 'item_roll_ready'
+  | 'use_energy_drink'
+  | 'use_banana_peel'
+  | 'use_traffic_cone'
+  | 'use_crosswind_gust'
+  | 'use_aero_shield'
+  | 'use_slipstream_magnet'
+  | 'item_hit'
+  | 'shield_break'
+  | 'ui_ready'
+  | 'ui_start'
+  | 'ui_click';
+
+export interface EngineState {
+  speed: number;
+  boosting: boolean;
+  drafting: boolean;
+  spinning: boolean;
+  active: boolean;
+}
+
+export function clampVolume(value: number): number {
+  if (!Number.isFinite(value)) return 0.7;
+  return Math.min(1, Math.max(0, value));
+}
+
+/** Map protocol events to a sound cue (pure helper for tests). */
+export function soundForGameEvent(
+  kind: string,
+  payload: Record<string, unknown>,
+  localPlayerId?: string | null,
+): SoundName | null {
+  const playerId = typeof payload.playerId === 'string' ? payload.playerId : null;
+  const victimId = typeof payload.victimId === 'string' ? payload.victimId : null;
+  const local = localPlayerId ?? null;
+  const relevantToLocal =
+    local === null ||
+    playerId === local ||
+    victimId === local ||
+    (local !== null && payload.attackerId === local);
+  switch (kind) {
+    case 'boost_start':
+      return relevantToLocal ? 'boost_start' : null;
+    case 'boost_stall':
+      return relevantToLocal ? 'boost_stall' : null;
+    case 'boost_pad':
+      return relevantToLocal ? 'boost_pad' : null;
+    case 'lap_complete':
+      return relevantToLocal ? 'lap_complete' : null;
+    case 'finish':
+      return relevantToLocal ? 'finish' : null;
+    case 'item_pickup':
+      return relevantToLocal ? 'item_pickup' : null;
+    case 'item_roll_start':
+      return relevantToLocal ? 'item_roll_start' : null;
+    case 'item_roll_ready':
+      return relevantToLocal ? 'item_roll_ready' : null;
+    case 'shield_break':
+      return relevantToLocal ? 'shield_break' : null;
+    case 'item_use': {
+      if (!relevantToLocal) return null;
+      const itemId = typeof payload.itemId === 'string' ? payload.itemId : '';
+      const map: Record<string, SoundName> = {
+        energy_drink: 'use_energy_drink',
+        banana_peel: 'use_banana_peel',
+        traffic_cone: 'use_traffic_cone',
+        crosswind_gust: 'use_crosswind_gust',
+        aero_shield: 'use_aero_shield',
+        slipstream_magnet: 'use_slipstream_magnet',
+      };
+      return map[itemId] ?? 'ui_click';
+    }
+    case 'item_hit':
+      if (!relevantToLocal) return null;
+      return payload.blocked === true ? 'shield_break' : 'item_hit';
+    default:
+      return null;
+  }
+}
+
+export class AudioManager {
+  private readonly getContext: () => AudioContext | null;
+  private enabled = true;
+  private volume = 0.7;
+  private masterGain: GainNode | null = null;
+  private engineNodes: {
+    osc: OscillatorNode;
+    oscGain: GainNode;
+    noise: AudioBufferSourceNode;
+    noiseFilter: BiquadFilterNode;
+    noiseGain: GainNode;
+  } | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private ratchetTimer = 0;
+  private engineActive = false;
+  private suspended = false;
+  private disposed = false;
+
+  constructor(getContext: () => AudioContext | null) {
+    this.getContext = getContext;
+  }
+
+  get isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  get volumeLevel(): number {
+    return this.volume;
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = Boolean(enabled);
+    this.applyMasterGain();
+  }
+
+  setVolume(volume: number): void {
+    this.volume = clampVolume(volume);
+    this.applyMasterGain();
+  }
+
+  /** Resume the context from a user-gesture callback. */
+  unlock(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      if (ctx.state === 'suspended') void ctx.resume();
+    } catch {
+      /* blocked or unavailable */
+    }
+    this.ensureMaster(ctx);
+    this.ensureEngine(ctx);
+    this.applyMasterGain();
+  }
+
+  setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      if (suspended) void ctx.suspend();
+      else if (ctx.state === 'suspended') void ctx.resume();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  play(name: SoundName): void {
+    if (!this.enabled || this.disposed || this.suspended) return;
+    const ctx = this.getContext();
+    if (!ctx || ctx.state !== 'running') return;
+    this.ensureMaster(ctx);
+    try {
+      const t = ctx.currentTime;
+      switch (name) {
+        case 'boost_start':
+          this.blip(ctx, 440, 880, 0.28, 'triangle', 0.3, t);
+          break;
+        case 'boost_stall':
+          this.noiseBurst(ctx, 0.22, 0.22, 500, t);
+          break;
+        case 'boost_pad':
+          this.blip(ctx, 520, 1040, 0.2, 'sine', 0.25, t);
+          break;
+        case 'boost_sprint':
+          this.blip(ctx, 220, 520, 0.35, 'sawtooth', 0.16, t);
+          break;
+        case 'lap_complete':
+          this.blip(ctx, 660, 880, 0.16, 'triangle', 0.26, t);
+          break;
+        case 'finish':
+          this.blip(ctx, 523, 1046, 0.45, 'triangle', 0.3, t);
+          this.blip(ctx, 784, 1568, 0.5, 'sine', 0.2, t + 0.12);
+          break;
+        case 'countdown_3':
+        case 'countdown_2':
+        case 'countdown_1':
+          this.blip(ctx, 440, 440, 0.14, 'square', 0.2, t);
+          break;
+        case 'countdown_go':
+          this.blip(ctx, 880, 880, 0.35, 'square', 0.26, t);
+          break;
+        case 'item_pickup':
+          this.blip(ctx, 740, 990, 0.12, 'triangle', 0.22, t);
+          break;
+        case 'item_roll_start':
+          this.blip(ctx, 330, 330, 0.06, 'square', 0.14, t);
+          break;
+        case 'item_roll_ready':
+          this.blip(ctx, 880, 1320, 0.2, 'triangle', 0.26, t);
+          break;
+        case 'use_energy_drink':
+          this.blip(ctx, 300, 1200, 0.35, 'sawtooth', 0.24, t);
+          break;
+        case 'use_banana_peel':
+          this.blip(ctx, 420, 180, 0.22, 'sine', 0.2, t);
+          break;
+        case 'use_traffic_cone':
+          this.noiseBurst(ctx, 0.18, 0.22, 1200, t);
+          break;
+        case 'use_crosswind_gust':
+          this.noiseBurst(ctx, 0.5, 0.2, 700, t);
+          break;
+        case 'use_aero_shield':
+          this.blip(ctx, 660, 990, 0.35, 'sine', 0.2, t);
+          break;
+        case 'use_slipstream_magnet':
+          this.blip(ctx, 200, 700, 0.4, 'sawtooth', 0.18, t);
+          break;
+        case 'item_hit':
+          this.noiseBurst(ctx, 0.16, 0.3, 300, t);
+          break;
+        case 'shield_break':
+          this.noiseBurst(ctx, 0.25, 0.28, 2400, t);
+          break;
+        case 'ui_ready':
+        case 'ui_start':
+        case 'ui_click':
+          this.blip(ctx, 620, 620, 0.08, 'triangle', 0.16, t);
+          break;
+        default:
+          break;
+      }
+    } catch {
+      /* audio must never break gameplay */
+    }
+  }
+
+  /** Per-frame engine/wind/ratchet update (nodes are created once, not per frame). */
+  updateEngine(state: EngineState, dt: number): void {
+    const ctx = this.getContext();
+    if (!ctx || ctx.state !== 'running' || this.disposed || this.suspended) {
+      this.engineActive = false;
+      return;
+    }
+    this.ensureEngine(ctx);
+    const nodes = this.engineNodes;
+    if (!nodes) return;
+    const active = this.enabled && state.active;
+    this.engineActive = active;
+    const speedNorm = Math.min(1, Math.max(0, state.speed / 24));
+    const t = ctx.currentTime;
+    try {
+      const targetOscGain = active ? 0.02 + speedNorm * 0.05 + (state.boosting ? 0.03 : 0) : 0;
+      nodes.oscGain.gain.setTargetAtTime(targetOscGain, t, 0.08);
+      nodes.osc.frequency.setTargetAtTime(55 + speedNorm * 80 + (state.boosting ? 35 : 0), t, 0.08);
+      const targetNoiseGain = active
+        ? 0.015 + speedNorm * (0.05 + (state.drafting ? 0.02 : 0))
+        : 0;
+      nodes.noiseGain.gain.setTargetAtTime(targetNoiseGain, t, 0.1);
+      nodes.noiseFilter.frequency.setTargetAtTime(500 + speedNorm * 1500, t, 0.1);
+
+      // Ratchet clicking rate scales with speed; a few clicks/sec instead of per-frame nodes.
+      if (active && state.speed > 1.5 && !state.spinning) {
+        this.ratchetTimer -= dt;
+        if (this.ratchetTimer <= 0) {
+          this.ratchetTimer = Math.max(0.05, 0.26 - speedNorm * 0.19);
+          this.blip(ctx, 1500 + speedNorm * 500, 1100, 0.035, 'square', 0.04, t);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    const nodes = this.engineNodes;
+    this.engineNodes = null;
+    if (nodes) {
+      try {
+        nodes.osc.stop();
+        nodes.noise.stop();
+        nodes.osc.disconnect();
+        nodes.noiseFilter.disconnect();
+        nodes.oscGain.disconnect();
+        nodes.noiseGain.disconnect();
+      } catch {
+        /* already stopped */
+      }
+    }
+    try {
+      this.masterGain?.disconnect();
+    } catch {
+      /* ignore */
+    }
+    this.masterGain = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Internal synthesis helpers
+  // -------------------------------------------------------------------------
+
+  private ensureMaster(ctx: AudioContext): void {
+    if (this.masterGain) return;
+    const gain = ctx.createGain();
+    gain.gain.value = this.enabled ? this.volume * 0.7 : 0;
+    gain.connect(ctx.destination);
+    this.masterGain = gain;
+  }
+
+  private applyMasterGain(): void {
+    const gain = this.masterGain;
+    const ctx = this.getContext();
+    if (!gain || !ctx) return;
+    try {
+      gain.gain.setTargetAtTime(this.enabled ? this.volume * 0.7 : 0, ctx.currentTime, 0.03);
+    } catch {
+      gain.gain.value = this.enabled ? this.volume * 0.7 : 0;
+    }
+  }
+
+  private ensureEngine(ctx: AudioContext): void {
+    if (this.engineNodes || !this.enabled) return;
+    this.ensureMaster(ctx);
+    try {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 60;
+      const oscGain = ctx.createGain();
+      oscGain.gain.value = 0;
+      osc.connect(oscGain);
+      oscGain.connect(this.masterGain!);
+      osc.start();
+
+      if (!this.noiseBuffer) {
+        const length = Math.max(1, Math.floor(ctx.sampleRate * 1.5));
+        const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let seed = 123456789;
+        for (let i = 0; i < length; i++) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          data[i] = (seed / 4294967296) * 2 - 1;
+        }
+        this.noiseBuffer = buffer;
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      noise.loop = true;
+      const noiseFilter = ctx.createBiquadFilter();
+      noiseFilter.type = 'lowpass';
+      noiseFilter.frequency.value = 600;
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.value = 0;
+      noise.connect(noiseFilter);
+      noiseFilter.connect(noiseGain);
+      noiseGain.connect(this.masterGain!);
+      noise.start();
+
+      this.engineNodes = { osc, oscGain, noise, noiseFilter, noiseGain };
+    } catch {
+      this.engineNodes = null;
+    }
+  }
+
+  private blip(
+    ctx: AudioContext,
+    fromFreq: number,
+    toFreq: number,
+    duration: number,
+    type: OscillatorType,
+    gainValue: number,
+    startAt: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(fromFreq, startAt);
+    if (toFreq !== fromFreq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, toFreq), startAt + duration);
+    }
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainValue), startAt + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+    osc.connect(gain);
+    gain.connect(this.masterGain ?? ctx.destination);
+    osc.start(startAt);
+    osc.stop(startAt + duration + 0.02);
+  }
+
+  private noiseBurst(
+    ctx: AudioContext,
+    duration: number,
+    gainValue: number,
+    filterFreq: number,
+    startAt: number,
+  ): void {
+    try {
+      const length = Math.max(1, Math.floor(ctx.sampleRate * duration));
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let seed = 987654321;
+      for (let i = 0; i < length; i++) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        data[i] = (seed / 4294967296) * 2 - 1;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = filterFreq;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(gainValue, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain ?? ctx.destination);
+      src.start(startAt);
+      src.stop(startAt + duration + 0.02);
+    } catch {
+      /* ignore */
+    }
+  }
+}

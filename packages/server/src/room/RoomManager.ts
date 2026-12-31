@@ -11,25 +11,53 @@
 import { randomBytes } from 'node:crypto';
 
 import {
+  AERO_SHIELD_DURATION_SEC,
+  BANANA_LIFETIME_SEC,
+  BANANA_SPEED_MULT,
+  BANANA_SPIN_SEC,
   BOOST_START_BURST_SEC,
   BOOST_START_STALL_SEC,
   BOOST_START_WINDOW_MS,
+  CONE_ROLL_SPEED,
+  CONE_SLOW_DURATION_SEC,
+  CONE_SPEED_MULT,
+  CONE_TRAVEL_DISTANCE,
+  CORNER_CHARGE_ENERGY_PER_SEC,
+  CROSSWIND_GUST_DURATION_SEC,
+  CROSSWIND_GUST_RANGE_M,
   DEFAULT_ROOM_CONFIG,
   DEFAULT_TRACK_ID,
   DISCONNECT_TIMEOUT_SEC,
+  DRAFT_ENERGY_PER_SEC,
+  ENERGY_DRINK_SUPER_SPRINT_SEC,
   FILL_TO_RACERS_OPTIONS,
   FINISH_GRACE_SEC,
+  ITEM_BOX_PICKUP_DD,
+  ITEM_BOX_PICKUP_DS,
+  ITEM_BOX_RESPAWN_MS,
+  ITEM_ROLL_DURATION_MS,
+  MAGNET_DURATION_SEC,
+  MAGNET_RANGE_M,
   MAX_LAPS,
   MAX_RACERS,
   MIN_LAPS,
   TICK_RATE,
   TEAM_COLORS,
+  computeDraft,
+  computeProgress,
+  computeRubberBand,
+  createSeedRng,
   createStartGrid,
   getCatalog,
   getTrackMeta,
-  resolveRacerCollisions,
-  stepRacer,
+  isCornerCharging,
   rankRacers,
+  resolveRacerCollisions,
+  rollItem,
+  sampleTrack,
+  shortestSignedDeltaS,
+  stepRacer,
+  type SeedRng,
   type BoxState,
   type C2SMessage,
   type ItemId,
@@ -47,6 +75,8 @@ import {
   type TrackMeta,
   type WorldHazard,
 } from '@cycle-racing/shared';
+
+import { AiDriver } from '../ai/AiDriver.js';
 
 export interface RoomClient {
   send(message: S2CMessage): void;
@@ -75,9 +105,10 @@ interface PlayerRecord {
   lastInput: PlayerInput;
   boostPressAt: number | null;
   disconnectHandled: boolean;
+  /** AI driver for AI seats and temporarily for disconnected humans. */
+  ai?: AiDriver;
 }
 
-const ITEM_BOX_RESPAWN_MS = 4000;
 const SNAPSHOT_INTERVAL_MS_DEFAULT = 50;
 const DEFAULT_HAT_ID = 'hat_crown';
 
@@ -118,6 +149,10 @@ export class RoomManager {
   private racers: RacerState[] = [];
   private itemBoxes: BoxState[] = [];
   private worldItems: WorldHazard[] = [];
+  private hazardMeta = new Map<string, { traveled: number }>();
+  private hazardSeq = 0;
+  private aiSeq = 0;
+  private rng: SeedRng = createSeedRng(1);
   private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[] } | undefined;
   private prevBoostPad = new Map<string, boolean>();
   private prevLap = new Map<string, number>();
@@ -462,7 +497,9 @@ export class RoomManager {
     if (racer) {
       racer.lastProcessedSeq = 0;
       racer.lastItemUseSeq = 0;
+      racer.lastConsumedItemSeq = 0;
     }
+    record.ai = undefined;
     // If the room lost its online host (e.g. everyone closed tabs at results),
     // promote the earliest connected human so rematch/return_to_lobby stays reachable.
     this.ensureHost(now);
@@ -777,7 +814,7 @@ export class RoomManager {
 
   private promoteSpectatorsAndDropDisconnected(now: number): void {
     for (const [id, record] of [...this.records.entries()]) {
-      if (!record.player.connected) {
+      if (!record.player.connected || record.player.isAi) {
         this.records.delete(id);
         if (record.client) this.clientToPlayer.delete(record.client);
       }
@@ -902,6 +939,33 @@ export class RoomManager {
     const meta = this.metaForActiveTrack();
     const dt = 1 / this.tickRate;
     const laps = this.config.laps;
+    const totalLength = meta.totalLength;
+    const ranked = rankRacers(this.racers, totalLength);
+    const rankById = new Map<string, number>();
+    ranked.forEach((racer, idx) => rankById.set(racer.id, idx + 1));
+    let leaderProgress = Number.NEGATIVE_INFINITY;
+    for (const racer of this.racers) {
+      leaderProgress = Math.max(leaderProgress, computeProgress(racer, totalLength));
+    }
+    if (!Number.isFinite(leaderProgress)) leaderProgress = 0;
+
+    // Complete pending roulette rolls before processing movement/items.
+    for (const racer of this.racers) {
+      if (
+        racer.pendingItem !== null &&
+        racer.itemRollEndsAt !== undefined &&
+        stepServerTime >= racer.itemRollEndsAt
+      ) {
+        racer.heldItem = racer.pendingItem;
+        racer.pendingItem = null;
+        racer.itemRollEndsAt = undefined;
+        this.broadcast({
+          type: 'event',
+          kind: 'item_roll_ready',
+          payload: { playerId: racer.id, itemId: racer.heldItem },
+        });
+      }
+    }
 
     for (const racer of this.racers) {
       const record = this.recordForPlayer(racer.id);
@@ -911,18 +975,99 @@ export class RoomManager {
       const prevOnPad = this.prevBoostPad.get(racer.id) === true;
 
       let input: PlayerInput;
-      if (disconnected) {
-        const last = record?.lastInput ?? defaultInput();
-        input = { seq: last.seq, steer: 0, throttle: 1, brake: 0, boost: 0, itemUseSeq: last.itemUseSeq };
+      const aiControlled = !record || record.player.isAi || disconnected;
+      if (aiControlled) {
+        if (!record) {
+          input = defaultInput();
+        } else {
+          if (!record.ai) {
+            record.ai = new AiDriver(racer.id, this.seedSeq * 0x9e3779b1);
+          }
+          input = record.ai.plan(
+            racer,
+            {
+              meta,
+              racers: this.racers,
+              worldItems: this.worldItems,
+              itemBoxes: this.itemBoxes,
+              config: this.config,
+            },
+            dt,
+          );
+        }
       } else {
         input = record?.lastInput ?? defaultInput();
       }
 
+      // Idempotent item use: consume each new itemUseSeq at most once.
+      if (input.itemUseSeq > racer.lastConsumedItemSeq) {
+        racer.lastConsumedItemSeq = input.itemUseSeq;
+        if (racer.heldItem && !racer.finished) {
+          this.useHeldItem(racer, stepServerTime, meta);
+        }
+      }
+
+      const draft = computeDraft(racer, this.racers, totalLength);
+      racer.drafting = draft.active;
+      const rubberBand = computeRubberBand(
+        computeProgress(racer, totalLength),
+        leaderProgress,
+        this.config.rubberBand && !racer.finished,
+      );
+      const magnetTarget =
+        racer.magnetTargetId !== null
+          ? this.racers.find((r) => r.id === racer.magnetTargetId && !r.finished)
+          : undefined;
+
       stepRacer(racer, input, meta, dt, laps, {
         elapsedMs: Math.round(this.raceClockMs),
-        rubberBand: 1,
+        rubberBand,
+        draft: draft.speedMult,
+        magnetTargetD: magnetTarget ? magnetTarget.d : null,
       });
+
+      // Drafting and precise cornering energy (Phase 2, 01 §1.2).
+      if (!racer.finished) {
+        let gain = 0;
+        if (draft.active) gain += DRAFT_ENERGY_PER_SEC * dt;
+        const sample = sampleTrack(meta, racer.s);
+        if (isCornerCharging(racer, sample)) gain += CORNER_CHARGE_ENERGY_PER_SEC * dt;
+        if (gain > 0) racer.boostEnergy = Math.min(100, racer.boostEnergy + gain);
+      }
       if (record) racer.connected = record.player.connected;
+
+      // Item box pickup (only when items are enabled and slots are free).
+      if (this.config.itemsEnabled && !racer.finished && racer.heldItem === null && racer.pendingItem === null) {
+        for (const box of this.itemBoxes) {
+          if (!box.active) continue;
+          const trig = meta.triggers.find((t) => t.type === 'ITEM_BOX' && t.id === box.id);
+          if (!trig) continue;
+          const ds = Math.abs(shortestSignedDeltaS(racer.s, trig.s, totalLength));
+          const dd = Math.abs(racer.d - trig.d);
+          if (ds > ITEM_BOX_PICKUP_DS || dd > ITEM_BOX_PICKUP_DD) continue;
+          box.active = false;
+          box.respawnAtServerTime = stepServerTime + ITEM_BOX_RESPAWN_MS;
+          const item = rollItem(rankById.get(racer.id) ?? 1, this.racers.length, this.rng);
+          racer.pendingItem = item;
+          racer.itemRollEndsAt = stepServerTime + ITEM_ROLL_DURATION_MS;
+          this.broadcast({
+            type: 'event',
+            kind: 'item_pickup',
+            payload: { playerId: racer.id, boxId: box.id },
+          });
+          this.broadcast({
+            type: 'event',
+            kind: 'item_roll_start',
+            payload: {
+              playerId: racer.id,
+              boxId: box.id,
+              itemId: item,
+              endsAtServerTime: racer.itemRollEndsAt,
+            },
+          });
+          break;
+        }
+      }
 
       if (racer.lap > prevLap && racer.lap <= laps) {
         this.broadcast({
@@ -956,6 +1101,8 @@ export class RoomManager {
     }
 
     resolveRacerCollisions(this.racers, meta);
+    this.updateWorldHazards(stepServerTime, dt, meta);
+    this.updateMagnets();
 
     const connectedRacers = this.racers.filter((racer) => {
       const record = this.recordForPlayer(racer.id);
@@ -977,6 +1124,242 @@ export class RoomManager {
       this.finishDeadlineServerTime !== undefined && stepServerTime >= this.finishDeadlineServerTime;
     if (allConnectedFinished || deadlineReached) {
       this.enterResults(stepServerTime);
+    }
+  }
+
+  private useHeldItem(racer: RacerState, stepServerTime: number, meta: TrackMeta): void {
+    const item = racer.heldItem;
+    if (!item) return;
+    racer.heldItem = null;
+    racer.itemsUsed += 1;
+    this.broadcast({
+      type: 'event',
+      kind: 'item_use',
+      payload: {
+        playerId: racer.id,
+        itemId: item,
+        s: Number(racer.s.toFixed(2)),
+        d: Number(racer.d.toFixed(2)),
+      },
+    });
+    const total = meta.totalLength;
+    switch (item) {
+      case 'energy_drink': {
+        racer.boostEnergy = 100;
+        racer.superSprintTimer = ENERGY_DRINK_SUPER_SPRINT_SEC;
+        break;
+      }
+      case 'banana_peel': {
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'banana_peel',
+          ownerId: racer.id,
+          s: racer.s,
+          d: racer.d,
+          h: 0,
+          v: 0,
+          expiresAtServerTime: stepServerTime + BANANA_LIFETIME_SEC * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        break;
+      }
+      case 'traffic_cone': {
+        const spawnS = (racer.s + 1.5) % total;
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'traffic_cone',
+          ownerId: racer.id,
+          s: spawnS,
+          d: racer.d,
+          h: 0,
+          v: CONE_ROLL_SPEED,
+          expiresAtServerTime:
+            stepServerTime + (CONE_TRAVEL_DISTANCE / CONE_ROLL_SPEED + 1) * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        break;
+      }
+      case 'crosswind_gust': {
+        for (const other of this.racers) {
+          if (other.id === racer.id || other.finished) continue;
+          const ahead = shortestSignedDeltaS(racer.s, other.s, total);
+          if (ahead <= 0 || ahead > CROSSWIND_GUST_RANGE_M) continue;
+          if (other.shieldTimer > 0) {
+            other.shieldTimer = 0;
+            other.shieldBlocks += 1;
+            this.broadcast({
+              type: 'event',
+              kind: 'shield_break',
+              payload: { playerId: other.id, victimId: other.id, attackerId: racer.id, itemId: item },
+            });
+            this.broadcast({
+              type: 'event',
+              kind: 'item_hit',
+              payload: {
+                victimId: other.id,
+                attackerId: racer.id,
+                itemId: item,
+                blocked: true,
+              },
+            });
+          } else {
+            other.crosswindTimer = Math.max(other.crosswindTimer, CROSSWIND_GUST_DURATION_SEC);
+            this.broadcast({
+              type: 'event',
+              kind: 'item_hit',
+              payload: {
+                victimId: other.id,
+                attackerId: racer.id,
+                itemId: item,
+                blocked: false,
+              },
+            });
+          }
+        }
+        break;
+      }
+      case 'aero_shield': {
+        racer.shieldTimer = AERO_SHIELD_DURATION_SEC;
+        break;
+      }
+      case 'slipstream_magnet': {
+        let target: RacerState | undefined;
+        let bestDs = Number.POSITIVE_INFINITY;
+        for (const other of this.racers) {
+          if (other.id === racer.id || other.finished) continue;
+          const ahead = shortestSignedDeltaS(racer.s, other.s, total);
+          if (ahead <= 0 || ahead > MAGNET_RANGE_M) continue;
+          if (ahead < bestDs) {
+            bestDs = ahead;
+            target = other;
+          }
+        }
+        if (target) {
+          racer.magnetTargetId = target.id;
+          racer.magnetTimer = MAGNET_DURATION_SEC;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  private removeWorldHazard(hazard: WorldHazard, broadcastExpire: boolean): void {
+    const index = this.worldItems.findIndex((h) => h.id === hazard.id);
+    if (index >= 0) this.worldItems.splice(index, 1);
+    this.hazardMeta.delete(hazard.id);
+    if (broadcastExpire) {
+      this.broadcast({
+        type: 'event',
+        kind: 'item_expire',
+        payload: { hazardId: hazard.id, itemId: hazard.kind, ownerId: hazard.ownerId },
+      });
+    }
+  }
+
+  private updateWorldHazards(stepServerTime: number, dt: number, meta: TrackMeta): void {
+    const total = meta.totalLength;
+    const hazardHitDs = 1.2;
+    const hazardHitDd = 1.2;
+    for (const hazard of [...this.worldItems]) {
+      if (stepServerTime >= hazard.expiresAtServerTime) {
+        this.removeWorldHazard(hazard, true);
+        continue;
+      }
+      if (hazard.kind === 'traffic_cone') {
+        const travel = this.hazardMeta.get(hazard.id) ?? { traveled: 0 };
+        const move = hazard.v * dt;
+        hazard.s = (hazard.s + move) % total;
+        travel.traveled += move;
+        this.hazardMeta.set(hazard.id, travel);
+        if (travel.traveled >= CONE_TRAVEL_DISTANCE) {
+          this.removeWorldHazard(hazard, true);
+          continue;
+        }
+      }
+      let consumed = false;
+      for (const victim of this.racers) {
+        if (victim.finished) continue;
+        if (victim.id === hazard.ownerId) continue;
+        const ds = Math.abs(shortestSignedDeltaS(victim.s, hazard.s, total));
+        const dd = Math.abs(victim.d - hazard.d);
+        if (ds > hazardHitDs || dd > hazardHitDd) continue;
+        const itemId: ItemId = hazard.kind;
+        if (victim.shieldTimer > 0) {
+          victim.shieldTimer = 0;
+          victim.shieldBlocks += 1;
+          this.broadcast({
+            type: 'event',
+            kind: 'shield_break',
+            payload: {
+              playerId: victim.id,
+              victimId: victim.id,
+              attackerId: hazard.ownerId,
+              itemId,
+            },
+          });
+          this.broadcast({
+            type: 'event',
+            kind: 'item_hit',
+            payload: {
+              victimId: victim.id,
+              attackerId: hazard.ownerId,
+              itemId,
+              hazardId: hazard.id,
+              blocked: true,
+            },
+          });
+        } else {
+          if (hazard.kind === 'banana_peel') {
+            victim.spinTimer = BANANA_SPIN_SEC;
+            victim.v = Math.max(0, victim.v * BANANA_SPEED_MULT);
+            victim.bananaHits += 1;
+          } else {
+            victim.coneSlowTimer = CONE_SLOW_DURATION_SEC;
+            victim.v = Math.max(0, victim.v * CONE_SPEED_MULT);
+          }
+          const attackerRacer = this.racerFor(hazard.ownerId);
+          if (attackerRacer) attackerRacer.itemHits += 1;
+          this.broadcast({
+            type: 'event',
+            kind: 'item_hit',
+            payload: {
+              victimId: victim.id,
+              attackerId: hazard.ownerId,
+              itemId,
+              hazardId: hazard.id,
+              blocked: false,
+            },
+          });
+        }
+        consumed = true;
+        break;
+      }
+      if (consumed) this.removeWorldHazard(hazard, false);
+    }
+  }
+
+  private updateMagnets(): void {
+    for (const racer of this.racers) {
+      if (racer.magnetTargetId === null) continue;
+      const target = this.racerFor(racer.magnetTargetId);
+      if (racer.magnetTimer <= 0 || !target || target.finished) {
+        const oldTarget = racer.magnetTargetId;
+        racer.magnetTargetId = null;
+        racer.magnetTimer = 0;
+        this.broadcast({
+          type: 'event',
+          kind: 'item_expire',
+          payload: {
+            playerId: racer.id,
+            itemId: 'slipstream_magnet',
+            targetId: oldTarget,
+          },
+        });
+      }
     }
   }
 
@@ -1013,9 +1396,56 @@ export class RoomManager {
   private beginCountdown(participants: PlayerRecord[], now: number): void {
     const meta = getTrackMeta(this.config.trackId);
     this.activeTrackId = this.config.trackId;
+    this.seedSeq += 1;
+    this.rng = createSeedRng((this.seedSeq * 0x9e3779b1) >>> 0);
+
+    // Remove any stale AI seats before deciding the fill roster.
+    for (const [id, record] of [...this.records.entries()]) {
+      if (record.player.isAi) this.records.delete(id);
+    }
+
+    const targetTotal = this.config.fillToRacers;
+    const desiredTotal =
+      targetTotal > 0
+        ? Math.min(MAX_RACERS, Math.max(targetTotal, participants.length))
+        : participants.length;
+    const aiCount = Math.max(0, desiredTotal - participants.length);
+    const allParticipants = [...participants];
+    const defaultVehicle = getCatalog().vehicles[0]?.id ?? 'graybox_road';
+    for (let i = 0; i < aiCount; i++) {
+      const id = `ai_${++this.aiSeq}`;
+      const color =
+        TEAM_COLORS[(participants.length + i) % TEAM_COLORS.length] ?? TEAM_COLORS[0];
+      const player: RoomPlayer = {
+        id,
+        name: `AI ${this.aiSeq}`,
+        color,
+        hatId: DEFAULT_HAT_ID,
+        vehicleId: defaultVehicle,
+        device: 'pc',
+        role: 'racer',
+        isHost: false,
+        isAi: true,
+        ready: true,
+        connected: true,
+      };
+      const record: PlayerRecord = {
+        id,
+        token: '',
+        joinedAt: now + i + 1,
+        player,
+        lastInput: defaultInput(),
+        boostPressAt: null,
+        disconnectHandled: false,
+        ai: new AiDriver(id, (this.seedSeq * 0x9e3779b1) >>> 0),
+      };
+      this.records.set(id, record);
+      allParticipants.push(record);
+    }
+
     this.racers = createStartGrid(
       meta,
-      participants.map((record) => record.id),
+      allParticipants.map((record) => record.id),
       this.config.laps,
     );
     for (const racer of this.racers) {
@@ -1028,8 +1458,9 @@ export class RoomManager {
         record.disconnectHandled = false;
       }
     }
-    this.itemBoxes = this.buildItemBoxes(meta);
+    this.itemBoxes = this.config.itemsEnabled ? this.buildItemBoxes(meta) : [];
     this.worldItems = [];
+    this.hazardMeta.clear();
     this.lastResult = undefined;
     this.finishDeadlineServerTime = undefined;
     this.raceStartedAtServerTime = undefined;
@@ -1041,7 +1472,6 @@ export class RoomManager {
     this.prevFinished.clear();
     this.phase = 'countdown';
     this.startAtServerTime = now + this.countdownMs;
-    this.seedSeq += 1;
     this.broadcastRoomUpdate();
     this.broadcast({
       type: 'race_countdown',
@@ -1094,6 +1524,13 @@ export class RoomManager {
         stallTimer: Number(racer.stallTimer.toFixed(3)),
         startBurstTimer: Number(racer.startBurstTimer.toFixed(3)),
         heldItem: racer.heldItem,
+        pendingItem: racer.pendingItem,
+        itemRollEndsAtServerTime: racer.itemRollEndsAt ?? null,
+        superSprintTimer: Number(racer.superSprintTimer.toFixed(3)),
+        drafting: racer.drafting,
+        magnetTargetId: racer.magnetTargetId,
+        crosswindTimer: Number(racer.crosswindTimer.toFixed(3)),
+        coneSlowTimer: Number(racer.coneSlowTimer.toFixed(3)),
         lastProcessedSeq: racer.lastProcessedSeq,
         lastItemUseSeq: racer.lastItemUseSeq,
         finished: racer.finished,
@@ -1195,6 +1632,37 @@ export function computePartyAwards(
       playerId: iron.id,
       playerName: nameOf(iron.id),
       valueLabel: `${((iron.finishTimeMs ?? 0) / 1000).toFixed(1)} s`,
+    });
+  }
+
+  const itemMaster = [...sorted].sort(
+    (a, b) =>
+      b.itemsUsed - a.itemsUsed ||
+      b.itemHits - a.itemHits ||
+      a.id.localeCompare(b.id),
+  )[0];
+  if (itemMaster && itemMaster.itemsUsed > 0) {
+    awards.push({
+      id: 'item_master',
+      title: '道具大师',
+      description: '本局释放道具次数最多',
+      playerId: itemMaster.id,
+      playerName: nameOf(itemMaster.id),
+      valueLabel: `${itemMaster.itemsUsed} 次`,
+    });
+  }
+
+  const bananaCollector = [...sorted].sort(
+    (a, b) => b.bananaHits - a.bananaHits || a.id.localeCompare(b.id),
+  )[0];
+  if (bananaCollector && bananaCollector.bananaHits > 0) {
+    awards.push({
+      id: 'banana_collector',
+      title: '香蕉皮收藏家',
+      description: '本局踩中香蕉皮次数最多（笑）',
+      playerId: bananaCollector.id,
+      playerName: nameOf(bananaCollector.id),
+      valueLabel: `${bananaCollector.bananaHits} 次`,
     });
   }
 

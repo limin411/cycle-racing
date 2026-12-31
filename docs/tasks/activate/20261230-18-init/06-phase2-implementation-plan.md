@@ -50,8 +50,9 @@
 | `RacerSnapshot` | `drafting: boolean` | 当前是否处于吸尾流状态（含护盾视为吸尾流） |
 | `RacerSnapshot` | `magnetTargetId: string \| null` | 超能吸风钩锁定的前车 ID |
 | `RacerSnapshot` | `crosswindTimer: number` | 被横风干扰剩余秒数（用于警告与风声表现） |
+| `RacerSnapshot` | `coneSlowTimer: number` | 撞路障减速剩余秒数（用于预测与反馈） |
 | `S2CMessage event.kind` | 新增 `item_roll_start`、`item_roll_ready`、`item_use`、`shield_break`、`item_expire` | 复用已有 `item_pickup`、`item_hit`；payload 至少含 `playerId`，命中类含 `victimId`/`attackerId`/`itemId`/`blocked` |
-| `RacerState`（shared 内部） | `pendingItem`、`itemRollEndsAt`、`superSprintTimer`、`magnetTargetId`、`magnetTimer`、`crosswindTimer`、`drafting`、道具统计计数（使用/命中/被香蕉皮命中/护盾抵挡等） | 结算趣味称号使用；统计字段不必全部进入快照 |
+| `RacerState`（shared 内部） | `pendingItem`、`itemRollEndsAt`、`superSprintTimer`、`magnetTargetId`、`magnetTimer`、`crosswindTimer`、`coneSlowTimer`、`drafting`、`lastConsumedItemSeq`、道具统计计数（使用/命中/被香蕉皮命中/护盾抵挡等） | 结算趣味称号与客户端预测使用；统计字段不必全部进入快照 |
 | `WorldHazard` / `BoxState` | 复用现有结构 | 香蕉皮/路障通过 `worldItems` 同步；道具箱通过 `itemBoxes` 同步 `active` 与 `respawnAtServerTime` |
 
 ---
@@ -89,7 +90,7 @@
 | `DRAFT_ENERGY_PER_SEC` | `18` | 吸尾流每秒充能 |
 | `CORNER_CHARGE_MIN_CURVATURE` | `0.004` | 判定“弯道”的最小 `|curvature|`（1/m） |
 | `CORNER_CHARGE_MIN_SPEED_FRAC` | `0.75` | 需达到基础极速的比例 |
-| `CORNER_CHARGE_INNER_MIN` | `0.15` | 内线判定 `curvature * d > 该值`（同号内线） |
+| `CORNER_CHARGE_INNER_MIN` | `1.5` | 内线判定最小 `|d|`（米），且 `curvature * d > 0` 同号内线 |
 | `CORNER_CHARGE_ENERGY_PER_SEC` | `10` | 精准压弯每秒充能 |
 | `LANDING_ENERGY` | `25` | 任意落地充能（已有实现值对齐命名） |
 | `PERFECT_LANDING_ENERGY` | `15` | 本轮空中摆姿特技后的完美落地额外充能 |
@@ -105,14 +106,15 @@
 | `BANANA_SPIN_SEC` | `1.2` | 踩香蕉皮原地打滑时长 |
 | `BANANA_SPEED_MULT` | `0.4` | 踩香蕉皮降速 60%（目标速度乘 0.4） |
 | `CONE_TRAVEL_DISTANCE` | `18` | 路障向前直线滚动距离（米） |
-| `CONE_ROLL_SPEED` | `12` | 路障滚动速度（m/s，达到 18m 后停止并短暂保留） |
+| `CONE_ROLL_SPEED` | `18` | 路障滚动速度（m/s，略快于基础极速以便命中前方对手；达到 18m 后消失） |
 | `CONE_SLOW_DURATION_SEC` | `1.0` | 撞路障弹跳减速持续时间，速度乘 `0.5` |
 | `CROSSWIND_GUST_RANGE_M` | `20` | 横风道具作用于前方 20m 内所有对手 |
 | `CROSSWIND_GUST_DURATION_SEC` | `2.0` | 横风持续时间 |
-| `CROSSWIND_GUST_FORCE` | `9.0` | 横风侧向加速度（m/s²，方向朝当前较近的赛道边缘或固定右侧，按测试锁定） |
+| `CROSSWIND_GUST_FORCE` | `18.0` | 横风侧向加速度（m/s²，方向朝当前较近的赛道边缘） |
 | `AERO_SHIELD_DURATION_SEC` | `6.0` | 破风护盾持续时长，抵挡 1 次攻击，全程视为吸尾流 |
 | `MAGNET_DURATION_SEC` | `3.5` | 超能吸风钩持续时间 |
 | `MAGNET_RANGE_M` | `120` | 锁定前方最近对手的最大纵向范围（超出不触发） |
+| `MAGNET_SPEED_MULT` | `1.18` | 磁力牵引期间极速倍率（并自动向目标 `d` 贴近） |
 
 **`stepRacer` 选项扩展**
 - 保留现有 `rubberBand` / `draft` 选项，改为由服务端按 `T2.1` 纯函数计算后传入；`stepRacer` 内部不再硬编码 1。

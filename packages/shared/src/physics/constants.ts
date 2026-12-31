@@ -29,3 +29,47 @@ export const COLLISION_DH = 1.2; // m (vertical collision threshold)
 export const COLLISION_PUSH_VD = 4.5; // m/s (gentle lateral collision push velocity)
 export const FINISH_GRACE_SEC = 15.0; // seconds (round end countdown after first finisher)
 export const DISCONNECT_TIMEOUT_SEC = 10.0; // seconds (disconnect AI takeover / host migration timeout)
+
+// ---------------------------------------------------------------------------
+// Phase 2 — drafting, corner charge, rubber band & party items (06-phase2 §5)
+// ---------------------------------------------------------------------------
+
+export const DRAFT_MIN_DISTANCE = 2; // m ahead of follower
+export const DRAFT_MAX_DISTANCE = 14; // m ahead of follower
+export const DRAFT_MAX_LATERAL = 1.4; // m lateral separation
+export const DRAFT_SPEED_MULT = 1.15; // +15% top speed
+export const DRAFT_ENERGY_PER_SEC = 18; // boost energy per second
+
+export const CORNER_CHARGE_MIN_CURVATURE = 0.004; // 1/m
+export const CORNER_CHARGE_MIN_SPEED_FRAC = 0.75;
+export const CORNER_CHARGE_INNER_MIN = 1.5; // minimum inner-line |d| in metres
+export const CORNER_CHARGE_ENERGY_PER_SEC = 10;
+
+export const LANDING_ENERGY = 25;
+export const PERFECT_LANDING_ENERGY = 15;
+
+export const RUBBER_BAND_TRAIL_START_M = 80;
+export const RUBBER_BAND_TRAIL_MAX = 1.06;
+export const RUBBER_BAND_LEAD_START_M = 100;
+export const RUBBER_BAND_LEAD_MAX = 0.97;
+
+export const ITEM_ROLL_DURATION_MS = 1200;
+export const ITEM_BOX_RESPAWN_MS = 4000;
+export const ITEM_BOX_PICKUP_DS = 1.2;
+export const ITEM_BOX_PICKUP_DD = 1.6;
+
+export const ENERGY_DRINK_SUPER_SPRINT_SEC = 2.5;
+export const BANANA_LIFETIME_SEC = 25;
+export const BANANA_SPIN_SEC = 1.2;
+export const BANANA_SPEED_MULT = 0.4;
+export const CONE_TRAVEL_DISTANCE = 18;
+export const CONE_ROLL_SPEED = 18;
+export const CONE_SLOW_DURATION_SEC = 1.0;
+export const CONE_SPEED_MULT = 0.5;
+export const CROSSWIND_GUST_RANGE_M = 20;
+export const CROSSWIND_GUST_DURATION_SEC = 2.0;
+export const CROSSWIND_GUST_FORCE = 18.0;
+export const AERO_SHIELD_DURATION_SEC = 6.0;
+export const MAGNET_DURATION_SEC = 3.5;
+export const MAGNET_RANGE_M = 120;
+export const MAGNET_SPEED_MULT = 1.18;

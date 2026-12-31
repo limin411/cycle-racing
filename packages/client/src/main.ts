@@ -15,6 +15,7 @@ import {
   isMobileUserAgent,
   type RacerRenderState,
 } from './engine/TrackScene';
+import { AudioManager, soundForGameEvent } from './audio/AudioManager';
 import { InputManager } from './input/InputManager';
 import { NetClient } from './net/NetClient';
 import {
@@ -32,6 +33,7 @@ interface CycleRacingAppDebug {
   net: NetClient;
   input: InputManager;
   ui: AppUI;
+  audio: AudioManager;
 }
 
 declare global {
@@ -70,6 +72,8 @@ function defaultSettings(): UiSettings {
     quality: autoDetectQuality(),
     autoCruise: true,
     mobileSteerMode: 'buttons',
+    soundEnabled: true,
+    masterVolume: 0.7,
   };
 }
 
@@ -93,6 +97,10 @@ function loadSavedSettings(): LoadedSettings {
     if (typeof parsed.autoCruise === 'boolean') merged.autoCruise = parsed.autoCruise;
     if (parsed.mobileSteerMode === 'buttons' || parsed.mobileSteerMode === 'joystick') {
       merged.mobileSteerMode = parsed.mobileSteerMode;
+    }
+    if (typeof parsed.soundEnabled === 'boolean') merged.soundEnabled = parsed.soundEnabled;
+    if (typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)) {
+      merged.masterVolume = Math.min(1, Math.max(0, parsed.masterVolume));
     }
     return { settings: merged, explicit };
   } catch {
@@ -188,6 +196,9 @@ async function main(): Promise<void> {
   const input = new InputManager();
   input.setAutoCruise(savedSettings.autoCruise);
   input.setMobileSteerMode(savedSettings.mobileSteerMode);
+  const audio = new AudioManager(() => input.getAudioContext());
+  audio.setEnabled(savedSettings.soundEnabled);
+  audio.setVolume(savedSettings.masterVolume);
   const net = new NetClient({ autoReconnect: true });
 
   let phase: RoomPhase = 'lobby';
@@ -220,6 +231,8 @@ async function main(): Promise<void> {
     trackScene.setQuality(settings.quality);
     input.setAutoCruise(settings.autoCruise);
     input.setMobileSteerMode(settings.mobileSteerMode);
+    audio.setEnabled(settings.soundEnabled);
+    audio.setVolume(settings.masterVolume);
     lastAutoCruise = settings.autoCruise;
     if (persist) saveSettings(settings);
   };
@@ -239,6 +252,8 @@ async function main(): Promise<void> {
   const handlers: AppUIHandlers = {
     onJoin: (payload: JoinPayload) => {
       input.unlockAudio();
+      audio.unlock();
+      audio.play('ui_click');
       input.vibrate(20);
       requestWakeLock();
       attemptJoin(payload);
@@ -246,10 +261,16 @@ async function main(): Promise<void> {
     onSelectVehicle: (vehicleId: string) => net.selectVehicle(vehicleId),
     onReady: (ready: boolean) => {
       input.unlockAudio();
+      audio.unlock();
+      audio.play('ui_ready');
       net.setReady(ready);
     },
     onConfigChange: (config: RoomConfig) => net.updateRoomConfig(config),
-    onStartRace: () => net.startRace(),
+    onStartRace: () => {
+      audio.unlock();
+      audio.play('ui_start');
+      net.startRace();
+    },
     onRematch: () => net.rematch(),
     onReturnToLobby: () => net.returnToLobby(),
     onCycleSpectator: () => {
@@ -368,8 +389,41 @@ async function main(): Promise<void> {
     syncRoomState(room, net.playerId);
   });
 
+  let countdownAudioTimers: ReturnType<typeof setTimeout>[] = [];
+  const clearCountdownAudio = (): void => {
+    for (const timer of countdownAudioTimers) clearTimeout(timer);
+    countdownAudioTimers = [];
+  };
+  const scheduleCountdownAudio = (startAtServerTime: number, countdownMs: number): void => {
+    clearCountdownAudio();
+    const now = net.serverNow();
+    for (let digit = 3; digit >= 1; digit--) {
+      const at = startAtServerTime - digit * 1000;
+      const delay = at - now;
+      if (delay >= 0) {
+        countdownAudioTimers.push(
+          setTimeout(() => {
+            if (disposed) return;
+            audio.unlock();
+            audio.play(`countdown_${digit}` as 'countdown_3' | 'countdown_2' | 'countdown_1');
+          }, delay),
+        );
+      }
+    }
+    const goDelay = startAtServerTime - now;
+    if (goDelay >= -200) {
+      countdownAudioTimers.push(
+        setTimeout(() => {
+          if (disposed) return;
+          audio.play('countdown_go');
+        }, Math.max(0, goDelay)),
+      );
+    }
+  };
+
   net.onCountdown((countdown) => {
     phase = 'countdown';
+    scheduleCountdownAudio(countdown.startAtServerTime, countdown.countdownMs);
     role = role === 'spectator' ? 'spectator' : 'racer';
     ui.setResults(null);
     ui.setPhase('countdown');
@@ -386,13 +440,17 @@ async function main(): Promise<void> {
 
   net.onSnapshot((snapshot) => {
     trackScene.updateBoxes(snapshot.itemBoxes);
+    trackScene.updateWorldItems(snapshot.worldItems, snapshot.serverTime);
   });
 
   net.onEvent((event) => {
     const payload = event.payload ?? {};
     const playerId = typeof payload.playerId === 'string' ? payload.playerId : null;
+    const victimId = typeof payload.victimId === 'string' ? payload.victimId : null;
     const localId = net.playerId;
-    const relevant = playerId === null || playerId === localId;
+    const relevant = playerId === null || playerId === localId || victimId === localId;
+    const cue = soundForGameEvent(event.kind, payload, localId);
+    if (cue) audio.play(cue);
     if (event.kind === 'boost_start') {
       if (relevant) {
         ui.showToast('完美起步! ⚡', 'success');
@@ -426,13 +484,31 @@ async function main(): Promise<void> {
       }
     } else if (event.kind === 'item_hit') {
       if (relevant) {
-        ui.showToast('道具命中!', 'info');
+        const blocked = payload.blocked === true;
+        const isVictim = victimId !== null && victimId === localId;
+        ui.showToast(blocked ? '护盾抵挡!' : isVictim ? '被道具命中!' : '道具命中!', blocked ? 'success' : 'warn');
         input.vibrate(35);
+        ui.flashEffect(blocked ? 'shield' : 'hit');
       }
+    } else if (event.kind === 'shield_break') {
+      if (relevant) {
+        ui.showToast('护盾碎裂!', 'warn');
+        ui.flashEffect('shield');
+      }
+    } else if (event.kind === 'item_roll_start') {
+      if (relevant) ui.showToast('道具抽取中…', 'info');
+    } else if (event.kind === 'item_roll_ready') {
+      if (relevant) {
+        ui.showToast('道具就绪!', 'success');
+        input.vibrate(25);
+      }
+    } else if (event.kind === 'item_use') {
+      if (relevant) input.vibrate(25);
     }
   });
 
   net.onRaceResult((result) => {
+    clearCountdownAudio();
     phase = 'results';
     ui.setCountdown(null);
     ui.setResults(result);
@@ -495,6 +571,13 @@ async function main(): Promise<void> {
           boosting: predicted.boosting,
           posture: predicted.posture as Posture,
           heldItem: predicted.heldItem,
+          pendingItem: predicted.pendingItem,
+          itemRollEndsAtServerTime: predicted.itemRollEndsAt ?? null,
+          superSprintTimer: predicted.superSprintTimer,
+          drafting: predicted.drafting,
+          shieldTimer: predicted.shieldTimer,
+          spinTimer: predicted.spinTimer,
+          crosswindTimer: predicted.crosswindTimer,
           s: predicted.s,
         };
       }
@@ -508,6 +591,13 @@ async function main(): Promise<void> {
           boosting: localSnap.boosting,
           posture: localSnap.posture,
           heldItem: localSnap.heldItem,
+          pendingItem: localSnap.pendingItem ?? null,
+          itemRollEndsAtServerTime: localSnap.itemRollEndsAtServerTime ?? null,
+          superSprintTimer: localSnap.superSprintTimer ?? 0,
+          drafting: localSnap.drafting === true,
+          shieldTimer: localSnap.shieldTimer,
+          spinTimer: localSnap.spinTimer,
+          crosswindTimer: localSnap.crosswindTimer ?? 0,
           s: localSnap.s,
         };
       }
@@ -526,6 +616,13 @@ async function main(): Promise<void> {
       boosting: target.boosting,
       posture: target.posture,
       heldItem: target.heldItem,
+      pendingItem: target.pendingItem ?? null,
+      itemRollEndsAtServerTime: target.itemRollEndsAtServerTime ?? null,
+      superSprintTimer: target.superSprintTimer ?? 0,
+      drafting: target.drafting === true,
+      shieldTimer: target.shieldTimer,
+      spinTimer: target.spinTimer,
+      crosswindTimer: target.crosswindTimer ?? 0,
       s: target.s,
     };
   };
@@ -599,6 +696,23 @@ async function main(): Promise<void> {
 
     trackScene.renderFrame(dt);
 
+    const localForAudio =
+      phase === 'racing' && role === 'racer'
+        ? net.getLocalRacerState()
+        : phase === 'racing'
+          ? null
+          : null;
+    audio.updateEngine(
+      {
+        speed: localForAudio?.v ?? 0,
+        boosting: localForAudio?.boosting === true || (localForAudio?.superSprintTimer ?? 0) > 0,
+        drafting: localForAudio?.drafting === true,
+        spinning: (localForAudio?.spinTimer ?? 0) > 0,
+        active: phase === 'racing' && role === 'racer',
+      },
+      dt,
+    );
+
     const baseDebug = window.__RACE_DEBUG__;
     const predicted = net.getLocalRacerState();
     const snapshot = net.getLatestSnapshot();
@@ -621,11 +735,26 @@ async function main(): Promise<void> {
       connected: net.connectionState === 'connected',
     };
 
+    const minimapRacers = renderRacers.map((r) => {
+      const player = net.room?.players.find((p) => p.id === r.id);
+      const snap = snapshot?.racers.find((sr) => sr.id === r.id);
+      return {
+        id: r.id,
+        s: r.s,
+        d: r.d,
+        color: r.color,
+        isLocal: r.id === net.playerId,
+        isAi: player?.isAi === true || snap?.isAi === true,
+        finished: snap?.finished === true,
+      };
+    });
     ui.updateHud({
       serverNow: net.serverNow(),
       localSnapshot: buildLocalSnapshot(),
       fps: Math.round(fpsSmooth * 10) / 10,
       drawCalls,
+      trackId: trackScene.getTrackId() ?? undefined,
+      racers: minimapRacers,
     });
   };
 
@@ -659,6 +788,8 @@ async function main(): Promise<void> {
     } catch {
       // ignore
     }
+    clearCountdownAudio();
+    audio.dispose();
     trackScene.dispose();
     net.dispose();
     input.dispose();
@@ -668,6 +799,7 @@ async function main(): Promise<void> {
 
   // Re-request wake lock when returning to a visible tab (auto-released on hide).
   document.addEventListener('visibilitychange', () => {
+    audio.setSuspended(document.hidden);
     if (!document.hidden && !disposed && net.playerId) requestWakeLock();
   });
   // iOS Safari bfcache: pause the loop on pagehide and resume it on pageshow.
@@ -685,7 +817,7 @@ async function main(): Promise<void> {
   if (bootPlaceholder) bootPlaceholder.remove();
   const app = document.querySelector<HTMLDivElement>('#app');
   if (app) app.dataset.engine = 'ready';
-  window.__CYCLE_RACING_APP__ = { assetManager, trackScene, net, input, ui };
+  window.__CYCLE_RACING_APP__ = { assetManager, trackScene, net, input, ui, audio };
 }
 
 main().catch((error) => {

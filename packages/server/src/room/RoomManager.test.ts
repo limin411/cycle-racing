@@ -307,6 +307,7 @@ describe('RoomManager lobby & round lifecycle', () => {
     h.sendTo(b, { type: 'start_race' });
     expect(b.last('error')?.code).toBe('not_host');
 
+    h.sendTo(a, { ...DEFAULT_ROOM_CONFIG, type: 'room_config', fillToRacers: 0 });
     const startNow = h.now();
     h.sendTo(a, { type: 'start_race' });
     const countdown = b.last('race_countdown');
@@ -340,6 +341,12 @@ describe('RoomManager lobby & round lifecycle', () => {
 
 /** Start a race as host and advance the fake clock to GO! (phase becomes racing). */
 function startAndGo(h: Harness, clients: FakeClient[]): number {
+  // Legacy Phase 1 tests exercise human-only rooms; Phase 2 AI tests opt in explicitly.
+  h.sendTo(clients[0], {
+    type: 'room_config',
+    ...h.room.getRoomState().config,
+    fillToRacers: 0,
+  });
   h.sendTo(clients[0], { type: 'start_race' });
   const countdown = clients[0].last('race_countdown');
   if (!countdown) throw new Error('missing race_countdown');
@@ -1067,7 +1074,7 @@ describe('HTTP + WebSocket server integration', () => {
       m.room.players.some((p) => p.name === 'Bob' && p.vehicleId === 'graybox_road'),
     );
 
-    alice.send({ type: 'room_config', trackId: 'graybox_oval', laps: 1, itemsEnabled: true, fillToRacers: 8, rubberBand: true });
+    alice.send({ type: 'room_config', trackId: 'graybox_oval', laps: 1, itemsEnabled: true, fillToRacers: 0, rubberBand: true });
     await alice.waitFor('room_update', (m) => m.room.config.laps === 1);
 
     alice.send({ type: 'start_race' });
@@ -1264,6 +1271,7 @@ describe('RoomManager audit edge cases (TDD fixes)', () => {
     const h = createHarness({ countdownMs: 3000 });
     const a = h.client();
     const wa = h.join(a, 'Alice');
+    h.sendTo(a, { ...h.room.getRoomState().config, type: 'room_config', fillToRacers: 0 });
     h.sendTo(a, { type: 'start_race' });
     const go = a.last('race_countdown')!.startAtServerTime;
     h.setNow(go + 10);
@@ -1282,6 +1290,7 @@ describe('T1.4 review regression fixes', () => {
     const h = createHarness({ countdownMs: 3000 });
     const a = h.client();
     const wa = h.join(a, 'Alice');
+    h.sendTo(a, { ...h.room.getRoomState().config, type: 'room_config', fillToRacers: 0 });
     h.sendTo(a, { type: 'start_race' });
     const go = a.last('race_countdown')!.startAtServerTime;
     h.setNow(go - 1000);

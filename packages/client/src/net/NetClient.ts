@@ -15,7 +15,10 @@
  */
 
 import {
+  computeDraft,
+  computeProgress,
   computeRampSurfaceH,
+  computeRubberBand,
   getTrackMeta,
   shortestSignedDeltaS,
   stepRacer,
@@ -67,6 +70,15 @@ export interface NetRenderRacer {
   posture: Posture;
   boosting: boolean;
   boostPadTimer: number;
+  shieldTimer?: number;
+  spinTimer?: number;
+  superSprintTimer?: number;
+  drafting?: boolean;
+  pendingItem?: string | null;
+  itemRollEndsAtServerTime?: number | null;
+  magnetTargetId?: string | null;
+  crosswindTimer?: number;
+  coneSlowTimer?: number;
 }
 
 export interface NetClientOptions {
@@ -220,6 +232,18 @@ function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta | null 
     stallTimer: finiteNumber(snapshot.stallTimer),
     startBurstTimer: finiteNumber(snapshot.startBurstTimer),
     heldItem: snapshot.heldItem ?? null,
+    pendingItem: snapshot.pendingItem ?? null,
+    superSprintTimer: finiteNumber(snapshot.superSprintTimer),
+    magnetTargetId: snapshot.magnetTargetId ?? null,
+    magnetTimer: 0,
+    crosswindTimer: finiteNumber(snapshot.crosswindTimer),
+    coneSlowTimer: finiteNumber(snapshot.coneSlowTimer),
+    drafting: snapshot.drafting === true,
+    lastConsumedItemSeq: finiteNumber(snapshot.lastItemUseSeq),
+    itemsUsed: 0,
+    itemHits: 0,
+    shieldBlocks: 0,
+    bananaHits: 0,
     lastProcessedSeq: finiteNumber(snapshot.lastProcessedSeq),
     lastItemUseSeq: finiteNumber(snapshot.lastItemUseSeq),
     finished: snapshot.finished === true,
@@ -250,6 +274,9 @@ function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta | null 
   if (typeof snapshot.finishTimeMs === 'number' && Number.isFinite(snapshot.finishTimeMs)) {
     state.finishTimeMs = snapshot.finishTimeMs;
   }
+  if (typeof snapshot.itemRollEndsAtServerTime === 'number' && Number.isFinite(snapshot.itemRollEndsAtServerTime)) {
+    state.itemRollEndsAt = snapshot.itemRollEndsAtServerTime;
+  }
   return state;
 }
 
@@ -270,8 +297,20 @@ function mergeAuthoritativeNonPositional(target: RacerState, source: RacerState)
   target.stallTimer = source.stallTimer;
   target.startBurstTimer = source.startBurstTimer;
   target.heldItem = source.heldItem;
+  target.pendingItem = source.pendingItem;
+  target.itemRollEndsAt = source.itemRollEndsAt;
+  target.superSprintTimer = source.superSprintTimer;
+  target.magnetTargetId = source.magnetTargetId;
+  target.magnetTimer = source.magnetTimer;
+  target.crosswindTimer = source.crosswindTimer;
+  target.coneSlowTimer = source.coneSlowTimer;
+  target.drafting = source.drafting;
   target.lastProcessedSeq = Math.max(target.lastProcessedSeq, source.lastProcessedSeq);
   target.lastItemUseSeq = Math.max(target.lastItemUseSeq, source.lastItemUseSeq);
+  target.lastConsumedItemSeq = Math.max(
+    target.lastConsumedItemSeq,
+    source.lastItemUseSeq,
+  );
   target.finished = source.finished;
   if (source.finishTimeMs !== undefined) target.finishTimeMs = source.finishTimeMs;
   else delete target.finishTimeMs;
@@ -691,14 +730,13 @@ export class NetClient {
     if (!this.predictedState) return;
     const meta = this.getActiveTrackMeta();
     if (!meta) return;
-    const elapsedMs = this.getRaceElapsedMs();
     this.predictedState = stepRacer(
       this.predictedState,
       queued,
       meta,
       FIXED_STEP_SEC,
       this.getLaps(),
-      { elapsedMs },
+      this.predictionStepOptions(this.predictedState, meta),
     );
   }
 
@@ -883,7 +921,14 @@ export class NetClient {
     const reconciled = cloneRacerState(auth);
     if (canStep && meta) {
       for (const input of this.pendingInputs) {
-        stepRacer(reconciled, input, meta, FIXED_STEP_SEC, laps, { elapsedMs });
+        stepRacer(
+          reconciled,
+          input,
+          meta,
+          FIXED_STEP_SEC,
+          laps,
+          this.predictionStepOptions(reconciled, meta),
+        );
       }
     }
     reconciled.lastProcessedSeq = Math.max(reconciled.lastProcessedSeq, lastProcessedSeq);
@@ -931,6 +976,39 @@ export class NetClient {
     }
     next.lastProcessedSeq = Math.max(next.lastProcessedSeq, lastProcessedSeq);
     this.predictedState = next;
+  }
+
+  /** Shared options matching the authoritative server's Phase 2 modifiers. */
+  private predictionStepOptions(predicted: RacerState, meta: TrackMeta) {
+    const latest = this.latestSnapshot?.racers ?? [];
+    const field = latest.map((r) => ({ id: r.id, s: r.s, d: r.d, finished: r.finished }));
+    const selfIdx = field.findIndex((r) => r.id === predicted.id);
+    const self = { id: predicted.id, s: predicted.s, d: predicted.d, finished: predicted.finished };
+    if (selfIdx >= 0) field[selfIdx] = self;
+    else field.push(self);
+    const draft = computeDraft(
+      { ...self, shieldTimer: predicted.shieldTimer },
+      field,
+      meta.totalLength,
+    );
+    let leaderProgress = computeProgress(predicted, meta.totalLength);
+    for (const r of latest) {
+      leaderProgress = Math.max(leaderProgress, computeProgress(r, meta.totalLength));
+    }
+    const rubberBand = computeRubberBand(
+      computeProgress(predicted, meta.totalLength),
+      leaderProgress,
+      this._room?.config.rubberBand === true && !predicted.finished,
+    );
+    const magnetTarget = predicted.magnetTargetId
+      ? latest.find((r) => r.id === predicted.magnetTargetId)
+      : undefined;
+    return {
+      elapsedMs: this.getRaceElapsedMs(),
+      draft: draft.speedMult,
+      rubberBand,
+      magnetTargetD: magnetTarget ? magnetTarget.d : null,
+    };
   }
 
   private resetPrediction(): void {
@@ -1066,6 +1144,15 @@ export class NetClient {
           posture: predicted.posture,
           boosting: predicted.boosting,
           boostPadTimer: predicted.boostPadTimer,
+          shieldTimer: predicted.shieldTimer,
+          spinTimer: predicted.spinTimer,
+          superSprintTimer: predicted.superSprintTimer,
+          drafting: predicted.drafting,
+          pendingItem: predicted.pendingItem,
+          itemRollEndsAtServerTime: predicted.itemRollEndsAt ?? null,
+          magnetTargetId: predicted.magnetTargetId,
+          crosswindTimer: predicted.crosswindTimer,
+          coneSlowTimer: predicted.coneSlowTimer,
         });
         continue;
       }
@@ -1090,6 +1177,15 @@ export class NetClient {
         posture: nearest.posture,
         boosting: nearest.boosting,
         boostPadTimer: nearest.boostPadTimer,
+        shieldTimer: nearest.shieldTimer,
+        spinTimer: nearest.spinTimer,
+        superSprintTimer: nearest.superSprintTimer ?? 0,
+        drafting: nearest.drafting === true,
+        pendingItem: nearest.pendingItem ?? null,
+        itemRollEndsAtServerTime: nearest.itemRollEndsAtServerTime ?? null,
+        magnetTargetId: nearest.magnetTargetId ?? null,
+        crosswindTimer: nearest.crosswindTimer ?? 0,
+        coneSlowTimer: nearest.coneSlowTimer ?? 0,
       });
     }
 
