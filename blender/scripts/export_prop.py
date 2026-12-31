@@ -10,7 +10,7 @@ Usage::
 
 Origin rules (04 §6):
 * ``--origin bottom`` (default): mesh bottom must sit on ``Z = 0``.
-* ``item_box`` defaults to ``--origin center`` automatically (its origin must be
+* ``item_box`` and ``cloud`` default to ``--origin center`` automatically (their origin must be
   the geometric centre so it can spin / float in-game).
 """
 
@@ -29,7 +29,7 @@ import bpy  # noqa: E402
 
 from common import validator as V  # noqa: E402
 
-AUTO_CENTER_IDS = {"item_box"}
+AUTO_CENTER_IDS = {"item_box", "cloud"}
 
 
 def parse_args() -> argparse.Namespace:

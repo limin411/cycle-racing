@@ -18,15 +18,35 @@ import {
   type PlayerRole,
   type Posture,
   type RoomPhase,
+  type TrackInstance,
   type TrackMeta,
   type WorldHazard,
 } from '@cycle-racing/shared';
 
 import { AssetManager } from './AssetManager';
+import {
+  WAVE_AXIS,
+  decorInstancePose,
+  decorWaveAngle,
+  isAnimatedInstance,
+} from './decorAnimation';
 import { resolveSkyPreset } from './skyPresets';
 import { VehicleView, type VehicleVisualState } from './VehicleView';
 
 export type QualityTier = 'high' | 'medium' | 'low';
+
+interface AnimatedDecorItem {
+  index: number;
+  instance: TrackInstance;
+}
+
+interface AnimatedDecorEntry {
+  instanced: THREE.InstancedMesh;
+  localMatrix: THREE.Matrix4;
+  /** True for the separately pivoted arm part of a waving prop. */
+  isArm: boolean;
+  items: AnimatedDecorItem[];
+}
 
 export interface RaceDebugState {
   drawCalls: number;
@@ -159,6 +179,14 @@ export class TrackScene {
   private meta: TrackMeta | null = null;
   private trackRoot: THREE.Object3D | null = null;
   private readonly instancedMeshes: THREE.InstancedMesh[] = [];
+  /** Instanced decoration meshes that need per-frame matrix updates (animated instances). */
+  private readonly animatedDecor: AnimatedDecorEntry[] = [];
+  private readonly decorPosition = new THREE.Vector3();
+  private readonly decorQuaternion = new THREE.Quaternion();
+  private readonly decorScale = new THREE.Vector3();
+  private readonly decorMatrix = new THREE.Matrix4();
+  private readonly decorRotation = new THREE.Matrix4();
+  private readonly waveAxis = new THREE.Vector3(WAVE_AXIS[0], WAVE_AXIS[1], WAVE_AXIS[2]);
   private boxDefs: BoxDefinition[] = [];
   private boxStates = new Map<string, boolean>();
   private boxInstanced: THREE.InstancedMesh | null = null;
@@ -409,6 +437,18 @@ export class TrackScene {
         instanced.instanceMatrix.needsUpdate = true;
         this.scene.add(instanced);
         this.instancedMeshes.push(instanced);
+
+        const animatedItems = instances
+          .map((instance, index) => ({ index, instance }))
+          .filter((item) => isAnimatedInstance(item.instance));
+        if (animatedItems.length > 0) {
+          this.animatedDecor.push({
+            instanced,
+            localMatrix,
+            isArm: /arm/i.test(mesh.name || ''),
+            items: animatedItems,
+          });
+        }
       });
     }
 
@@ -471,6 +511,7 @@ export class TrackScene {
       instanced.dispose();
     }
     this.instancedMeshes.length = 0;
+    this.animatedDecor.length = 0;
     if (this.boxInstanced) {
       this.boxInstanced.removeFromParent();
       this.boxInstanced.dispose();
@@ -713,6 +754,31 @@ export class TrackScene {
         this.hazardLoading.delete(kind);
         console.warn(`[TrackScene] hazard prop "${propId}" unavailable`, error);
       });
+  }
+
+  /** Re-evaluate every animated decoration instance (bob / drift / drive / wave). */
+  private updateDecorAnimation(): void {
+    if (this.animatedDecor.length === 0) return;
+    const time = this.elapsed;
+    for (const entry of this.animatedDecor) {
+      for (const item of entry.items) {
+        const pose = decorInstancePose(item.instance, time, this.meta);
+        this.decorPosition.set(pose.pos[0], pose.pos[1], pose.pos[2]);
+        this.decorQuaternion.set(pose.quat[0], pose.quat[1], pose.quat[2], pose.quat[3]);
+        this.decorScale.set(item.instance.scale[0], item.instance.scale[1], item.instance.scale[2]);
+        this.decorMatrix
+          .compose(this.decorPosition, this.decorQuaternion, this.decorScale)
+          .multiply(entry.localMatrix);
+        const anim = item.instance.anim;
+        if (entry.isArm && anim && anim.kind === 'wave') {
+          this.decorMatrix.multiply(
+            this.decorRotation.makeRotationAxis(this.waveAxis, decorWaveAngle(anim, time)),
+          );
+        }
+        entry.instanced.setMatrixAt(item.index, this.decorMatrix);
+      }
+      entry.instanced.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private updateMagnetLine(): void {
@@ -1112,6 +1178,7 @@ export class TrackScene {
     this.updateVehicles(dt);
     this.updateMagnetLine();
     this.updateBoxMatrices(this.elapsed);
+    this.updateDecorAnimation();
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
 
