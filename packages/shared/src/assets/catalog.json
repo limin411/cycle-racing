@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-31T13:16:48.776Z",
+  "generatedAt": "2026-12-31T14:08:53.361Z",
   "vehicles": [
     {
       "id": "graybox_road",
@@ -41,7 +41,7 @@
       "displayName": "霓虹都市立交",
       "modelUrl": "/assets/tracks/neon_city/track.glb",
       "metaUrl": "/assets/tracks/neon_city/meta.json",
-      "totalLength": 984.3536,
+      "totalLength": 1000,
       "defaultLaps": 2,
       "skyPreset": "neon_night"
     },
@@ -50,7 +50,7 @@
       "displayName": "阳光海滨环道",
       "modelUrl": "/assets/tracks/sunny_seaside/track.glb",
       "metaUrl": "/assets/tracks/sunny_seaside/meta.json",
-      "totalLength": 975.1893,
+      "totalLength": 999.9999,
       "defaultLaps": 2,
       "skyPreset": "sunny_day"
     }
@@ -94,12 +94,44 @@
         "modelUrl": "/assets/props/beach_umbrella.glb"
       },
       {
+        "id": "billboard",
+        "modelUrl": "/assets/props/billboard.glb"
+      },
+      {
+        "id": "bus_stop",
+        "modelUrl": "/assets/props/bus_stop.glb"
+      },
+      {
+        "id": "car",
+        "modelUrl": "/assets/props/car.glb"
+      },
+      {
+        "id": "cloud",
+        "modelUrl": "/assets/props/cloud.glb"
+      },
+      {
         "id": "lamp_post",
         "modelUrl": "/assets/props/lamp_post.glb"
       },
       {
+        "id": "lifeguard_tower",
+        "modelUrl": "/assets/props/lifeguard_tower.glb"
+      },
+      {
         "id": "neon_sign",
         "modelUrl": "/assets/props/neon_sign.glb"
+      },
+      {
+        "id": "pedestrian",
+        "modelUrl": "/assets/props/pedestrian.glb"
+      },
+      {
+        "id": "rock",
+        "modelUrl": "/assets/props/rock.glb"
+      },
+      {
+        "id": "sailboat",
+        "modelUrl": "/assets/props/sailboat.glb"
       },
       {
         "id": "spectator_stand",

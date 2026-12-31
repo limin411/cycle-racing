@@ -128,7 +128,10 @@ Scene Collection
 ### 4.3 `TRACK_INSTANCES`（批量装饰物实例锚点）
 - 树木、路灯、观众席、遮阳伞、广告牌、气球等**重复超过 3 次的物体，严禁直接复制实体网格放在 `TRACK_VISUAL`！**
 - 做法：在 `TRACK_INSTANCES` 中放置 **Empty（Plain Axes 或 Single Arrow）**，摆好位置、旋转和缩放（**严禁负缩放 `scale < 0`**，否则实例化网格法线翻转），并给每个 Empty 添加自定义属性：
-  - `prop_id`（String）：对应 `blender/props/<prop_id>.blend` 导出的模型 ID，如 `tree_palm`、`lamp_post`、`spectator_stand`、`fence_post`。
+  - `prop_id`（String）：对应 `blender/props/<prop_id>.blend` 导出的模型 ID，如 `tree_palm`、`lamp_post`、`spectator_stand`、`car`。
+  - 可选的动效自定义属性（导出为 `track_meta.json` 中实例的 `anim` 字段，客户端按时间纯函数计算，无需状态）：
+    - `anim_kind`：`bob`（上下轻晃 + 轻微横摇，帆船）、`drift`（水平飘移，云朵）、`drive`（沿中心线行驶，汽车）、`wave`（摆动 `Arm` 部件，行人）。
+    - `anim_speed`：`bob`/`drift`/`wave` 为每秒周期数，`drive` 为米/秒；`anim_phase`：`bob`/`drift`/`wave` 为弧度初相，`drive` 为起始弧长（米）；`anim_amp`：`bob`/`drift` 为米，`wave` 为弧度；`anim_offset`：`drive` 的横向偏移 `d`（米）；`anim_dir`：`drive` 方向（`+1` 顺行、`-1` 逆行）。
 - 进阶高效做法：可在 Blender 中用 Geometry Nodes 沿路边撒点预览（Instance on Points），导出前 `Make Instances Real` 转成空物体或由导出脚本直接读取指定点云网格顶点！
 
 ### 4.4 `TRACK_TRIGGERS`（赛道机关与玩法触发器）
@@ -153,9 +156,11 @@ Scene Collection
 
 | 类别 | 文件命名示例 | 面数上限 | 原点（Origin）规范 |
 | :--- | :--- | :--- | :--- |
-| **聚会道具模型** | `item_box.glb`, `item_banana.glb`, `item_cone.glb`, `item_bottle.glb` | `≤ 1,500 tris` | 底部中心 `Z = 0`（`item_box` 例外，原点在几何正中心方便自转悬浮） |
-| **派对头饰（大厅可选）** | `hat_crown.glb`, `hat_duck.glb`, `hat_viking.glb`, `hat_propeller.glb` | `≤ 1,200 tris` | 与头盔顶部贴合的佩戴点 `(0, 0, 0)`，正面朝 `-Y` |
-| **赛道实例化装饰** | `tree_palm.glb`, `tree_pine.glb`, `lamp_post.glb`, `spectator_stand.glb` | `≤ 3,000 tris` | 物体底部与地面接触中心 `Z = 0` |
+| **聚会道具模型** | `item_box.glb`, `item_banana.glb`, `item_cone.glb` | `≤ 1,500 tris` | 底部中心 `Z = 0`（`item_box` 例外，原点在几何正中心方便自转悬浮） |
+| **派对头饰（大厅可选）** | `hat_crown.glb`, `hat_cap.glb`, `hat_helmet.glb`, `hat_bunny.glb` | `≤ 1,200 tris` | 佩戴点 `(0, 0, 0)` 位于头饰底边（`Z = 0`）、头盔轴线上，正面朝 `-Y`；`Mount_Hat` 位于头盔顶点下方 `0.05 m`，使底边箍在头盔上 |
+| **赛道实例化装饰** | `tree_palm.glb`, `tree_pine.glb`, `lamp_post.glb`, `beach_umbrella.glb`, `spectator_stand.glb`, `neon_sign.glb`, `sailboat.glb`, `rock.glb`, `lifeguard_tower.glb`, `cloud.glb`, `car.glb`, `pedestrian.glb`, `bus_stop.glb`, `billboard.glb` | `≤ 3,000 tris` | 物体底部与地面接触中心 `Z = 0`（`cloud` 例外，原点在几何正中心）；`pedestrian` 由 `pedestrian`（身体）与 `Arm`（肩部枢轴的手臂）两个网格节点组成 |
+
+> **道具/头饰/装饰生成口径（2026-12-31 建模优化）**：全部由 `blender/scripts/formal_items.py` / `formal_decor.py` 用 `lowpoly.Geo` 共享顶点工具生成（闭合壳体、法线朝外），管线测试要求面数落在 `300 ~ 上限`（头饰）/ `400 ~ 上限`（装饰）区间内，防止回退成方块占位。
 
 ---
 

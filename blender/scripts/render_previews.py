@@ -246,6 +246,9 @@ def main() -> int:
         el = math.radians(el_deg)
         direction = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
         distance = radius / math.tan(math.radians(args.fov) * 0.5) * 1.12 / max(0.1, args.zoom)
+        # the default 100 m far clip hides large scenes (tracks) from the preview camera
+        cam_data.clip_start = max(0.01, distance * 0.001)
+        cam_data.clip_end = distance * 2.0 + radius * 4.0 + 100.0
         cam.location = center + direction * distance
         cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
         for frame in frames if args.clip else [None]:

@@ -74,6 +74,10 @@ MIN_BLENDED_VERTICES = 40
 TRACK_TRIGGER_COUNTS = {"BOOST_PAD": 6, "JUMP_RAMP": 3, "ITEM_BOX": 12, "CROSSWIND_ZONE": 3}
 TRACK_LENGTH_RANGE = (950.0, 1050.0)
 TRACK_STATIC_TRI_LIMIT = 70000
+#: phone frame budget: ~80k for 8 vehicles + 70k static track leaves 45k for decor
+TRACK_DECOR_INSTANCE_TRI_LIMIT = 45000
+#: safe upper bound per decor prop when the exported asset is not available yet
+DECOR_PROP_TRI_FALLBACK = 3000
 
 FORMAL_TRACKS = {
     "sunny_seaside": {
@@ -950,6 +954,17 @@ def test_prop_quality(runner: TestRunner, tmp: Path) -> None:
         )
 
 
+def decor_prop_triangles(prop_id: str) -> int:
+    """Triangle count of an exported decor prop (falls back to the budget)."""
+    glb = REPO_ROOT / "packages" / "client" / "public" / "assets" / "props" / f"{prop_id}.glb"
+    if not glb.exists():
+        return DECOR_PROP_TRI_FALLBACK
+    try:
+        return min(glb_triangle_count(read_glb(glb)), DECOR_PROP_TRI_FALLBACK)
+    except Exception:
+        return DECOR_PROP_TRI_FALLBACK
+
+
 def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
     runner.section("Positive export: formal tracks (sunny_seaside / neon_city)")
     for track_id, spec in FORMAL_TRACKS.items():
@@ -1029,6 +1044,14 @@ def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
             all(anim_kinds.get(prop_id) == [kind] for prop_id, kind in spec["animated"].items())
             and all(len(group) >= 1 for group in instances.values()),
             str({k: v for k, v in anim_kinds.items() if v}),
+        )
+        decor_tris = sum(
+            decor_prop_triangles(prop_id) * len(group) for prop_id, group in instances.items()
+        )
+        runner.check(
+            f"formal track {track_id}: decor instances {decor_tris} tris <= {TRACK_DECOR_INSTANCE_TRI_LIMIT}",
+            0 < decor_tris <= TRACK_DECOR_INSTANCE_TRI_LIMIT,
+            str({prop_id: len(group) for prop_id, group in instances.items()}),
         )
         gltf = read_glb(glb_path)
         runner.check(

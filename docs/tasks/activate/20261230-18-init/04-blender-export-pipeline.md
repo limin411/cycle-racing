@@ -76,9 +76,9 @@ def scale_b2t(s: Vector) -> list[float]:
 1. 检查 Mesh 对象是否存在负缩放（`scale.x < 0` 等）或未应用的非 `(1,1,1)` 缩放（`ERROR`）；检查 `TRACK_INSTANCES` 中的 Empty 是否存在负缩放（`ERROR`）。
 2. 检查对象名与材质名是否包含非 ASCII / 空格字符（`ERROR`）。
 3. 统计导出对象的三角面总数（通过 `depsgraph` 评估修改器后的真实面数），超预算报 `ERROR`：
-   - 车辆+骑手：`> 8,000 tris` → `ERROR`（`> 6,500` → `WARN`）
-   - 赛道静态网格：`> 45,000 tris` → `ERROR`（`> 35,000` → `WARN`）
-   - 单个 Prop / 道具（按 `03` §5 类别分级）：`hat_* > 400 tris` → `ERROR`；`item_* > 500 tris` → `ERROR`；装饰 Prop `> 800 tris` → `ERROR`
+   - 车辆+骑手：`> 10,000 tris` → `ERROR`（`> 9,000` → `WARN`）
+   - 赛道静态网格：`> 70,000 tris` → `ERROR`（`> 60,000` → `WARN`）
+   - 单个 Prop / 道具（按 `03` §5 类别分级）：`hat_* > 1,200 tris` → `ERROR`；`item_* > 1,500 tris` → `ERROR`；装饰 Prop `> 3,000 tris` → `ERROR`
 
 ### 3.2 车辆专项校验项
 1. 必需节点存在性检查：`Bike_Root`, `Frame_Body`, `Wheel_Front`, `Wheel_Rear`, `Fork_Handlebar`, `Crankset`, `Mount_Hat`, `Mount_FX_Boost`, `Rider_Armature`, `Rider_Mesh`（缺一即 `ERROR`）；且除 `Bike_Root` 外所有必需节点必须沿父链归属于 `Bike_Root`（否则 `ERROR`）。
@@ -260,6 +260,10 @@ def scale_b2t(s: Vector) -> list[float]:
     "tree_palm": [
       { "pos": [14.2, 0.0, 22.5], "quat": [0.0, 0.38268, 0.0, 0.92388], "scale": [1.1, 1.15, 1.1] }
     ],
+    "car": [
+      { "pos": [0.0, 0.0, 0.0], "quat": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0],
+        "anim": { "kind": "drive", "speed": 12.0, "phase": 40.0, "offset": 10.6, "dir": 1 } }
+    ],
     "lamp_post": [
       { "pos": [-7.2, 0.0, 18.0], "quat": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }
     ]
@@ -273,7 +277,7 @@ def scale_b2t(s: Vector) -> list[float]:
 
 ## 6. 导出脚本 3：`export_prop.py`（道具 / 头饰 / 装饰）
 
-用于导出 `blender/props/*.blend` 中的轻量单个资产（如 `item_banana.glb`、`hat_duck.glb`、`tree_palm.glb`）：
+用于导出 `blender/props/*.blend` 中的轻量单个资产（如 `item_banana.glb`、`hat_cap.glb`、`tree_palm.glb`）：
 - **调用方式**：
   ```bash
   /Applications/Blender.app/Contents/MacOS/Blender \
@@ -281,8 +285,8 @@ def scale_b2t(s: Vector) -> list[float]:
     --python blender/scripts/export_prop.py \
     -- --id item_box --out build/raw/props/item_box [--origin bottom|center]
   ```
-- **按类别分级面数校验**（对齐 `03` §5）：`hat_*` ≤ `400 tris`、`item_*` ≤ `500 tris`、其他装饰资产 ≤ `800 tris`；校验已应用旋转与缩放（无负缩放）。
-- **原点校验**：默认 `--origin bottom` 要求底部贴地 `Z ≈ 0`；**`item_box` 例外**，未显式传 `--origin` 时自动采用 `center`，校验原点位于几何正中心方便自转悬浮。
+- **按类别分级面数校验**（对齐 `03` §5）：`hat_*` ≤ `1,200 tris`、`item_*` ≤ `1,500 tris`、其他装饰资产 ≤ `3,000 tris`；校验已应用旋转与缩放（无负缩放）。
+- **原点校验**：默认 `--origin bottom` 要求底部贴地 `Z ≈ 0`；**`item_box` 与 `cloud` 例外**，未显式传 `--origin` 时自动采用 `center`，校验原点位于几何正中心（道具箱自转悬浮、云朵飘移）。
 - 导出单个 `.glb` 到 `build/raw/props/<id>.glb`。
 
 ---

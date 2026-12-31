@@ -58,8 +58,16 @@ describe('assets catalog & track meta loading', () => {
     expect(catalog.props.hats.map((p) => p.id)).toEqual(['hat_bunny', 'hat_cap', 'hat_crown', 'hat_helmet']);
     expect(catalog.props.decor.map((p) => p.id)).toEqual([
       'beach_umbrella',
+      'billboard',
+      'bus_stop',
+      'car',
+      'cloud',
       'lamp_post',
+      'lifeguard_tower',
       'neon_sign',
+      'pedestrian',
+      'rock',
+      'sailboat',
       'spectator_stand',
       'tree_palm',
       'tree_pine',
@@ -81,16 +89,28 @@ describe('assets catalog & track meta loading', () => {
 
   it('loads both themed Phase 3 tracks with valid geometry, triggers and decor', () => {
     for (const expected of [
-      { id: 'sunny_seaside', name: '阳光海滨环道', sky: 'sunny_day', winds: 1, decor: ['beach_umbrella', 'lamp_post', 'spectator_stand', 'tree_palm'] },
-      { id: 'neon_city', name: '霓虹都市立交', sky: 'neon_night', winds: 2, decor: ['lamp_post', 'neon_sign', 'spectator_stand', 'tree_pine'] },
+      {
+        id: 'sunny_seaside',
+        name: '阳光海滨环道',
+        sky: 'sunny_day',
+        decor: ['beach_umbrella', 'cloud', 'lamp_post', 'lifeguard_tower', 'rock', 'sailboat', 'spectator_stand', 'tree_palm'],
+        anim: { sailboat: 'bob', cloud: 'drift' },
+      },
+      {
+        id: 'neon_city',
+        name: '霓虹都市立交',
+        sky: 'neon_night',
+        decor: ['billboard', 'bus_stop', 'car', 'lamp_post', 'neon_sign', 'pedestrian', 'spectator_stand', 'tree_pine'],
+        anim: { car: 'drive', pedestrian: 'wave' },
+      },
     ]) {
       const meta = getTrackMeta(expected.id);
       expect(meta.id).toBe(expected.id);
       expect(meta.displayName).toBe(expected.name);
       expect(meta.skyPreset).toBe(expected.sky);
       expect(meta.hiddenInLobby).not.toBe(true);
-      expect(meta.totalLength).toBeGreaterThanOrEqual(900);
-      expect(meta.totalLength).toBeLessThanOrEqual(1500);
+      expect(meta.totalLength).toBeGreaterThanOrEqual(950);
+      expect(meta.totalLength).toBeLessThanOrEqual(1050);
       expect(meta.samples).toHaveLength(meta.sampleCount);
       expect(meta.samples[0].s).toBe(0);
       // uniform spacing + unit frames
@@ -109,14 +129,26 @@ describe('assets catalog & track meta loading', () => {
       expect(checkpoints.map((c) => c.order)).toEqual([1, 2, 3, 4, 5]);
       const cpPositions = checkpoints.map((c) => c.s);
       expect([...cpPositions].sort((a, b) => a - b)).toEqual(cpPositions);
-      expect(byType('BOOST_PAD')).toHaveLength(3);
-      expect(byType('JUMP_RAMP')).toHaveLength(1);
-      expect(byType('CROSSWIND_ZONE')).toHaveLength(expected.winds);
-      expect(byType('ITEM_BOX')).toHaveLength(8);
+      // dense trigger layout agreed for the modelling pass
+      expect(byType('BOOST_PAD')).toHaveLength(6);
+      expect(byType('JUMP_RAMP')).toHaveLength(3);
+      expect(byType('CROSSWIND_ZONE')).toHaveLength(3);
+      expect(byType('ITEM_BOX')).toHaveLength(12);
       expect(Object.keys(meta.instances).sort()).toEqual(expected.decor);
       for (const instances of Object.values(meta.instances)) {
         for (const inst of instances) {
           expect(inst.scale.every((value) => value > 0)).toBe(true);
+        }
+      }
+      // animated scenery: every instance of an animated prop carries a sane record
+      for (const [propId, kind] of Object.entries(expected.anim)) {
+        const instances = meta.instances[propId];
+        expect(instances.length).toBeGreaterThan(0);
+        for (const inst of instances) {
+          expect(inst.anim?.kind).toBe(kind);
+          for (const value of Object.values(inst.anim ?? {})) {
+            if (typeof value === 'number') expect(Number.isFinite(value)).toBe(true);
+          }
         }
       }
     }

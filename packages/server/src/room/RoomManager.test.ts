@@ -357,7 +357,7 @@ describe('RoomManager lobby & round lifecycle', () => {
     const ai = racers.filter((racer) => racer.isAi);
     expect(ai).toHaveLength(3);
     expect(ai.every((racer) => h.room.getRoomState().players.find((p) => p.id === racer.id)?.vehicleId === 'road_bike')).toBe(true);
-    expect(h.room.getItemBoxes()).toHaveLength(8);
+    expect(h.room.getItemBoxes()).toHaveLength(12);
     expect(h.room.getRoomState().activeTrackId).toBe('neon_city');
     expect(h.room.getRoomState().players.find((p) => p.id === 'p1')?.vehicleId).toBe('road_bike');
   });
@@ -405,11 +405,12 @@ describe('RoomManager lobby & round lifecycle', () => {
 // ===========================================================================
 
 /** Start a race as host and advance the fake clock to GO! (phase becomes racing). */
-function startAndGo(h: Harness, clients: FakeClient[]): number {
+function startAndGo(h: Harness, clients: FakeClient[], trackId?: string): number {
   // Legacy Phase 1 tests exercise human-only rooms; Phase 2 AI tests opt in explicitly.
   h.sendTo(clients[0], {
     type: 'room_config',
     ...h.room.getRoomState().config,
+    ...(trackId ? { trackId } : {}),
     fillToRacers: 0,
   });
   h.sendTo(clients[0], { type: 'start_race' });
@@ -486,7 +487,8 @@ describe('RoomManager racing simulation', () => {
     const h = createHarness({ countdownMs: 100 });
     const a = h.client();
     const wa = h.join(a, 'Alice');
-    const go = startAndGo(h, [a]);
+    // Deterministic test oval: first boost pad sits at s ≈ 150 m on the grid lane.
+    const go = startAndGo(h, [a], 'graybox_oval');
     a.clear();
 
     h.setNow(go + 1000);
@@ -501,7 +503,8 @@ describe('RoomManager racing simulation', () => {
     expect(racer.lap).toBe(1);
     expect(racer.s).toBeLessThan(60);
     expect(lastSnap.tick).toBe(30);
-    const expectedBoxCount = getTrackMeta(DEFAULT_ROOM_CONFIG.trackId).triggers.filter(
+    const activeTrackId = h.room.getRoomState().activeTrackId ?? DEFAULT_ROOM_CONFIG.trackId;
+    const expectedBoxCount = getTrackMeta(activeTrackId).triggers.filter(
       (trigger) => trigger.type === 'ITEM_BOX',
     ).length;
     expect(lastSnap.itemBoxes).toHaveLength(expectedBoxCount);
