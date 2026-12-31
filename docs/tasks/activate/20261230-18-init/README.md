@@ -40,7 +40,9 @@
 5. **[05-implementation-plan.md](./05-implementation-plan.md)** *(Phase 0~1 执行任务书)*
    - 子任务拆分表（`T0.1`~`T0.4`、`T1.1`~`T1.5`）、交付物边界与验收命令
    - `pi`（`minimax-cn/DeepSeek-Flash`）执行 + 审查/打回/接管协作流程
-6. **[changelog/](./changelog/README.md)** *(变更留痕)*
+6. **[06-phase2-implementation-plan.md](./06-phase2-implementation-plan.md)** *(Phase 2 执行任务书)*
+   - 子任务拆分表（`T2.1`~`T2.7`）：道具系统、尾流/氮气/橡皮筋、AI 补位与断线托管、Web Audio 音效、HUD 与屏幕特效、端到端验收
+7. **[changelog/](./changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](./changelog/README.md) 新增一条变更记录并更新索引表。
@@ -69,16 +71,18 @@
 
 ### Phase 0：规范与导出工具先行（1~2 天）
 - [x] 敲定本目录全部设计规范与资产导出契约
-- [ ] 初始化 pnpm Monorepo 根目录、`tsconfig.base.json` 与资产构建依赖
-- [ ] 在 `blender/scripts/` 实现 `common/coords.py`、`common/validator.py`、`generate_palette.py`、`export_vehicle.py`、`export_track.py`、`export_prop.py`、`create_graybox_samples.py` 与管线测试套件
-- [ ] 生成灰盒 `.blend` 样板（1 辆占位车 + 1 条环形测试道 + 6 个道具/头饰/装饰），跑通 `Blender → .glb + .json → scripts/build-assets.mjs → catalog.json` 完整流水线
+- [x] 初始化 pnpm Monorepo 根目录、`tsconfig.base.json` 与资产构建依赖
+- [x] 在 `blender/scripts/` 实现 `common/coords.py`、`common/validator.py`、`generate_palette.py`、`export_vehicle.py`、`export_track.py`、`export_prop.py`、`create_graybox_samples.py` 与管线测试套件
+- [x] 生成灰盒 `.blend` 样板（1 辆占位车 + 1 条环形测试道 + 6 个道具/头饰/装饰），跑通 `Blender → .glb + .json → scripts/build-assets.mjs → catalog.json` 完整流水线
 
 ### Phase 1：局域网双端可玩 MVP（4~5 天）
-- [ ] 初始化 pnpm Monorepo（`shared` / `server` / `client`）
-- [ ] 跑通赛道样条加载、街机骑行、加速带、跳台与 30Hz 服务端权威同步
-- [ ] 跑通局域网扫码进房、PC 键盘 + 手机横屏触屏双端同局竞速、圈数与结算
+- [x] 初始化 pnpm Monorepo（`shared` / `server` / `client`）
+- [x] 跑通赛道样条加载、街机骑行、加速带、跳台与 30Hz 服务端权威同步
+- [x] 跑通局域网扫码进房、PC 键盘 + 手机横屏触屏双端同局竞速、圈数与结算
 
 ### Phase 2：街机派对核心乐趣（4~5 天）
+> 可执行任务书见 **[06-phase2-implementation-plan.md](./06-phase2-implementation-plan.md)**（`T2.1`~`T2.7`）。
+
 - [ ] 实现 6 种聚会道具、尾流吸风充能、氮气摇车冲刺、落地小加速与落后补偿
 - [ ] 加入 AI 车队补位与 Web Audio 引擎（风声、棘轮、道具音效、倒计时与冲线欢呼）
 - [ ] 补全 HUD（小地图、氮气条、道具槽、名次动态提示、受击/破风屏幕特效）
