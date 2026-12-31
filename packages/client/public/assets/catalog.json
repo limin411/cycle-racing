@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-31T12:43:29.429Z",
+  "generatedAt": "2026-12-31T13:16:48.776Z",
   "vehicles": [
     {
       "id": "graybox_road",
@@ -15,14 +15,14 @@
       "displayName": "山野山地车",
       "modelUrl": "/assets/vehicles/mountain_bike/vehicle.glb",
       "manifestUrl": "/assets/vehicles/mountain_bike/manifest.json",
-      "triangles": 1644
+      "triangles": 8154
     },
     {
       "id": "road_bike",
       "displayName": "追风公路车",
       "modelUrl": "/assets/vehicles/road_bike/vehicle.glb",
       "manifestUrl": "/assets/vehicles/road_bike/manifest.json",
-      "triangles": 1620
+      "triangles": 7366
     }
   ],
   "tracks": [

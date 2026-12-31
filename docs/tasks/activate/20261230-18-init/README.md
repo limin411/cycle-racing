@@ -44,7 +44,9 @@
    - 子任务拆分表（`T2.1`~`T2.7`）：道具系统、尾流/氮气/橡皮筋、AI 补位与断线托管、Web Audio 音效、HUD 与屏幕特效、端到端验收
 7. **[07-phase3-implementation-plan.md](./07-phase3-implementation-plan.md)** *(Phase 3 执行任务书 / 人工交接清单)*
    - 程序化正式车辆/骑手/道具头饰、阳光海滨环道 + 霓虹都市立交、昼夜天空预设、AI 难度三档、资产管线命令与人工交接项
-8. **[changelog/](./changelog/README.md)** *(变更留痕)*
+8. **[08-modeling-optimization.md](./08-modeling-optimization.md)** *(全面优化建模任务书)*
+   - 四组资产（车辆+骑手 / 道具+头饰 / 路边装饰 / 两条赛道）的重做口径、新面数与性能预算、每组验收与本地提交节奏
+9. **[changelog/](./changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](./changelog/README.md) 新增一条变更记录并更新索引表。

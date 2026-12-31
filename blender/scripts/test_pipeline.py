@@ -54,6 +54,16 @@ FORMAL_VEHICLES = {
     "road_bike": {"displayName": "追风公路车", "wheelRadius": 0.34, "wheelbase": 1.10},
     "mountain_bike": {"displayName": "山野山地车", "wheelRadius": 0.36, "wheelbase": 1.12},
 }
+#: triangle window for the formal vehicles (floor keeps the detailed remodel from
+#: silently regressing to blocky placeholder geometry)
+FORMAL_VEHICLE_TRIS = (4000, 10000)
+#: motion quality thresholds for the formal vehicles
+FOOT_PEDAL_TOLERANCE = 0.07
+FOOT_LATERAL_TOLERANCE = 0.07
+HAND_BAR_TOLERANCE = 0.06
+MIN_HAND_LATERAL = 0.12
+LOOP_CLOSURE_TOLERANCE = 1e-3
+MIN_BLENDED_VERTICES = 40
 
 FORMAL_TRACKS = {
     "sunny_seaside": {
@@ -80,19 +90,19 @@ STANDARD_ANIMATIONS = {
 }
 
 PROP_SPECS = {
-    "item_box": {"origin": "center", "budget": 500},
-    "item_banana": {"origin": "bottom", "budget": 500},
-    "item_cone": {"origin": "bottom", "budget": 500},
-    "hat_crown": {"origin": "bottom", "budget": 400},
-    "hat_cap": {"origin": "bottom", "budget": 400},
-    "hat_helmet": {"origin": "bottom", "budget": 400},
-    "hat_bunny": {"origin": "bottom", "budget": 400},
-    "tree_palm": {"origin": "bottom", "budget": 800},
-    "tree_pine": {"origin": "bottom", "budget": 800},
-    "lamp_post": {"origin": "bottom", "budget": 800},
-    "beach_umbrella": {"origin": "bottom", "budget": 800},
-    "spectator_stand": {"origin": "bottom", "budget": 800},
-    "neon_sign": {"origin": "bottom", "budget": 800},
+    "item_box": {"origin": "center", "budget": 1500},
+    "item_banana": {"origin": "bottom", "budget": 1500},
+    "item_cone": {"origin": "bottom", "budget": 1500},
+    "hat_crown": {"origin": "bottom", "budget": 1200},
+    "hat_cap": {"origin": "bottom", "budget": 1200},
+    "hat_helmet": {"origin": "bottom", "budget": 1200},
+    "hat_bunny": {"origin": "bottom", "budget": 1200},
+    "tree_palm": {"origin": "bottom", "budget": 3000},
+    "tree_pine": {"origin": "bottom", "budget": 3000},
+    "lamp_post": {"origin": "bottom", "budget": 3000},
+    "beach_umbrella": {"origin": "bottom", "budget": 3000},
+    "spectator_stand": {"origin": "bottom", "budget": 3000},
+    "neon_sign": {"origin": "bottom", "budget": 3000},
 }
 
 
@@ -740,10 +750,12 @@ def test_formal_vehicles(runner: TestRunner, tmp: Path) -> None:
             ),
             str({k: v.get("duration") for k, v in anims.items()}),
         )
+        tris = manifest.get("stats", {}).get("triangles", 0)
         runner.check(
-            f"formal vehicle {vehicle_id}: bones <= 24, triangles <= 8000",
+            f"formal vehicle {vehicle_id}: bones <= 24, "
+            f"{FORMAL_VEHICLE_TRIS[0]} <= triangles <= {FORMAL_VEHICLE_TRIS[1]}",
             manifest.get("stats", {}).get("bones", 99) <= 24
-            and manifest.get("stats", {}).get("triangles", 99999) <= 8000,
+            and FORMAL_VEHICLE_TRIS[0] <= tris <= FORMAL_VEHICLE_TRIS[1],
             str(manifest.get("stats")),
         )
         gltf = read_glb(glb_path)
@@ -765,6 +777,78 @@ def test_formal_vehicles(runner: TestRunner, tmp: Path) -> None:
             and any("palette_main" in n for n in glb_image_names(gltf)),
             f"mats={glb_material_names(gltf)} images={glb_image_names(gltf)}",
         )
+
+
+def _inspect_json(output: str) -> dict | None:
+    for line in output.splitlines():
+        if line.startswith("INSPECT_JSON "):
+            return json.loads(line[len("INSPECT_JSON "):])
+    return None
+
+
+def test_formal_vehicle_motion(runner: TestRunner, tmp: Path) -> None:
+    """Geometry orientation, rider skinning and animation quality of the formal vehicles."""
+    runner.section("Formal vehicles: orientation, skinning and motion quality")
+    for vehicle_id in FORMAL_VEHICLES:
+        blend = VEHICLES_DIR / f"{vehicle_id}.blend"
+        code, out = run_blender(blend, SCRIPTS_DIR / "inspect_vehicle.py", [])
+        report = _inspect_json(out)
+        if not runner.check(
+            f"formal vehicle {vehicle_id}: inspect_vehicle.py reports JSON",
+            code == 0 and report is not None,
+            out[-900:],
+        ):
+            continue
+        orientation = report.get("orientation", {})
+        inverted = {name: r["invertedIslands"] for name, r in orientation.items() if r["invertedIslands"]}
+        open_islands = {name: r["openIslands"] for name, r in orientation.items() if r["openIslands"]}
+        runner.check(
+            f"formal vehicle {vehicle_id}: every shell is closed and faces outward",
+            bool(orientation) and not inverted and not open_islands,
+            f"inverted={inverted} open={open_islands}",
+        )
+        materials = set(report.get("materials", []))
+        runner.check(
+            f"formal vehicle {vehicle_id}: only MAT_Palette + MAT_TeamColor materials",
+            materials == {"MAT_Palette", "MAT_TeamColor"},
+            str(sorted(materials)),
+        )
+        rider = report.get("rider", {})
+        runner.check(
+            f"formal vehicle {vehicle_id}: rider joints are blended (>= {MIN_BLENDED_VERTICES} vertices, <= 4 influences)",
+            rider.get("unweightedVertices") == 0
+            and rider.get("blendedVertices", 0) >= MIN_BLENDED_VERTICES
+            and rider.get("maxInfluences", 9) <= 4,
+            str(rider),
+        )
+        clips = report.get("clips", {})
+        runner.check(
+            f"formal vehicle {vehicle_id}: all 6 standard clips evaluated",
+            set(clips) == set(STANDARD_ANIMATIONS),
+            str(sorted(clips)),
+        )
+        for name in STANDARD_ANIMATIONS:
+            clip = clips.get(name)
+            if not clip:
+                continue
+            runner.check(
+                f"formal vehicle {vehicle_id}: {name} feet stay on the pedals",
+                clip["maxFootPedalDistance"] <= FOOT_PEDAL_TOLERANCE
+                and clip["maxFootLateral"] <= FOOT_LATERAL_TOLERANCE,
+                str(clip),
+            )
+            if clip["pedalling"]:
+                runner.check(
+                    f"formal vehicle {vehicle_id}: {name} hands stay on the handlebar",
+                    clip["maxHandBarDistance"] <= HAND_BAR_TOLERANCE
+                    and clip["minHandLateral"] >= MIN_HAND_LATERAL,
+                    str(clip),
+                )
+            runner.check(
+                f"formal vehicle {vehicle_id}: {name} loops seamlessly",
+                clip["loopClosureError"] <= LOOP_CLOSURE_TOLERANCE,
+                str(clip),
+            )
 
 
 def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
@@ -985,8 +1069,8 @@ def test_negatives(runner: TestRunner, tmp: Path) -> None:
                 "ob.select_set(True)\n"
                 "bpy.ops.object.mode_set(mode='EDIT')\n"
                 "bpy.ops.mesh.select_all(action='SELECT')\n"
-                "bpy.ops.mesh.subdivide()\n"
-                "bpy.ops.mesh.subdivide()\n"
+                "for _ in range(4):\n"
+                "    bpy.ops.mesh.subdivide()\n"
                 "bpy.ops.object.mode_set(mode='OBJECT')"
             ),
             "script": "export_prop.py",
@@ -1026,6 +1110,7 @@ def main() -> int:
         test_vehicle(runner, tmp)
         test_track(runner, tmp)
         test_formal_vehicles(runner, tmp)
+        test_formal_vehicle_motion(runner, tmp)
         test_formal_tracks(runner, tmp)
         test_props(runner, tmp)
         test_negatives(runner, tmp)

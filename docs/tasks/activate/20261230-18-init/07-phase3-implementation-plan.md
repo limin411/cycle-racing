@@ -1,6 +1,8 @@
 # 07 — Phase 3 程序化正式资产、双主题赛道与 AI 难度任务书 / 交接清单
 
-> 本文件记录 Phase 3 可自动化初版的范围、任务验收口径、资产/构建命令与人工交接清单。沿用 [05-implementation-plan.md](./05-implementation-plan.md) 的协作规范：每阶段验收通过后本地 `git commit`，严禁 `git push`；`dist/`、`build/` 不提交；任何文档变更同步 `changelog/`。
+> 本文件记录 Phase 3 可自动化初版的范围、任务验收口径、资产/构建命令与人工交接清单。
+>
+> **预算更新（2026-12-31）**：面数上限与手机端性能底线已由 [08-modeling-optimization.md](./08-modeling-optimization.md) 调整——车+骑手 ≤ 10,000、道具 ≤ 1,500、头饰 ≤ 1,200、装饰 ≤ 3,000、单条赛道静态 ≤ 70,000；手机端 ≤ 140 Draw Call、≤ 200,000 三角面。本文其余数字为 Phase 3 初版实测值。沿用 [05-implementation-plan.md](./05-implementation-plan.md) 的协作规范：每阶段验收通过后本地 `git commit`，严禁 `git push`；`dist/`、`build/` 不提交；任何文档变更同步 `changelog/`。
 
 ---
 

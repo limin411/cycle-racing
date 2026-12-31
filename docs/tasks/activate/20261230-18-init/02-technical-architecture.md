@@ -315,8 +315,8 @@ type S2CMessage =
 
 | 指标 | 手机端预算上限 | 实现手段 |
 | :--- | :--- | :--- |
-| **同屏总三角面数** | **≤ 120,000 tris** | 8 辆车 × 6,500 面 ≈ 52k + 赛道主体 ≤ 40k + 实例化装饰 ≤ 28k |
-| **每帧 Draw Call** | **≤ 90 次** | 8 辆车（双材质拆分 + 前后轮 + 牙盘 + 头饰 + 车底影）≈ 56~72 DC + 合并后静态赛道 ≤ 6 DC + `InstancedMesh` 装饰与道具 ≤ 12 DC；客户端 `AssetManager` 将各 `.glb` 的 `MAT_Palette` 替换为全局唯一材质/贴图单例，并通过 `gltf-transform join` 合并静态赛道网格 |
+| **同屏总三角面数** | **≤ 200,000 tris**（2026-12-31 建模优化后放宽） | 8 辆车 × 10,000 面 ≈ 80k + 赛道主体 ≤ 70k + 实例化装饰与道具 ≤ 50k |
+| **每帧 Draw Call** | **≤ 140 次**（2026-12-31 建模优化后放宽） | 8 辆车（双材质拆分 + 前后轮 + 牙盘 + 头饰 + 车底影）≈ 56~72 DC + 合并后静态赛道 ≤ 6 DC + `InstancedMesh` 装饰与道具 ≤ 12 DC；客户端 `AssetManager` 将各 `.glb` 的 `MAT_Palette` 替换为全局唯一材质/贴图单例，并通过 `gltf-transform join` 合并静态赛道网格 |
 | **单局资源下载体积** | **≤ 10 MB**（局域网 < 1 秒加载） | `gltf-transform`（Meshopt 压缩 + 非色板贴图 WebP 压缩），贴图分辨率限制 ≤ 1024px；色板贴图保留无损 PNG |
 | **渲染像素比（DPR）** | 手机上限 `1.5` / PC 上限 `2.0` | `renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2))` |
 | **实时阴影** | 手机默认 **Fake Blob Shadow（车底圆影贴片）** | 省掉整套 ShadowMap Pass；PC 端开启 `1024×1024` 单方向光软阴影 |

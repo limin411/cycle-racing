@@ -4,7 +4,7 @@
   "displayName": "追风公路车",
   "modelFile": "vehicle.glb",
   "stats": {
-    "triangles": 1620,
+    "triangles": 7366,
     "bones": 19
   },
   "metrics": {
@@ -13,11 +13,11 @@
     "wheelbase": 1.1,
     "crankCenter": [
       0.0,
-      0.31,
-      -0.06
+      0.29,
+      -0.08
     ],
     "length": 1.78,
-    "height": 1.598
+    "height": 1.6506
   },
   "nodes": {
     "root": "Bike_Root",

@@ -20,6 +20,7 @@ import {
 
 import type { AssetManager, VehicleAsset } from './AssetManager';
 import type { QualityTier } from './TrackScene';
+import { clipTimeForCrankAngle, crankAngleForClipTime, settleCrankAngle } from './crankSync';
 
 export interface VehicleVisualState extends VehicleTransformInput {
   posture?: Posture;
@@ -55,6 +56,7 @@ export const POSTURE_CLIP: Record<Posture, string> = {
 };
 
 const PEDALING_CLIPS = new Set(['Pedal_Sit', 'Pedal_Sprint', 'Aero_Tuck']);
+const CRANK_SETTLE_RATE = 12;
 const CROSS_FADE_SEC = 0.18;
 const DEFAULT_WHEEL_RADIUS = 0.34;
 
@@ -369,6 +371,11 @@ export class VehicleView {
     next.setEffectiveTimeScale(1);
     next.setEffectiveWeight(1);
     next.reset();
+    if (PEDALING_CLIPS.has(clipName)) {
+      // Start the clip at the phase that matches the current crank angle so the
+      // pedals stay under the rider's feet across posture changes.
+      next.time = clipTimeForCrankAngle(this.crankAngle, this.clipDurations.get(clipName) ?? 1);
+    }
     next.play();
     if (previous && !immediate) {
       previous.crossFadeTo(next, CROSS_FADE_SEC, false);
@@ -448,12 +455,6 @@ export class VehicleView {
         action.timeScale = 1;
       }
     }
-    if (this.crankset && PEDALING_CLIPS.has(clipName)) {
-      const clipDuration = this.clipDurations.get(clipName) ?? 1;
-      const timeScale = action?.timeScale ?? 1;
-      this.crankAngle += ((Math.PI * 2) / Math.max(0.1, clipDuration)) * timeScale * safeDt;
-      this.crankset.rotation.x = this.crankAngle;
-    }
 
     // Aero shield bubble visual (T2.6): translucent pulsing sphere around rider.
     const shieldActive = (state.shieldTimer ?? 0) > 0;
@@ -466,6 +467,19 @@ export class VehicleView {
     }
 
     this.mixer.update(safeDt);
+
+    // Crankset follows the pedalling clip (one turn per loop) so the feet stay on
+    // the pedals; clips without pedalling ease the crank to the neutral angle.
+    if (this.crankset) {
+      if (PEDALING_CLIPS.has(clipName)) {
+        const clipDuration = this.clipDurations.get(clipName) ?? 1;
+        this.crankAngle = crankAngleForClipTime(this.currentAction?.time ?? 0, clipDuration);
+      } else {
+        this.crankAngle = settleCrankAngle(this.crankAngle, safeDt, CRANK_SETTLE_RATE);
+      }
+      this.crankset.rotation.x = this.crankAngle;
+    }
+
     this.updateShadow(state);
   }
 

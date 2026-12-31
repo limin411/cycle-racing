@@ -4,7 +4,7 @@
   "displayName": "山野山地车",
   "modelFile": "vehicle.glb",
   "stats": {
-    "triangles": 1644,
+    "triangles": 8154,
     "bones": 19
   },
   "metrics": {
@@ -13,11 +13,11 @@
     "wheelbase": 1.12,
     "crankCenter": [
       0.0,
-      0.32,
-      -0.06
+      0.31,
+      -0.09
     ],
     "length": 1.84,
-    "height": 1.618
+    "height": 1.6597
   },
   "nodes": {
     "root": "Bike_Root",

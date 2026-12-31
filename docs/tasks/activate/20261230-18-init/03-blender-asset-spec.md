@@ -22,6 +22,8 @@
 
 采用 **明快 Low-Poly 风格化（Flat Shading 或加权法线 + 无缝卡通色块）**：
 
+> **正式资产着色约定（2026-12-31 建模优化）**：正式车辆/骑手/道具/头饰/装饰使用**共享顶点 + 50° 锐边角的平滑着色**（圆管、轮胎、肢体、头盔圆润，盒体与建筑保持棱角），由 `blender/scripts/lowpoly.py` 的 `Geo.to_object()` 统一处理；灰盒资产仍可用逐面顶点的 Flat Shading。
+
 ### 2.1 共享色板工作流（Color Palette Atlas）
 - 全项目共用一张 `blender/palettes/palette_main.png`（`256×256` 网格色块图，按 **`16×16` 网格划分，每色块 `16×16 px`**，包含车架漆面、皮肤、金属、草地、柏油、木头、霓虹色等）。
 - 建模时将同色面片 UV 缩小成一个点移到对应色块的**中心位置**即可——**无需复杂 UV 展开，无需烘焙法线贴图，整个场景只需极少材质槽！**
@@ -47,8 +49,9 @@
 ### 3.1 尺寸与面数预算
 - **总尺寸参考**：车长约 `1.75m ~ 1.85m`，车把宽 `0.55m`，连骑手总高约 `1.55m`（适度卡通比例，头盔略大 1.15× 让远景更有辨识度）。
 - **三角面预算（含骑手）**：
-  - **目标值**：`4,000 ~ 6,500 tris`
-  - **硬上限（校验器阻断线）**：`8,000 tris`
+  - **目标值**：`6,000 ~ 9,000 tris`
+  - **硬上限（校验器阻断线）**：`10,000 tris`（校验器告警线 `9,000`）
+  - **下限（管线测试）**：正式车辆不得低于 `4,000 tris`，防止细模回退成方块占位
 - **贴图预算**：仅 1 张共享色板 `palette_main.png`（不额外带 2K/4K 独立贴图）。
 
 ### 3.2 必须遵守的层级结构与节点命名
@@ -76,6 +79,8 @@ Bike_Root                       (Empty，原点在两轮触地投影中心 Z=0)
 ### 3.3 骑手骨骼与 6 套标准动画（NLA Tracks）
 - **骨骼精简**：**变形骨（`use_deform = True`）**控制在 **18 ~ 24 根**（骨盆、脊柱×2、`Head`、左右大/小臂、手、左右大/小腿、脚），避免手指和面部细骨（极大减轻手机端 Skinning GPU 负担）；制作阶段允许使用 IK/FK 控制骨，取消其 `Deform` 勾选即可，导出脚本会开启 `export_def_bones=True` 自动过滤。必须保留名为 **`Head`** 的变形骨供 `Mount_Hat` 绑定。
 - **动画帧率**：统一 **30 FPS**。
+- **踏板同步约定（正式资产）**：`Pedal_Sit` / `Pedal_Sprint` / `Aero_Tuck` 每套动作恰好对应曲柄旋转 **1 圈**（`crankAngle = 2π · clipTime / clipDuration`），脚掌始终落在踏板上；`Jump_Air` / `Hit_Spin` / `Celebrate` 曲柄停在固定中性角 **`π/2`**（左脚在前）。客户端按同一约定驱动 `Crankset.rotation.x`（纯函数见 `packages/client/src/engine/crankSync.ts`），切换姿态时踏板不会与脚脱开。
+- **关节蒙皮（正式资产）**：骑手在膝、肘、腰、肩等关节处使用 2 根骨骼的混合权重（每顶点 ≤ 4 个影响），其余部位刚性绑定；管线测试会检查混合顶点数、脚与踏板、手与车把的对位误差以及首尾帧闭合。
 - **管理方式**：每套动作制作完成后，在 Action Editor 点击 **Push Down** 压入 **NLA Track**，且 Track 与 Action 使用下表精确命名（脚本按 `NLA_TRACKS` 导出，避免导出杂乱草稿动作）：
 
 | 动画名称 | 建议时长 | 是否循环 | 说明与触发时机 |
@@ -116,7 +121,7 @@ Scene Collection
 
 ### 4.2 `TRACK_VISUAL`（静态渲染场景）
 - 包含：柏油路面（推荐用 `Geometry Nodes` 或 `Array + Curve` 沿 `Track_Centerline` 生成，保证视觉路面与中心线 100% 严丝合缝！）、路肩、护栏、拱门、地形山体、水体、标志性地标建筑。
-- **三角面硬上限**：单条赛道静态网格总计 **`≤ 45,000 tris`**（移动端友好）。
+- **三角面硬上限**：单条赛道静态网格总计 **`≤ 70,000 tris`**（校验器告警线 `60,000`；移动端友好）。
 - **防 Z-Fighting**：路面标线或路肩若叠加在路面之上，抬高 `0.02m` 以上，或直接切入路面网格共用顶点。
 - **光照与天空盒**：不需要在 `.blend` 里放过多点光源（实时多光源会拖垮手机），Three.js 统一配置 1 盏主方向光 + 半球环境光 + 天空渐变 Shader；Blender 中只靠材质自发光表现灯光氛围。
 
@@ -148,9 +153,9 @@ Scene Collection
 
 | 类别 | 文件命名示例 | 面数上限 | 原点（Origin）规范 |
 | :--- | :--- | :--- | :--- |
-| **聚会道具模型** | `item_box.glb`, `item_banana.glb`, `item_cone.glb`, `item_bottle.glb` | `≤ 500 tris` | 底部中心 `Z = 0`（`item_box` 例外，原点在几何正中心方便自转悬浮） |
-| **派对头饰（大厅可选）** | `hat_crown.glb`, `hat_duck.glb`, `hat_viking.glb`, `hat_propeller.glb` | `≤ 400 tris` | 与头盔顶部贴合的佩戴点 `(0, 0, 0)`，正面朝 `-Y` |
-| **赛道实例化装饰** | `tree_palm.glb`, `tree_pine.glb`, `lamp_post.glb`, `spectator_stand.glb` | `≤ 800 tris` | 物体底部与地面接触中心 `Z = 0` |
+| **聚会道具模型** | `item_box.glb`, `item_banana.glb`, `item_cone.glb`, `item_bottle.glb` | `≤ 1,500 tris` | 底部中心 `Z = 0`（`item_box` 例外，原点在几何正中心方便自转悬浮） |
+| **派对头饰（大厅可选）** | `hat_crown.glb`, `hat_duck.glb`, `hat_viking.glb`, `hat_propeller.glb` | `≤ 1,200 tris` | 与头盔顶部贴合的佩戴点 `(0, 0, 0)`，正面朝 `-Y` |
+| **赛道实例化装饰** | `tree_palm.glb`, `tree_pine.glb`, `lamp_post.glb`, `spectator_stand.glb` | `≤ 3,000 tris` | 物体底部与地面接触中心 `Z = 0` |
 
 ---
 
