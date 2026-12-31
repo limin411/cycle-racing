@@ -17,6 +17,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from mathutils import Vector  # noqa: E402
+
 import create_graybox_samples as gray  # noqa: E402
 import generate_palette as gp  # noqa: E402
 

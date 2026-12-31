@@ -1100,7 +1100,9 @@ def build_vehicle(spec: dict, path: Path) -> None:
     mount_hat.parent_type = "BONE"
     mount_hat.parent_bone = "Head"
     bpy.context.view_layer.update()
-    helmet_top = layout["hip"] + layout["head_center"] + Vector((0.0, 0.016, 0.024 + 0.120 + 0.012))
+    # Hats are modelled with their rim at Z=0, so the mount sits a little BELOW the
+    # helmet apex: the rim then touches the shell instead of hovering above it.
+    helmet_top = layout["hip"] + layout["head_center"] + Vector((0.0, 0.016, 0.024 + 0.120 - 0.050))
     mount_hat.matrix_world = Matrix.Translation(helmet_top)
     bpy.context.view_layer.update()
 
