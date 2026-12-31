@@ -83,8 +83,6 @@ body {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  width: 100vw;
-  height: 100dvh;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -557,6 +555,19 @@ body.has-wechat-banner #results-panel {
 
 body.has-wechat-banner #toast-banner {
   top: calc(var(--safe-top) + 108px);
+}
+
+/* Keep the race HUD below the fixed WeChat hint banner instead of under it. */
+body.has-wechat-banner .hud-top {
+  padding-top: calc(var(--safe-top) + 42px);
+}
+
+body.has-wechat-banner .hud-minimap {
+  top: calc(var(--safe-top) + 92px);
+}
+
+body.has-wechat-banner .hud-rank-delta {
+  top: calc(var(--safe-top) + 86px);
 }
 
 /* ==========================================================================
@@ -1606,15 +1617,20 @@ body.has-wechat-banner #toast-banner {
 }
 
 /* Boost meter: #hud-boost is the pill bar, #hud-boost-fill is the 0–100% fill layer */
+/* NOTE: .hud-top-center is a column flex container, so #hud-boost must size by
+   width (not flex-basis, which would become its height in a column). */
 #hud-boost {
   position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 0 1 240px;
+  flex: 0 0 auto;
+  width: min(240px, 30vw);
   min-width: 132px;
   max-width: 270px;
+  height: 38px;
   min-height: 38px;
+  white-space: nowrap;
   padding: 5px 11px 5px 10px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(125, 211, 252, 0.32);
@@ -2188,7 +2204,7 @@ body.is-touch
 }
 
 /* Small landscape viewports (phones/tablets) always get the thumb controls. */
-@media (max-width: 900px) and (max-height: 500px) {
+@media (max-width: 960px) and (max-height: 500px) {
   .app-ui-root[data-screen='race'][data-joined='true'][data-role='racer'][data-phase='countdown'] #mobile-controls,
   .app-ui-root[data-screen='race'][data-joined='true'][data-role='racer'][data-phase='racing'] #mobile-controls {
     display: flex;
@@ -2801,10 +2817,10 @@ body.is-touch
 }
 
 /* ==========================================================================
-   Responsive: compact HUD for short landscape phones (≤ 430px height)
+   Responsive: compact HUD for short landscape phones (≤ 450px height)
    ========================================================================== */
 
-@media (max-height: 430px) {
+@media (max-height: 450px) {
   .hud-top {
     padding-top: calc(var(--safe-top) + 5px);
     gap: 5px;
@@ -2836,11 +2852,13 @@ body.is-touch
   }
 
   #hud-boost {
+    width: min(200px, 30vw);
     min-width: 108px;
     max-width: 200px;
+    height: 30px;
+    min-height: 30px;
     padding: 4px 8px;
     gap: 4px;
-    min-height: 32px;
   }
 
   .hud-boost-text {
@@ -3500,7 +3518,7 @@ body.is-touch
   100% { opacity: 0; }
 }
 
-@media (max-width: 900px) and (orientation: landscape) {
+@media (max-width: 960px) and (orientation: landscape) {
   .hud-minimap {
     top: calc(var(--safe-top) + 48px);
     width: 88px;

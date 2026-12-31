@@ -235,6 +235,13 @@ export class TrackScene {
   private readonly _spinAxis = new THREE.Vector3(0, 1, 0);
 
   private readonly onResizeBound = (): void => this.resize();
+  private readonly onOrientationBound = (): void => {
+    this.resize();
+    // iOS WebKit updates innerWidth/innerHeight after orientationchange settles.
+    if (typeof setTimeout === 'function') setTimeout(() => this.resize(), 250);
+  };
+  private resizeObserver: ResizeObserver | null = null;
+  private visualViewport: VisualViewport | null = null;
 
   private rafId: number | null = null;
   private lastFrameTime = 0;
@@ -310,6 +317,18 @@ export class TrackScene {
 
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', this.onResizeBound);
+      window.addEventListener('orientationchange', this.onOrientationBound);
+      // In-app browsers (WeChat, etc.) resize the webview without always firing
+      // window resize (toolbars, rotation); observe the actual container and the
+      // visual viewport so the canvas never keeps a stale size.
+      if (typeof window.visualViewport !== 'undefined' && window.visualViewport) {
+        this.visualViewport = window.visualViewport;
+        this.visualViewport.addEventListener('resize', this.onResizeBound);
+      }
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.container);
     }
     this.resize();
     this.setQuality(this.quality);
@@ -1210,8 +1229,13 @@ export class TrackScene {
     this.stop();
     if (typeof window !== 'undefined') {
       window.removeEventListener('resize', this.onResizeBound);
+      window.removeEventListener('orientationchange', this.onOrientationBound);
       delete window.__RACE_DEBUG__;
     }
+    this.visualViewport?.removeEventListener('resize', this.onResizeBound);
+    this.visualViewport = null;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     for (const view of this.views.values()) view.dispose();
     this.views.clear();
     this.visualStates.clear();
