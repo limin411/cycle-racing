@@ -332,6 +332,30 @@ def build_triggers(
 # ---------------------------------------------------------------------------
 
 
+#: instance animation kinds understood by the client (see decorAnimation.ts)
+ANIM_KINDS = ("bob", "drift", "drive", "wave")
+ANIM_FIELDS = (
+    ("anim_speed", "speed"),
+    ("anim_phase", "phase"),
+    ("anim_amp", "amp"),
+    ("anim_offset", "offset"),
+    ("anim_dir", "dir"),
+)
+
+
+def instance_anim(obj) -> dict | None:
+    """Read the optional ``anim_*`` custom properties of an instance empty."""
+    kind = obj.get("anim_kind", None)
+    if not isinstance(kind, str) or kind.strip() not in ANIM_KINDS:
+        return None
+    anim: dict = {"kind": kind.strip()}
+    for prop, key in ANIM_FIELDS:
+        value = obj.get(prop, None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)):
+            anim[key] = float(value)
+    return anim
+
+
 def collect_instances(instances_coll) -> dict:
     grouped: dict[str, list[dict]] = {}
     if instances_coll is None:
@@ -346,6 +370,9 @@ def collect_instances(instances_coll) -> dict:
             "quat": quat_b2t(rot),
             "scale": scale_b2t(scale),
         }
+        anim = instance_anim(obj)
+        if anim is not None:
+            entry["anim"] = anim
         grouped.setdefault(prop_id.strip(), []).append(entry)
     return grouped
 

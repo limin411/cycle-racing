@@ -47,10 +47,28 @@ export interface TrackTrigger {
   groupId?: string;
 }
 
+/** Procedural animation kinds for track-side decoration instances. */
+export type TrackInstanceAnimKind = 'bob' | 'drift' | 'drive' | 'wave';
+
+export interface TrackInstanceAnim {
+  kind: TrackInstanceAnimKind;
+  /** bob/drift/wave: cycles per second; drive: metres per second along the track. */
+  speed?: number;
+  /** bob/drift/wave: phase in radians; drive: start arc-length in metres. */
+  phase?: number;
+  /** bob/drift: metres; wave: radians (arm swing). */
+  amp?: number;
+  /** drive only: lateral offset d (metres) from the centreline. */
+  offset?: number;
+  /** drive only: +1 travels with the racers, -1 against them. */
+  dir?: number;
+}
+
 export interface TrackInstance {
   pos: Vec3;
   quat: Vec4;
   scale: Vec3;
+  anim?: TrackInstanceAnim;
 }
 
 export interface TrackMeta {

@@ -48,7 +48,12 @@ PROP_IDS = [
     "item_box", "item_banana", "item_cone",
     "hat_crown", "hat_cap", "hat_helmet", "hat_bunny",
     "tree_palm", "tree_pine", "lamp_post", "beach_umbrella", "spectator_stand", "neon_sign",
+    "sailboat", "rock", "lifeguard_tower", "cloud",
+    "car", "pedestrian", "bus_stop", "billboard",
 ]
+#: minimum triangle count per prop category (keeps the detailed remodel from
+#: silently regressing to blocky placeholder geometry)
+PROP_TRI_FLOOR = {"item": 300, "hat": 300, "decor": 400}
 
 FORMAL_VEHICLES = {
     "road_bike": {"displayName": "追风公路车", "wheelRadius": 0.34, "wheelbase": 1.10},
@@ -65,18 +70,29 @@ MIN_HAND_LATERAL = 0.12
 LOOP_CLOSURE_TOLERANCE = 1e-3
 MIN_BLENDED_VERTICES = 40
 
+#: dense trigger layout agreed for the remodeled tracks (08-modeling-optimization.md)
+TRACK_TRIGGER_COUNTS = {"BOOST_PAD": 6, "JUMP_RAMP": 3, "ITEM_BOX": 12, "CROSSWIND_ZONE": 3}
+TRACK_LENGTH_RANGE = (950.0, 1050.0)
+TRACK_STATIC_TRI_LIMIT = 70000
+
 FORMAL_TRACKS = {
     "sunny_seaside": {
         "displayName": "阳光海滨环道",
         "skyPreset": "sunny_day",
-        "windCount": 1,
-        "decor": ["beach_umbrella", "lamp_post", "spectator_stand", "tree_palm"],
+        "decor": [
+            "beach_umbrella", "cloud", "lamp_post", "lifeguard_tower",
+            "rock", "sailboat", "spectator_stand", "tree_palm",
+        ],
+        "animated": {"sailboat": "bob", "cloud": "drift"},
     },
     "neon_city": {
         "displayName": "霓虹都市立交",
         "skyPreset": "neon_night",
-        "windCount": 2,
-        "decor": ["lamp_post", "neon_sign", "spectator_stand", "tree_pine"],
+        "decor": [
+            "billboard", "bus_stop", "car", "lamp_post",
+            "neon_sign", "pedestrian", "spectator_stand", "tree_pine",
+        ],
+        "animated": {"car": "drive", "pedestrian": "wave"},
     },
 }
 
@@ -90,19 +106,27 @@ STANDARD_ANIMATIONS = {
 }
 
 PROP_SPECS = {
-    "item_box": {"origin": "center", "budget": 1500},
-    "item_banana": {"origin": "bottom", "budget": 1500},
-    "item_cone": {"origin": "bottom", "budget": 1500},
-    "hat_crown": {"origin": "bottom", "budget": 1200},
-    "hat_cap": {"origin": "bottom", "budget": 1200},
-    "hat_helmet": {"origin": "bottom", "budget": 1200},
-    "hat_bunny": {"origin": "bottom", "budget": 1200},
-    "tree_palm": {"origin": "bottom", "budget": 3000},
-    "tree_pine": {"origin": "bottom", "budget": 3000},
-    "lamp_post": {"origin": "bottom", "budget": 3000},
-    "beach_umbrella": {"origin": "bottom", "budget": 3000},
-    "spectator_stand": {"origin": "bottom", "budget": 3000},
-    "neon_sign": {"origin": "bottom", "budget": 3000},
+    "item_box": {"origin": "center", "budget": 1500, "floor": PROP_TRI_FLOOR["item"]},
+    "item_banana": {"origin": "bottom", "budget": 1500, "floor": PROP_TRI_FLOOR["item"]},
+    "item_cone": {"origin": "bottom", "budget": 1500, "floor": PROP_TRI_FLOOR["item"]},
+    "hat_crown": {"origin": "bottom", "budget": 1200, "floor": PROP_TRI_FLOOR["hat"]},
+    "hat_cap": {"origin": "bottom", "budget": 1200, "floor": PROP_TRI_FLOOR["hat"]},
+    "hat_helmet": {"origin": "bottom", "budget": 1200, "floor": PROP_TRI_FLOOR["hat"]},
+    "hat_bunny": {"origin": "bottom", "budget": 1200, "floor": PROP_TRI_FLOOR["hat"]},
+    "tree_palm": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "tree_pine": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "lamp_post": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "beach_umbrella": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "spectator_stand": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "neon_sign": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "sailboat": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "rock": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "lifeguard_tower": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "cloud": {"origin": "center", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "car": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "pedestrian": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"], "parts": ["pedestrian", "Arm"]},
+    "bus_stop": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"]},
+    "billboard": {"origin": "bottom", "budget": 3000, "floor": PROP_TRI_FLOOR["decor"], "emissive": True},
 }
 
 
@@ -255,14 +279,56 @@ def glb_triangle_count(doc: dict) -> int:
 
 
 def glb_bbox(doc: dict):
-    """Return (min, max) across POSITION accessor bounds for all primitives."""
+    """Return (min, max) across POSITION accessor bounds in world space.
+
+    Node transforms matter for multi-part props (e.g. a separately pivoted
+    arm), so the accessor bounds are transformed by the node chain.
+    """
+    nodes = doc.get("nodes", [])
+    parents = glb_parent_map(doc)
+
+    def quat_rotate(q, v):
+        x, y, z, w = q
+        vx, vy, vz = v
+        tx = 2.0 * (y * vz - z * vy)
+        ty = 2.0 * (z * vx - x * vz)
+        tz = 2.0 * (x * vy - y * vx)
+        return (
+            vx + w * tx + (y * tz - z * ty),
+            vy + w * ty + (z * tx - x * tz),
+            vz + w * tz + (x * ty - y * tx),
+        )
+
+    def world_point(index: int, point):
+        chain = []
+        while index is not None:
+            chain.append(index)
+            index = parents.get(index)
+        vec = list(point)
+        for node_index in chain:
+            node = nodes[node_index]
+            scale = node.get("scale", [1.0, 1.0, 1.0])
+            vec = [vec[i] * scale[i] for i in range(3)]
+            vec = list(quat_rotate(node.get("rotation", [0.0, 0.0, 0.0, 1.0]), vec))
+            translation = node.get("translation", [0.0, 0.0, 0.0])
+            vec = [vec[i] + translation[i] for i in range(3)]
+        return vec
+
     mins, maxs = [], []
-    for mesh in doc.get("meshes", []):
-        for prim in mesh.get("primitives", []):
+    for index, node in enumerate(nodes):
+        mesh_index = node.get("mesh")
+        if mesh_index is None:
+            continue
+        for prim in doc["meshes"][mesh_index].get("primitives", []):
             acc = doc["accessors"][prim["attributes"]["POSITION"]]
-            if "min" in acc and "max" in acc:
-                mins.append(acc["min"])
-                maxs.append(acc["max"])
+            if "min" not in acc or "max" not in acc:
+                continue
+            lo, hi = acc["min"], acc["max"]
+            for cx in (lo[0], hi[0]):
+                for cy in (lo[1], hi[1]):
+                    for cz in (lo[2], hi[2]):
+                        mins.append(world_point(index, (cx, cy, cz)))
+                        maxs.append(world_point(index, (cx, cy, cz)))
     if not mins:
         return None, None
     mn = [min(v[i] for v in mins) for i in range(3)]
@@ -646,7 +712,7 @@ def test_props(runner: TestRunner, tmp: Path) -> None:
         code, out = run_blender(
             blend,
             SCRIPTS_DIR / "export_prop.py",
-            ["--id", prop_id, "--out", str(out_dir)],
+            ["--id", prop_id, "--origin", spec["origin"], "--out", str(out_dir)],
         )
         glb_path = out_dir / f"{prop_id}.glb"
         runner.check(
@@ -667,15 +733,22 @@ def test_props(runner: TestRunner, tmp: Path) -> None:
         )
         tris = glb_triangle_count(doc)
         runner.check(
-            f"prop {prop_id}: {tris} tris <= budget {spec['budget']}",
-            0 < tris <= spec["budget"],
+            f"prop {prop_id}: {spec['floor']} <= {tris} tris <= budget {spec['budget']}",
+            spec["floor"] <= tris <= spec["budget"],
             str(tris),
         )
-        if prop_id == "neon_sign":
+        if spec.get("emissive") or prop_id == "neon_sign":
             runner.check(
-                "prop neon_sign: includes MAT_Emissive_Trim glow panels",
+                f"prop {prop_id}: includes MAT_Emissive_Trim glow panels",
                 "MAT_Emissive_Trim" in glb_material_names(doc),
                 str(glb_material_names(doc)),
+            )
+        if spec.get("parts"):
+            node_names = {n.get("name") for n in doc.get("nodes", [])}
+            runner.check(
+                f"prop {prop_id}: separate parts {spec['parts']}",
+                all(part in node_names for part in spec["parts"]),
+                str(sorted(n for n in node_names if n)),
             )
         mn, mx = glb_bbox(doc)
         if mn is None:
@@ -851,6 +924,32 @@ def test_formal_vehicle_motion(runner: TestRunner, tmp: Path) -> None:
             )
 
 
+def test_prop_quality(runner: TestRunner, tmp: Path) -> None:
+    """Every prop shell is closed and faces outward (back-face culling is on at runtime)."""
+    runner.section("Props: closed, outward-facing shells")
+    for prop_id in PROP_IDS:
+        blend = PROPS_DIR / f"{prop_id}.blend"
+        if not blend.exists():
+            runner.check(f"prop {prop_id}: .blend exists", False)
+            continue
+        code, out = run_blender(blend, SCRIPTS_DIR / "inspect_prop.py", [])
+        report = _inspect_json(out)
+        if not runner.check(
+            f"prop {prop_id}: inspect_prop.py reports JSON",
+            code == 0 and report is not None,
+            out[-700:],
+        ):
+            continue
+        objects = report.get("objects", {})
+        inverted = {name: r["invertedIslands"] for name, r in objects.items() if r["invertedIslands"]}
+        open_islands = {name: r["openIslands"] for name, r in objects.items() if r["openIslands"]}
+        runner.check(
+            f"prop {prop_id}: every shell is closed and faces outward",
+            bool(objects) and not inverted and not open_islands,
+            f"inverted={inverted} open={open_islands}",
+        )
+
+
 def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
     runner.section("Positive export: formal tracks (sunny_seaside / neon_city)")
     for track_id, spec in FORMAL_TRACKS.items():
@@ -882,8 +981,8 @@ def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
             f"{meta.get('displayName')} {meta.get('skyPreset')} hidden={meta.get('hiddenInLobby')}",
         )
         runner.check(
-            f"formal track {track_id}: length 900-1500m, uniform samples",
-            900.0 <= total_length <= 1500.0
+            f"formal track {track_id}: length {TRACK_LENGTH_RANGE[0]:.0f}-{TRACK_LENGTH_RANGE[1]:.0f}m, uniform samples",
+            TRACK_LENGTH_RANGE[0] <= total_length <= TRACK_LENGTH_RANGE[1]
             and len(samples) == meta.get("sampleCount")
             and abs(meta["sampleStep"] * meta["sampleCount"] - total_length) <= 1e-3,
             f"length={total_length} count={len(samples)}",
@@ -902,26 +1001,34 @@ def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
             by_type.setdefault(trig.get("type", ""), []).append(trig)
         checkpoints = sorted(by_type.get("CHECKPOINT", []), key=lambda t: t.get("order", 0))
         runner.check(
-            f"formal track {track_id}: triggers (start/5 checkpoints/3 pads/ramp/boxes/wind)",
+            f"formal track {track_id}: dense triggers (start/5 checkpoints/6 pads/3 ramps/12 boxes/3 wind)",
             len(by_type.get("START_FINISH", [])) == 1
             and [c.get("order") for c in checkpoints] == [1, 2, 3, 4, 5]
             and [c["s"] for c in checkpoints] == sorted(c["s"] for c in checkpoints)
-            and len(by_type.get("BOOST_PAD", [])) == 3
-            and len(by_type.get("JUMP_RAMP", [])) == 1
-            and len(by_type.get("CROSSWIND_ZONE", [])) == spec["windCount"]
-            and len(by_type.get("ITEM_BOX", [])) == 8,
+            and all(len(by_type.get(kind, [])) == count for kind, count in TRACK_TRIGGER_COUNTS.items()),
             str({k: len(v) for k, v in by_type.items()}),
         )
         instances = meta.get("instances", {})
         runner.check(
             f"formal track {track_id}: themed decor instances",
-            sorted(instances) == spec["decor"]
+            sorted(instances) == sorted(spec["decor"])
+            and all(len(group) >= 1 for group in instances.values())
             and all(
                 all(c > 0 for c in inst["scale"])
                 for group in instances.values()
                 for inst in group
             ),
             str({k: len(v) for k, v in instances.items()}),
+        )
+        anim_kinds = {
+            prop_id: sorted({inst.get("anim", {}).get("kind") for inst in group if inst.get("anim")})
+            for prop_id, group in instances.items()
+        }
+        runner.check(
+            f"formal track {track_id}: animated decor {spec['animated']}",
+            all(anim_kinds.get(prop_id) == [kind] for prop_id, kind in spec["animated"].items())
+            and all(len(group) >= 1 for group in instances.values()),
+            str({k: v for k, v in anim_kinds.items() if v}),
         )
         gltf = read_glb(glb_path)
         runner.check(
@@ -935,8 +1042,8 @@ def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
         )
         tris = glb_triangle_count(gltf)
         runner.check(
-            f"formal track {track_id}: {tris} tris < 35000",
-            0 < tris < 35000,
+            f"formal track {track_id}: {tris} tris <= {TRACK_STATIC_TRI_LIMIT}",
+            0 < tris <= TRACK_STATIC_TRI_LIMIT,
             str(tris),
         )
 
@@ -1113,6 +1220,7 @@ def main() -> int:
         test_formal_vehicle_motion(runner, tmp)
         test_formal_tracks(runner, tmp)
         test_props(runner, tmp)
+        test_prop_quality(runner, tmp)
         test_negatives(runner, tmp)
 
     print()
