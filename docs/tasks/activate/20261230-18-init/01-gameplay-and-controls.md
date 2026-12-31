@@ -85,7 +85,7 @@
 
 ---
 
-## 4. 双端操控设计（PC 键盘 + 手机浏览器横屏触屏）
+## 4. 双端操控设计（PC 键盘 + 手机浏览器触屏，横屏 / 竖屏自适应）
 
 ### 4.1 统一输入抽象层（前后端一致）
 无论 PC 还是手机，客户端采集后全部归一化为同一份轻量结构体发给服务端：
@@ -116,7 +116,7 @@ export interface PlayerInput {
 
 ### 4.3 手机浏览器触屏交互规范（重点针对 iOS Safari / Android Chrome 优化）
 
-#### 屏幕布局（强制建议横屏，竖屏给优雅的旋转引导蒙层）
+#### 屏幕布局（横屏 / 竖屏自适应，无强制旋转蒙层）
 ```text
 ┌──────────────────────────────────────────────────────────┐
 │ [1st / 8]  [圈数 2/3]   [道具槽 Icon]   [迷你地图]  [⚙️]  │  ← 顶部轻量 HUD（不遮挡视线）
@@ -132,6 +132,10 @@ export interface PlayerInput {
 └──────────────────────────────────────────────────────────┘
 ```
 
+- **竖屏布局**（`@media (orientation: portrait)`）：顶部第一行为名次/圈数/速度 + 道具槽 + 设置，第二行为居中氮气条与状态胶囊，迷你地图固定在右上；底部左右拇指区仍为左转向、右刹车/道具/冲刺，按键尺寸用 `clamp()` 随视口宽度缩放（320px 宽起互不重叠），竖屏竞速时隐藏“已连接”胶囊以免压住道具键。
+- **竖屏相机**（`cameraRig.ts`）：垂直 FOV 78°（冲刺 +12°）、机位更高更远且前视更远，补偿竖屏较窄的水平视场；横屏与桌面保持 62°/+12° 与原始机位，大厅俯视轨道在竖屏同步拉远。
+- **横竖屏切换**：画布监听 `orientationchange` / `visualViewport` / `ResizeObserver` 实时重算尺寸，相机 FOV 平滑过渡；移除原“请横屏游玩”旋转引导蒙层。
+
 #### 手机端 7 条必做防踩坑细节
 1. **双模式转向可选（默认大按键，设置可切滑块）**：
    - **默认模式（推荐）**：左下角两个超大分离按钮（`◀` / `▶`，宽度各 ≥ 72px，间距 14px），盲操极稳、不挡画面。
@@ -141,10 +145,10 @@ export interface PlayerInput {
 3. **彻底禁止浏览器默认手势**：
    - 游戏画布与控件容器强制设置 `touch-action: none`、`user-select: none`、`-webkit-touch-callout: none`；阻止双指缩放、长按弹出菜单与下拉刷新。
 4. **视口与刘海屏安全区**：
-   - `index.html` **必须**显式配置 `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">`（否则 iOS Safari 下 `env(safe-area-inset-*)` 恒为 `0px`）；游戏根节点使用 `position: fixed; inset: 0; overflow: hidden;` 与 `100dvh`（动态视口高度），两侧操作按钮应用 `env(safe-area-inset-left)` / `env(safe-area-inset-right)`，避免被 iPhone 灵动岛或底部 Home Bar 挡住。
+   - `index.html` **必须**显式配置 `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">`（否则 iOS Safari 下 `env(safe-area-inset-*)` 恒为 `0px`）；游戏根节点使用 `position: fixed; inset: 0; overflow: hidden;` 跟随 WebView 实际视口（不依赖 `100vw`/`100dvh`），两侧操作按钮应用 `env(safe-area-inset-left)` / `env(safe-area-inset-right)`，避免被 iPhone 灵动岛、底部 Home Bar 或微信横屏安全区挡住。
 5. **触觉与视觉反馈**：
    - Android Chrome 在冲刺、吃道具、撞击时调用 `navigator.vibrate([30])`；iOS Safari 不支持 Vibration API，通过**按钮按下微缩放 + 屏幕边缘闪光 + 清脆音效**补偿手感。
 6. **音频自动解锁**：
    - 手机浏览器禁止页面加载后直接发声，在用户点击「加入房间 / 准备」按钮的用户手势回调内统一调用 `AudioContext.resume()`。
 7. **微信内置浏览器引导**：
-   - 检测到 `MicroMessenger` UA 时顶部/居中弹出醒目引导条，提示用户点击右上角「在默认浏览器（Safari / Chrome）中打开」，避免 iOS 微信内置 WebView 强制竖屏锁死及 WebGL 性能受限。
+   - 检测到 `MicroMessenger` UA 时顶部弹出醒目引导条，提示用户点击右上角「在默认浏览器（Safari / Chrome）中打开」以获得更流畅的全屏体验；微信内置 WebView 中横竖屏均可正常游玩（HUD 会自动避开提示条）。

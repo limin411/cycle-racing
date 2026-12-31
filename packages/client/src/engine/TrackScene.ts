@@ -24,6 +24,7 @@ import {
 } from '@cycle-racing/shared';
 
 import { AssetManager } from './AssetManager';
+import { resolveCameraFov, resolveCameraRig } from './cameraRig';
 import {
   WAVE_AXIS,
   decorInstancePose,
@@ -110,9 +111,6 @@ interface BoxDefinition {
   d: number;
 }
 
-const BASE_FOV = 62;
-const BOOST_FOV = 74;
-
 export function isMobileUserAgent(
   userAgent: string = typeof navigator !== 'undefined' ? navigator.userAgent : '',
 ): boolean {
@@ -179,6 +177,8 @@ export class TrackScene {
   private meta: TrackMeta | null = null;
   private trackRoot: THREE.Object3D | null = null;
   private readonly instancedMeshes: THREE.InstancedMesh[] = [];
+  /** Unlit material for clouds so their undersides stay bright in portrait sky views. */
+  private cloudMaterial: THREE.MeshBasicMaterial | null = null;
   /** Instanced decoration meshes that need per-frame matrix updates (animated instances). */
   private readonly animatedDecor: AnimatedDecorEntry[] = [];
   private readonly decorPosition = new THREE.Vector3();
@@ -272,7 +272,7 @@ export class TrackScene {
     this.container.appendChild(canvas);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(BASE_FOV, 16 / 9, 0.1, 2600);
+    this.camera = new THREE.PerspectiveCamera(resolveCameraFov(16 / 9, false), 16 / 9, 0.1, 2600);
     this.camera.position.copy(this._overviewPos);
     this.camera.lookAt(0, 0, 0);
 
@@ -436,7 +436,11 @@ export class TrackScene {
         if (mesh.isMesh) meshes.push(mesh);
       });
       meshes.forEach((mesh, meshIndex) => {
-        const instanced = new THREE.InstancedMesh(mesh.geometry, mesh.material, instances.length);
+        const material =
+          propId === 'cloud' && !Array.isArray(mesh.material)
+            ? this.getCloudMaterial(mesh.material)
+            : mesh.material;
+        const instanced = new THREE.InstancedMesh(mesh.geometry, material, instances.length);
         instanced.name = `Instanced_${propId}_${mesh.name || meshIndex}`;
         instanced.frustumCulled = false;
         instanced.castShadow = this.quality === 'high';
@@ -775,6 +779,20 @@ export class TrackScene {
       });
   }
 
+  private getCloudMaterial(source: THREE.Material): THREE.Material {
+    if (this.cloudMaterial) return this.cloudMaterial;
+    const standard = source as THREE.MeshStandardMaterial;
+    const material = new THREE.MeshBasicMaterial({
+      map: standard.map ?? null,
+      color: 0xffffff,
+      fog: true,
+    });
+    material.name = 'MAT_CloudUnlit';
+    material.needsUpdate = true;
+    this.cloudMaterial = material;
+    return material;
+  }
+
   /** Re-evaluate every animated decoration instance (bob / drift / drive / wave). */
   private updateDecorAnimation(): void {
     if (this.animatedDecor.length === 0) return;
@@ -1091,15 +1109,16 @@ export class TrackScene {
 
     const focus = targetId ? this.getFocusState(targetId) : null;
     const meta = this.meta;
+    const rig = resolveCameraRig(this.camera.aspect);
 
-    // Boost FOV kick: 62 deg -> 74 deg while sprint-boosting / on a boost pad.
+    // Boost FOV kick (+12 deg); portrait phones start from a wider base rig.
     const boostActive = Boolean(
       focus &&
         (focus.boosting ||
           (focus.boostPadTimer ?? 0) > 0 ||
           (focus.superSprintTimer ?? 0) > 0),
     );
-    const targetFov = boostActive ? BOOST_FOV : BASE_FOV;
+    const targetFov = resolveCameraFov(this.camera.aspect, boostActive);
     const nextFov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-5 * dt));
     if (Math.abs(nextFov - this.camera.fov) > 0.01) {
       this.camera.fov = nextFov;
@@ -1119,21 +1138,21 @@ export class TrackScene {
       if (this.lookBack) {
         this._desired
           .copy(this._pos)
-          .addScaledVector(this._fwd, 4.8)
-          .addScaledVector(this._up, 2.0);
+          .addScaledVector(this._fwd, rig.lookBackAhead)
+          .addScaledVector(this._up, rig.lookBackUp);
         this._lookTarget
           .copy(this._pos)
-          .addScaledVector(this._fwd, -2.0)
-          .addScaledVector(this._up, 0.85);
+          .addScaledVector(this._fwd, rig.lookBackTargetBack)
+          .addScaledVector(this._up, rig.lookBackTargetUp);
       } else {
         this._desired
           .copy(this._pos)
-          .addScaledVector(this._fwd, -5.6)
-          .addScaledVector(this._up, 2.15);
+          .addScaledVector(this._fwd, -rig.chaseBack)
+          .addScaledVector(this._up, rig.chaseUp);
         this._lookTarget
           .copy(this._pos)
-          .addScaledVector(this._fwd, 2.6)
-          .addScaledVector(this._up, 0.85);
+          .addScaledVector(this._fwd, rig.lookAhead)
+          .addScaledVector(this._up, rig.lookUp);
       }
 
       if (previousTarget !== targetId) {
@@ -1158,11 +1177,10 @@ export class TrackScene {
     } else {
       // Sunny lobby/overview: gentle orbit around the centre of the track.
       this.overviewAngle += dt * 0.16;
-      const radius = 150;
       this._overviewPos.set(
-        Math.cos(this.overviewAngle) * radius,
-        118,
-        Math.sin(this.overviewAngle) * radius,
+        Math.cos(this.overviewAngle) * rig.overviewRadius,
+        rig.overviewHeight,
+        Math.sin(this.overviewAngle) * rig.overviewRadius,
       );
       this._cameraSmooth.lerp(this._overviewPos, 1 - Math.exp(-2.5 * dt));
       this.camera.position.copy(this._cameraSmooth);
@@ -1236,6 +1254,8 @@ export class TrackScene {
     this.visualViewport = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.cloudMaterial?.dispose();
+    this.cloudMaterial = null;
     for (const view of this.views.values()) view.dispose();
     this.views.clear();
     this.visualStates.clear();

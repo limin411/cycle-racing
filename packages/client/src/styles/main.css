@@ -571,88 +571,6 @@ body.has-wechat-banner .hud-rank-delta {
 }
 
 /* ==========================================================================
-   Rotate overlay (portrait narrow touch devices)
-   ========================================================================== */
-
-#rotate-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  pointer-events: auto;
-  touch-action: none;
-  background:
-    radial-gradient(circle at 50% 32%, #164878 0%, #0a2340 48%, #040d1a 100%);
-  color: var(--text);
-  text-align: center;
-}
-
-#rotate-overlay.is-visible {
-  display: flex;
-}
-
-.rotate-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  max-width: 320px;
-  animation: rotate-card-in 0.4s ease-out;
-}
-
-@keyframes rotate-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.rotate-icon {
-  width: 96px;
-  height: 96px;
-  color: var(--yellow-300);
-  filter: drop-shadow(0 0 14px rgba(253, 224, 71, 0.5));
-  animation: rotate-phone 2s ease-in-out infinite;
-}
-
-@keyframes rotate-phone {
-  0%,
-  18% {
-    transform: rotate(0deg);
-  }
-  55%,
-  82% {
-    transform: rotate(-90deg);
-  }
-  100% {
-    transform: rotate(-90deg);
-  }
-}
-
-.rotate-title {
-  font-size: clamp(24px, 7vw, 32px);
-  font-weight: 900;
-  letter-spacing: 2px;
-  background: linear-gradient(90deg, #fde047, #fb923c 55%, #38bdf8);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.rotate-sub {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-/* ==========================================================================
    Global connection pill
    ========================================================================== */
 
@@ -662,6 +580,7 @@ body.has-wechat-banner .hud-rank-delta {
   bottom: calc(var(--safe-bottom) + 6px);
   z-index: 55;
   display: inline-flex;
+  transform: translateX(-50%);
   align-items: center;
   gap: 6px;
   max-width: 62vw;
@@ -3150,11 +3069,6 @@ body.is-touch
     min-height: 44px;
     font-size: 15px;
   }
-
-  .rotate-icon {
-    width: 72px;
-    height: 72px;
-  }
 }
 
 /* Narrower phones */
@@ -3528,5 +3442,280 @@ body.is-touch
   .hud-status {
     font-size: 9px;
     padding: 1px 7px;
+  }
+}
+
+/* ==========================================================================
+   Portrait mobile layout (phones + small tablets in portrait)
+   ========================================================================== */
+
+body.has-wechat-banner .global-settings-btn {
+  top: calc(var(--safe-top) + 58px);
+}
+
+@media (orientation: portrait) and (max-width: 1024px) {
+  #race-hud::before {
+    height: 168px;
+    background: linear-gradient(to bottom, rgba(3, 10, 22, 0.74) 0%, rgba(3, 10, 22, 0.3) 58%, transparent 100%);
+  }
+
+  .hud-top {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 6px;
+    padding: calc(var(--safe-top) + 6px) calc(var(--safe-right) + 8px) 0 calc(var(--safe-left) + 8px);
+  }
+
+  .hud-top-left {
+    order: 1;
+    gap: 4px;
+  }
+
+  .hud-top-right {
+    order: 2;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  .hud-top-center {
+    order: 3;
+    flex: 1 0 100%;
+    padding-top: 0;
+    gap: 3px;
+  }
+
+  .hud-chip {
+    min-height: 32px;
+    padding: 3px 8px;
+    border-radius: 11px;
+  }
+
+  .hud-value {
+    font-size: 14px;
+  }
+
+  #hud-speed {
+    font-size: 13px;
+  }
+
+  #hud-boost {
+    width: min(220px, 56vw);
+    min-width: 140px;
+    max-width: 240px;
+    height: 32px;
+    min-height: 32px;
+    padding: 3px 9px;
+    gap: 4px;
+  }
+
+  .hud-boost-text {
+    font-size: 10.5px;
+    min-width: 20px;
+  }
+
+  .hud-item-chip {
+    min-height: 32px;
+    padding: 3px 8px 3px 6px;
+  }
+
+  .hud-item-icon {
+    font-size: 15px;
+  }
+
+  .hud-item-label {
+    font-size: 11px;
+    max-width: 62px;
+  }
+
+  .hud-icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    font-size: 16px;
+  }
+
+  .hud-perf {
+    font-size: 9px;
+    padding: 2px 5px;
+  }
+
+  .hud-status {
+    font-size: 9px;
+    padding: 1px 7px;
+  }
+
+  .hud-minimap {
+    top: calc(var(--safe-top) + 84px);
+    right: calc(var(--safe-right) + 8px);
+    width: 88px;
+    height: 88px;
+    border-radius: 12px;
+  }
+
+  .hud-rank-delta {
+    top: calc(var(--safe-top) + 86px);
+    left: calc(var(--safe-left) + 10px);
+  }
+
+  #toast-banner {
+    top: calc(var(--safe-top) + 180px);
+    max-width: calc(100vw - 24px);
+  }
+
+  .app-ui-root[data-joined='true'][data-role='spectator'] #spectator-banner {
+    top: auto;
+    bottom: calc(var(--safe-bottom) + 18px);
+  }
+
+  .app-ui-root[data-joined='true'][data-role='spectator'] #toast-banner {
+    top: calc(var(--safe-top) + 180px);
+  }
+
+  #settings-drawer {
+    top: calc(var(--safe-top) + 52px);
+    right: calc(var(--safe-right) + 8px);
+    width: min(340px, calc(100vw - 16px));
+    max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 64px);
+  }
+
+  /* Touch controls: scale with viewport width so both thumb clusters fit 320px+ */
+  #mobile-controls {
+    padding: 0 calc(var(--safe-right) + 10px) calc(var(--safe-bottom) + 12px) calc(var(--safe-left) + 10px);
+  }
+
+  .touch-cluster {
+    gap: 8px;
+  }
+
+  .touch-steer-buttons {
+    gap: 10px;
+  }
+
+  .touch-btn.steer-btn {
+    width: clamp(70px, 19vw, 86px);
+    height: clamp(70px, 19vw, 86px);
+    min-width: 0;
+    min-height: 0;
+    border-radius: 24px;
+    font-size: clamp(24px, 7vw, 30px);
+  }
+
+  .touch-cluster-right {
+    grid-template-columns: clamp(58px, 16vw, 76px) clamp(70px, 19.5vw, 90px);
+    grid-template-rows: clamp(58px, 16vw, 72px) clamp(58px, 16vw, 72px);
+    gap: clamp(6px, 1.8vw, 9px);
+  }
+
+  .touch-btn.brake-btn,
+  .touch-btn.item-btn {
+    min-width: 0;
+    min-height: 0;
+    padding: 0 4px;
+    font-size: clamp(13px, 3.6vw, 16px);
+    border-radius: 18px;
+  }
+
+  .touch-btn.boost-btn {
+    min-width: 0;
+    min-height: 0;
+    padding: 0 4px;
+    font-size: clamp(15px, 4vw, 18px);
+    border-radius: 22px;
+  }
+
+  .touch-joystick {
+    width: clamp(112px, 31vw, 138px);
+    height: clamp(112px, 31vw, 138px);
+  }
+
+  .touch-stick-knob,
+  #touch-stick-knob {
+    width: clamp(46px, 12.5vw, 58px);
+    height: clamp(46px, 12.5vw, 58px);
+  }
+
+  /* The connected pill is redundant on the portrait race HUD and would sit on the thumb buttons. */
+  .app-ui-root[data-screen='race'][data-joined='true'][data-phase='countdown']
+    #connection-status[data-state='connected'],
+  .app-ui-root[data-screen='race'][data-joined='true'][data-phase='racing']
+    #connection-status[data-state='connected'] {
+    display: none;
+  }
+
+  .app-ui-root[data-joined='true'][data-phase='countdown'] #connection-status:not([data-state='connected']),
+  .app-ui-root[data-joined='true'][data-phase='racing'] #connection-status:not([data-state='connected']) {
+    bottom: calc(var(--safe-bottom) + 170px);
+  }
+
+  /* Keep the HUD clear of the fixed WeChat hint banner (wraps to 2 lines in portrait). */
+  body.has-wechat-banner .hud-top {
+    padding-top: calc(var(--safe-top) + 46px);
+  }
+
+  body.has-wechat-banner .hud-minimap {
+    top: calc(var(--safe-top) + 124px);
+  }
+
+  body.has-wechat-banner .hud-rank-delta {
+    top: calc(var(--safe-top) + 126px);
+  }
+
+  body.has-wechat-banner #toast-banner {
+    top: calc(var(--safe-top) + 220px);
+  }
+
+  body.has-wechat-banner .app-ui-root[data-joined='true'][data-role='spectator'] #toast-banner {
+    top: calc(var(--safe-top) + 220px);
+  }
+
+  body.has-wechat-banner #settings-drawer {
+    top: calc(var(--safe-top) + 92px);
+  }
+}
+
+/* Extra-narrow portrait phones (320–340px wide): keep chips, item and gear on one row. */
+@media (orientation: portrait) and (max-width: 340px) {
+  .hud-top {
+    padding-left: calc(var(--safe-left) + 5px);
+    padding-right: calc(var(--safe-right) + 5px);
+    column-gap: 3px;
+  }
+
+  .hud-top-left,
+  .hud-top-right {
+    gap: 3px;
+  }
+
+  .hud-chip {
+    padding: 2px 6px;
+    gap: 3px;
+  }
+
+  .hud-value {
+    font-size: 12.5px;
+  }
+
+  #hud-speed {
+    font-size: 12px;
+  }
+
+  .hud-item-chip {
+    padding: 2px 6px 2px 5px;
+  }
+
+  .hud-item-icon {
+    font-size: 13px;
+  }
+
+  .hud-item-label {
+    font-size: 10px;
+    max-width: 46px;
+  }
+
+  .hud-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    font-size: 15px;
   }
 }

@@ -221,7 +221,7 @@ const HAT_LABELS: Record<string, string> = {
 const DEFAULT_LAN_NOTICE =
   '若手机扫码无法访问，请确认手机与电脑连接同一 Wi-Fi，并关闭路由器 AP 隔离 / 允许防火墙放行端口。';
 
-const WECHAT_BANNER_TEXT = '请点击右上角…选择「在浏览器打开」以获得最佳横屏游戏体验';
+const WECHAT_BANNER_TEXT = '请点击右上角…选择「在浏览器打开」以获得更流畅的全屏游戏体验';
 
 const CONNECTION_LABELS: Record<ConnectionState, string> = {
   connecting: '连接中…',
@@ -412,19 +412,6 @@ function configKey(config: RoomConfig): string {
 }
 
 const SHELL_HTML = `
-<div id="rotate-overlay" class="rotate-overlay" role="dialog" aria-modal="true" aria-label="请横屏游玩">
-  <div class="rotate-card">
-    <svg class="rotate-icon" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-      <rect x="40" y="14" width="40" height="72" rx="9" fill="none" stroke="currentColor" stroke-width="5"></rect>
-      <circle cx="60" cy="76" r="3.5" fill="currentColor"></circle>
-      <path d="M94 30 A 44 44 0 0 1 102 66" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"></path>
-      <path d="M102 66 l -11 -2 l 6 -10 z" fill="currentColor"></path>
-    </svg>
-    <div class="rotate-title">请横屏游玩</div>
-    <div class="rotate-sub">将手机横置，获得最佳街机赛车视野</div>
-  </div>
-</div>
-
 <div id="connection-status" class="connection-status" data-state="connecting" role="status" aria-live="polite">
   <span class="conn-dot" aria-hidden="true"></span>
   <span id="connection-status-text">连接中…</span>
@@ -467,7 +454,7 @@ const SHELL_HTML = `
     </div>
 
     <button type="button" class="btn btn-primary btn-join" data-testid="join-btn">加入房间</button>
-    <p class="join-tip">局域网联机 · 最多 8 人同场 · 手机建议横屏游玩</p>
+    <p class="join-tip">局域网联机 · 最多 8 人同场 · 手机横竖屏均可游玩</p>
   </div>
 </section>
 
@@ -780,7 +767,6 @@ export class AppUI {
   private wechatOriginalDisplay: string | null = null;
 
   // DOM refs (built in buildDom)
-  private rotateOverlay!: HTMLElement;
   private connectionStatusEl!: HTMLElement;
   private connectionStatusText!: HTMLElement;
 
@@ -917,7 +903,6 @@ export class AppUI {
 
     this.initListeners();
     this.refreshTouchMode();
-    this.updateOrientationState();
     this.syncSettingsUi();
     this.setConnectionState('connecting');
     this.updateRootState();
@@ -1279,7 +1264,6 @@ export class AppUI {
       'steerMode',
       'boosting',
       'posture',
-      'portrait',
     ] as const;
     for (const key of dataKeys) delete this.root.dataset[key];
     this.root.innerHTML = '';
@@ -1334,7 +1318,6 @@ export class AppUI {
 
     this.root.insertAdjacentHTML('beforeend', SHELL_HTML);
 
-    this.rotateOverlay = requireEl<HTMLElement>(this.root, '#rotate-overlay');
     this.connectionStatusEl = requireEl<HTMLElement>(this.root, '#connection-status');
     this.connectionStatusText = requireEl<HTMLElement>(this.root, '#connection-status-text');
 
@@ -1500,13 +1483,11 @@ export class AppUI {
   private readonly onWindowResize = (): void => {
     if (this.disposed) return;
     this.refreshTouchMode();
-    this.updateOrientationState();
   };
 
   private readonly onWindowOrientationChange = (): void => {
     if (this.disposed) return;
     this.refreshTouchMode();
-    this.updateOrientationState();
   };
 
   private readonly onDocumentKeyDown = (event: KeyboardEvent): void => {
@@ -2647,18 +2628,5 @@ export class AppUI {
     this.isTouch = touch;
     if (document.body) document.body.classList.toggle('is-touch', touch);
     this.root.dataset.touch = touch ? 'true' : 'false';
-  }
-
-  private updateOrientationState(): void {
-    this.refreshTouchMode();
-    const isPortrait =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(orientation: portrait)').matches
-        : window.innerHeight > window.innerWidth;
-    const narrow = window.innerWidth <= 900;
-    const touch = this.isTouch || this.isMobile || this.device === 'mobile';
-    const show = touch && isPortrait && narrow;
-    this.rotateOverlay.classList.toggle('is-visible', show);
-    this.root.dataset.portrait = show ? 'true' : 'false';
   }
 }
