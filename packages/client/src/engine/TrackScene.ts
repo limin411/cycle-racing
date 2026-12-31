@@ -23,6 +23,7 @@ import {
   type WorldHazard,
 } from '@cycle-racing/shared';
 
+import { nextPixelRatio } from './adaptiveQuality';
 import { AssetManager } from './AssetManager';
 import { resolveCameraFov, resolveCameraRig } from './cameraRig';
 import {
@@ -31,7 +32,7 @@ import {
   decorWaveAngle,
   isAnimatedInstance,
 } from './decorAnimation';
-import { resolveSkyPreset } from './skyPresets';
+import { resolveSkyPreset, type SkyPresetConfig } from './skyPresets';
 import { VehicleView, type VehicleVisualState } from './VehicleView';
 
 export type QualityTier = 'high' | 'medium' | 'low';
@@ -119,37 +120,87 @@ export function isMobileUserAgent(
   );
 }
 
-/** Auto-select quality tier from UA + CPU core count (PC -> high, phones medium/low). */
+/** Auto-select quality tier from UA (PC -> high; phones default to full-effects medium). */
 export function autoDetectQuality(): QualityTier {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const mobile = isMobileUserAgent(ua);
-  const cores =
-    typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
-      ? navigator.hardwareConcurrency
-      : 4;
-  if (!mobile) return 'high';
-  return cores >= 6 ? 'medium' : 'low';
+  // Phones default to the full-effects medium tier; the renderer adapts its
+  // pixel ratio automatically if the frame rate drops (low tier stays selectable).
+  return mobile ? 'medium' : 'high';
 }
 
 const SKY_VERTEX_SHADER = /* glsl */ `
-varying vec3 vWorldPosition;
+varying vec3 vSkyDirection;
 void main() {
-  vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-  vWorldPosition = worldPosition.xyz;
+  vSkyDirection = position;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
 const SKY_FRAGMENT_SHADER = /* glsl */ `
 uniform vec3 topColor;
+uniform vec3 midColor;
+uniform vec3 horizonColor;
 uniform vec3 bottomColor;
+uniform vec3 sunColor;
+uniform vec3 sunDirection;
+uniform float sunGlow;
 uniform float offset;
 uniform float exponent;
-varying vec3 vWorldPosition;
+uniform float starIntensity;
+varying vec3 vSkyDirection;
+
+float skyHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
 void main() {
-  float h = normalize(vWorldPosition + vec3(0.0, offset, 0.0)).y;
+  vec3 dir = normalize(vSkyDirection + vec3(0.0, offset, 0.0));
+  float h = dir.y;
   float blend = pow(max(h, 0.0), exponent);
-  gl_FragColor = vec4(mix(bottomColor, topColor, blend), 1.0);
+  vec3 sky = mix(horizonColor, midColor, smoothstep(0.0, 0.45, blend));
+  sky = mix(sky, topColor, smoothstep(0.42, 1.0, blend));
+  sky = mix(bottomColor, sky, smoothstep(-0.1, 0.03, h));
+  vec3 toSun = normalize(sunDirection);
+  float sunAmt = pow(max(dot(dir, toSun), 0.0), sunGlow);
+  sky += sunColor * sunAmt * 0.9;
+  if (starIntensity > 0.001 && h > 0.03) {
+    vec2 grid = vec2(atan(dir.z, dir.x) * 220.0, asin(clamp(h, -1.0, 1.0)) * 220.0);
+    vec2 cell = floor(grid);
+    vec2 local = fract(grid) - 0.5;
+    float star = skyHash(cell);
+    float sparkle = step(0.996, star) * smoothstep(0.16, 0.0, length(local));
+    sky += vec3(0.78, 0.88, 1.0) * sparkle * starIntensity * smoothstep(0.04, 0.32, h);
+  }
+  gl_FragColor = vec4(sky, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** Linear-HDR sky variant baked into the PMREM environment map (no tone mapping). */
+const ENV_SKY_FRAGMENT_SHADER = /* glsl */ `
+uniform vec3 topColor;
+uniform vec3 midColor;
+uniform vec3 horizonColor;
+uniform vec3 bottomColor;
+uniform vec3 sunColor;
+uniform vec3 sunDirection;
+uniform float sunGlow;
+uniform float offset;
+uniform float exponent;
+varying vec3 vSkyDirection;
+void main() {
+  vec3 dir = normalize(vSkyDirection + vec3(0.0, offset, 0.0));
+  float h = dir.y;
+  float blend = pow(max(h, 0.0), exponent);
+  vec3 sky = mix(horizonColor, midColor, smoothstep(0.0, 0.45, blend));
+  sky = mix(sky, topColor, smoothstep(0.42, 1.0, blend));
+  sky = mix(bottomColor, sky, smoothstep(-0.1, 0.03, h));
+  vec3 toSun = normalize(sunDirection);
+  float sunAmt = pow(max(dot(dir, toSun), 0.0), sunGlow);
+  sky += sunColor * sunAmt * 4.0;
+  gl_FragColor = vec4(sky, 1.0);
 }
 `;
 
@@ -210,6 +261,14 @@ export class TrackScene {
   private readonly skyMaterial: THREE.ShaderMaterial;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly dirLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
+  private readonly sunOffset = new THREE.Vector3(-44, 54, 38);
+  private envTarget: THREE.WebGLRenderTarget | null = null;
+  private envPreset: string | null = null;
+  private pmremGenerator: THREE.PMREMGenerator | null = null;
+  private pixelRatioCap = 1.5;
+  private adaptiveTimer = 0;
+  private adaptiveEnabled = false;
 
   private readonly views = new Map<string, VehicleView>();
   private readonly visualStates = new Map<string, VehicleVisualState>();
@@ -259,10 +318,13 @@ export class TrackScene {
       antialias: this.quality !== 'low',
       powerPreference: 'high-performance',
     });
-    this.renderer.shadowMap.enabled = this.quality === 'high';
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.enabled = this.quality !== 'low';
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     this.renderer.setClearColor(0x8fc7f0, 1);
+    this.adaptiveEnabled = this.isMobile;
     const canvas = this.renderer.domElement;
     canvas.style.display = 'block';
     canvas.style.width = '100%';
@@ -276,14 +338,20 @@ export class TrackScene {
     this.camera.position.copy(this._overviewPos);
     this.camera.lookAt(0, 0, 0);
 
-    // Sky gradient dome (sunny day palette, BackSide ShaderMaterial).
+    // Sky gradient dome (4-stop sky + sun glow + optional stars).
     this.skyGeometry = new THREE.SphereGeometry(900, 24, 12);
     this.skyMaterial = new THREE.ShaderMaterial({
       uniforms: {
-        topColor: { value: new THREE.Color(0x3f8fe0) },
-        bottomColor: { value: new THREE.Color(0xdaf0ff) },
+        topColor: { value: new THREE.Color(0x1e80ec) },
+        midColor: { value: new THREE.Color(0x57b6ff) },
+        horizonColor: { value: new THREE.Color(0xbfe8ff) },
+        bottomColor: { value: new THREE.Color(0xe4f4ff) },
+        sunColor: { value: new THREE.Color(0xfff0d5) },
+        sunDirection: { value: new THREE.Vector3(-0.55, 0.68, 0.48) },
+        sunGlow: { value: 10 },
         offset: { value: 30 },
-        exponent: { value: 0.65 },
+        exponent: { value: 0.72 },
+        starIntensity: { value: 0 },
       },
       vertexShader: SKY_VERTEX_SHADER,
       fragmentShader: SKY_FRAGMENT_SHADER,
@@ -296,24 +364,31 @@ export class TrackScene {
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
 
-    this.hemiLight = new THREE.HemisphereLight(0xdff3ff, 0x4d6b3c, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xe6f5ff, 0x5c7a4c, 0.55);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xfff3d6, 2.4);
-    this.dirLight.position.set(40, 90, 30);
-    this.dirLight.castShadow = this.quality === 'high';
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight = new THREE.DirectionalLight(0xfff0d4, 2.7);
+    this.dirLight.position.set(-44, 54, 38);
+    this.dirLight.castShadow = this.quality !== 'low';
+    const shadowSize = this.quality === 'high' ? 2048 : 1024;
+    this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.dirLight.shadow.camera.left = -28;
     this.dirLight.shadow.camera.right = 28;
     this.dirLight.shadow.camera.top = 28;
     this.dirLight.shadow.camera.bottom = -28;
-    this.dirLight.shadow.camera.near = 1;
-    this.dirLight.shadow.camera.far = 240;
+    this.dirLight.shadow.camera.near = 10;
+    this.dirLight.shadow.camera.far = 180;
     this.dirLight.shadow.camera.updateProjectionMatrix();
-    this.dirLight.shadow.bias = -0.0006;
-    this.dirLight.shadow.normalBias = 0.02;
+    this.dirLight.shadow.bias = -0.0003;
+    this.dirLight.shadow.normalBias = 0.05;
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
+
+    this.fillLight = new THREE.DirectionalLight(0xa9d4ff, 0.45);
+    this.fillLight.position.set(40, 30, -50);
+    this.fillLight.castShadow = false;
+    this.scene.add(this.fillLight);
+    this.scene.add(this.fillLight.target);
 
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', this.onResizeBound);
@@ -353,14 +428,23 @@ export class TrackScene {
   /** Apply the theme sky/lighting preset (sunny day vs neon night). */
   private applySkyPreset(preset: string | undefined): void {
     const config = resolveSkyPreset(preset);
-    const night = config.key === 'neon_night';
     this.skyPreset = config.key;
-    const fogChanged = night ? !this.scene.fog : Boolean(this.scene.fog);
-    this.skyMaterial.uniforms.topColor.value.setHex(config.skyTop);
-    this.skyMaterial.uniforms.bottomColor.value.setHex(config.skyBottom);
-    this.skyMaterial.uniforms.offset.value = config.skyOffset;
-    this.skyMaterial.uniforms.exponent.value = config.skyExponent;
+    const fogChanged = Boolean(this.scene.fog) !== (config.fogColor !== null);
+    const u = this.skyMaterial.uniforms;
+    u.topColor.value.setHex(config.skyTop);
+    u.midColor.value.setHex(config.skyMid);
+    u.horizonColor.value.setHex(config.skyHorizon);
+    u.bottomColor.value.setHex(config.skyBottom);
+    u.sunColor.value.setHex(config.sunColor);
+    u.sunDirection.value
+      .set(config.sunDirection[0], config.sunDirection[1], config.sunDirection[2])
+      .normalize();
+    u.sunGlow.value = config.sunGlow;
+    u.offset.value = config.skyOffset;
+    u.exponent.value = config.skyExponent;
+    u.starIntensity.value = config.starIntensity;
     this.renderer.setClearColor(config.clearColor, 1);
+    this.renderer.toneMappingExposure = config.exposure;
     if (config.fogColor !== null) {
       this.scene.fog = new THREE.FogExp2(config.fogColor, config.fogDensity);
     } else {
@@ -371,6 +455,19 @@ export class TrackScene {
     this.hemiLight.intensity = config.hemiIntensity;
     this.dirLight.color.setHex(config.dirColor);
     this.dirLight.intensity = config.dirIntensity;
+    this.fillLight.color.setHex(config.fillColor);
+    this.fillLight.intensity = config.fillIntensity;
+    this.sunOffset
+      .set(config.sunDirection[0], config.sunDirection[1], config.sunDirection[2])
+      .normalize()
+      .multiplyScalar(80);
+    this.dirLight.position.copy(this.sunOffset);
+    this.dirLight.target.position.set(0, 0, 0);
+    this.dirLight.target.updateMatrixWorld();
+    this.fillLight.position.set(40, 30, -50);
+    this.fillLight.target.position.set(0, 0, 0);
+    this.fillLight.target.updateMatrixWorld();
+    this.rebuildEnvironment(config);
     if (fogChanged) {
       this.scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
@@ -378,6 +475,53 @@ export class TrackScene {
         const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const material of materials) if (material) material.needsUpdate = true;
       });
+    }
+  }
+
+  /** Bake the current sky gradient into a PMREM environment for soft reflections/IBL. */
+  private rebuildEnvironment(config: SkyPresetConfig): void {
+    this.scene.environmentIntensity = config.envIntensity;
+    if (this.envPreset === config.key && this.envTarget) return;
+    try {
+      if (!this.pmremGenerator) {
+        this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      }
+      const envScene = new THREE.Scene();
+      const geometry = new THREE.SphereGeometry(10, 24, 12);
+      const material = new THREE.ShaderMaterial({
+        uniforms: {
+          topColor: { value: new THREE.Color(config.skyTop) },
+          midColor: { value: new THREE.Color(config.skyMid) },
+          horizonColor: { value: new THREE.Color(config.skyHorizon) },
+          bottomColor: { value: new THREE.Color(config.skyBottom) },
+          sunColor: { value: new THREE.Color(config.sunColor) },
+          sunDirection: {
+            value: new THREE.Vector3(
+              config.sunDirection[0],
+              config.sunDirection[1],
+              config.sunDirection[2],
+            ).normalize(),
+          },
+          sunGlow: { value: config.sunGlow },
+          offset: { value: config.skyOffset },
+          exponent: { value: config.skyExponent },
+        },
+        vertexShader: SKY_VERTEX_SHADER,
+        fragmentShader: ENV_SKY_FRAGMENT_SHADER,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+      });
+      envScene.add(new THREE.Mesh(geometry, material));
+      const target = this.pmremGenerator.fromScene(envScene, 0.04);
+      geometry.dispose();
+      material.dispose();
+      this.envTarget?.dispose();
+      this.envTarget = target;
+      this.envPreset = config.key;
+      this.scene.environment = target.texture;
+    } catch (error) {
+      console.warn('[TrackScene] environment map unavailable', error);
     }
   }
 
@@ -964,13 +1108,24 @@ export class TrackScene {
     this.quality = tier;
     const mobileCap = this.isMobile ? 1.5 : 2.0;
     const cap = tier === 'low' ? 1.0 : tier === 'medium' ? 1.5 : mobileCap;
+    this.pixelRatioCap = cap;
+    this.adaptiveTimer = 0;
     const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     this.renderer.setPixelRatio(Math.min(deviceDpr, cap));
 
-    const shadowEnabled = tier === 'high';
+    // Medium (default on phones) and High both render real directional shadows
+    // and full palette details; only Low disables shadows/detail noise.
+    const shadowEnabled = tier !== 'low';
     const shadowChanged = this.renderer.shadowMap.enabled !== shadowEnabled;
     this.renderer.shadowMap.enabled = shadowEnabled;
     this.dirLight.castShadow = shadowEnabled;
+    const shadowSize = tier === 'high' ? 2048 : 1024;
+    if (this.dirLight.shadow.mapSize.x !== shadowSize) {
+      this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
+      this.dirLight.shadow.map?.dispose();
+      this.dirLight.shadow.map = null;
+    }
+    this.assetManager.setPaletteDetailEnabled(tier !== 'low');
 
     for (const instanced of this.instancedMeshes) instanced.castShadow = shadowEnabled;
     if (this.boxInstanced) this.boxInstanced.castShadow = shadowEnabled;
@@ -1168,14 +1323,25 @@ export class TrackScene {
       this.camera.lookAt(this._lookSmooth);
       this.lastCameraTargetId = targetId;
 
-      if (this.quality === 'high') {
-        // Keep the 1024x1024 shadow frustum centred around the focus racer.
-        this.dirLight.position.set(this._pos.x + 35, this._pos.y + 65, this._pos.z + 25);
+      if (this.quality !== 'low') {
+        // Keep the soft shadow frustum centred around the focus racer.
+        this.dirLight.position
+          .copy(this._pos)
+          .add(this.sunOffset);
         this.dirLight.target.position.copy(this._pos);
         this.dirLight.target.updateMatrixWorld();
+        this.fillLight.position.set(this._pos.x + 40, this._pos.y + 30, this._pos.z - 50);
+        this.fillLight.target.position.copy(this._pos);
+        this.fillLight.target.updateMatrixWorld();
       }
     } else {
       // Sunny lobby/overview: gentle orbit around the centre of the track.
+      this.dirLight.position.copy(this.sunOffset);
+      this.dirLight.target.position.set(0, 0, 0);
+      this.dirLight.target.updateMatrixWorld();
+      this.fillLight.position.set(40, 30, -50);
+      this.fillLight.target.position.set(0, 0, 0);
+      this.fillLight.target.updateMatrixWorld();
       this.overviewAngle += dt * 0.16;
       this._overviewPos.set(
         Math.cos(this.overviewAngle) * rig.overviewRadius,
@@ -1212,11 +1378,28 @@ export class TrackScene {
     this.elapsed += dt;
 
     this.assetManager.scrollBoostPads(dt, 1.25);
+    this.assetManager.setPaletteTime(this.elapsed);
     this.updateVehicles(dt);
     this.updateMagnetLine();
     this.updateBoxMatrices(this.elapsed);
     this.updateDecorAnimation();
     this.updateCamera(dt);
+
+    // Phones keep full effects and adapt render resolution instead of dropping
+    // shadow/material quality when the frame rate dips.
+    if (this.adaptiveEnabled && typeof dtOverride !== 'number') {
+      this.adaptiveTimer += dt;
+      if (this.adaptiveTimer >= 2) {
+        this.adaptiveTimer = 0;
+        const current = this.renderer.getPixelRatio();
+        const next = nextPixelRatio({ current, fps: this.fpsSmooth, cap: this.pixelRatioCap });
+        if (Math.abs(next - current) > 0.01) {
+          this.renderer.setPixelRatio(next);
+          this.resize();
+        }
+      }
+    }
+
     this.renderer.render(this.scene, this.camera);
 
     if (typeof window !== 'undefined') {
@@ -1277,6 +1460,13 @@ export class TrackScene {
     this.hemiLight.removeFromParent();
     this.dirLight.removeFromParent();
     this.dirLight.target.removeFromParent();
+    this.fillLight.removeFromParent();
+    this.fillLight.target.removeFromParent();
+    this.scene.environment = null;
+    this.envTarget?.dispose();
+    this.envTarget = null;
+    this.pmremGenerator?.dispose();
+    this.pmremGenerator = null;
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

@@ -32,13 +32,18 @@
   - 仅接 `Base Color`、`Roughness`、`Metallic`、`Emission`（霓虹/加速带用）。
   - **禁止**使用 Blender 专属程序化纹理节点（Noise/Musgrave/ColorRamp）直接导出（glTF 不支持，必须提前烘焙或改用色板）。
 
+> **2027-01-01 精致低模视觉升级（方案 A）**：`.glb` 仍只内嵌 `palette_main.png`，不新增贴图也不拆分网格。客户端 `palettePbr.ts` 按色板单元格维护粗糙度/金属度/发光/细节类型元数据，`paletteMaterial.ts` 在运行时生成 16×16 ORM DataTexture 并注入世界坐标程序化细节（沥青颗粒、沙地波纹、草地斑块、木纹、动态水面涟漪、屋瓦、拉丝金属、橡胶颗粒、泡沫），同时保留 Three.js 标准 PBR 光照/阴影/环境反射。
+>
+> **手工维护正式源文件**：正式 `.blend` 登记在 `blender/manual_assets.json`；`create_formal_assets.py` 默认跳过已存在的登记条目（仅 `--force` 用程序化生成器覆盖）。手工改完仍由 `pnpm assets:build` 自动导出、Meshopt 压缩、校验与同步 catalog。
+
 ### 2.2 保留特殊材质名（Three.js 运行时动态替换）
 以下材质名由 Three.js 识别并在运行时动态改色/做动画，命名必须精确匹配：
 
 | 材质名称 | 用途 | Three.js 运行时行为 |
 | :--- | :--- | :--- |
-| `MAT_Palette` | 通用静态色板材质（接 `palette_main.png`） | 不同 `.glb` 内嵌材质不会自动共享；Three.js `AssetManager` 加载后统一替换为全局唯一 `MAT_Palette` 单例（`NearestFilter`、禁 mipmap），省显存并减少着色器编译 |
-| `MAT_TeamColor` | 车架涂装、头盔主色、骑行服上衣 | 运行时按玩家在大厅选定的**队服颜色**动态克隆并修改 `material.color` |
+| `MAT_Palette` | 通用静态色板材质（接 `palette_main.png`） | 运行时统一替换为全局唯一 `MAT_Palette` 单例（`NearestFilter`、禁 mipmap）；额外挂接按色板单元格生成的 ORM 数据贴图与程序化细节着色器 |
+| `MAT_TeamColor` | 车架、前叉等**清漆漆面**（导出 `KHR_materials_clearcoat`） | 运行时按玩家在大厅选定的**队服颜色**动态克隆：车架保持清漆光泽（粗糙度 ~0.24），按角色只替换材质颜色 |
+| `MAT_TeamFabric` | 骑手骑行服 / 头盔布面（`Rider_Mesh`，无清漆） | 运行时与车架分开按队服颜色克隆：粗糙度 ~0.62、无金属/清漆，避免整辆车的漆面/布料同质感 |
 | `MAT_BoostPad` | 加速带表面（带箭头纹理 UV） | 运行时滚动 `map.offset.y` 实现流动发光箭头 |
 | `MAT_Emissive_Trim` | 霓虹灯条/路边提示灯 | 保持自发光效果，PC/手机均可显眼引导弯道 |
 
@@ -66,7 +71,7 @@ Bike_Root                       (Empty，原点在两轮触地投影中心 Z=0)
 │   └── Wheel_Front             (Mesh，前轮，作为 Fork_Handlebar 子物体；原点在前轮轴心！)
 ├── Mount_FX_Boost              (Empty，车尾排气管/后轮后方，用于生成氮气冲刺粒子)
 └── Rider_Armature              (Armature，骑手骨架，变形骨 ≤ 24 根，必须含 Head 骨骼)
-    ├── Rider_Mesh              (Mesh，骑手模型，带 Armature 修改器；骑行服使用 MAT_TeamColor)
+    ├── Rider_Mesh              (Mesh，骑手模型，带 Armature 修改器；骑行服/头盔布面使用 MAT_TeamFabric，Pad 与皮肤等使用 MAT_Palette)
     └── Mount_Hat               (Empty，必须以 Bone Parent 绑定到 Head 骨骼，用于动态挂载派对头饰)
 ```
 

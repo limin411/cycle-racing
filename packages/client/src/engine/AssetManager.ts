@@ -15,6 +15,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import type { AssetCatalog, TrackMeta } from '@cycle-racing/shared';
 
+import { createPaletteOrmTexture, enhancePaletteMaterial } from './paletteMaterial';
+
 export interface VehicleManifestAnimation {
   duration: number;
   loop: boolean;
@@ -99,9 +101,13 @@ export class AssetManager {
 
   private catalog: AssetCatalog | null = null;
   private paletteMaterial: THREE.MeshStandardMaterial | null = null;
+  private paletteOrmTexture: THREE.DataTexture | null = null;
   private teamColorBase: THREE.MeshStandardMaterial | null = null;
+  private teamFabricBase: THREE.MeshStandardMaterial | null = null;
   private readonly teamColorClones = new Map<string, THREE.MeshStandardMaterial>();
   private readonly boostPadTextures: THREE.Texture[] = [];
+  private readonly paletteTimeUniform = { value: 0 };
+  private readonly paletteDetailEnabledUniform = { value: 1 };
 
   private readonly vehicles = new Map<string, VehicleAsset>();
   private readonly tracks = new Map<string, TrackAsset>();
@@ -310,6 +316,12 @@ export class AssetManager {
       }
       return material;
     }
+    if (materialNameIncludes(material, 'MAT_TeamFabric')) {
+      if (!this.teamFabricBase && (material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+        this.teamFabricBase = material as THREE.MeshStandardMaterial;
+      }
+      return material;
+    }
     if (materialNameIncludes(material, 'MAT_TeamColor')) {
       if (!this.teamColorBase && (material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         this.teamColorBase = material as THREE.MeshStandardMaterial;
@@ -338,6 +350,13 @@ export class AssetManager {
       map.colorSpace = THREE.SRGBColorSpace;
       map.needsUpdate = true;
     }
+    const orm = createPaletteOrmTexture(map ?? null);
+    this.paletteOrmTexture?.dispose();
+    this.paletteOrmTexture = orm;
+    enhancePaletteMaterial(material, orm, {
+      timeUniform: this.paletteTimeUniform,
+      detailEnabledUniform: this.paletteDetailEnabledUniform,
+    });
     material.needsUpdate = true;
     material.userData.isGlobalPalette = true;
     this.paletteMaterial = material;
@@ -345,19 +364,17 @@ export class AssetManager {
   }
 
   private captureTeamColorBase(gltf: GLTF): void {
-    if (this.teamColorBase) return;
+    if (this.teamColorBase && this.teamFabricBase) return;
     gltf.scene.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const material of materials) {
-        if (
-          material &&
-          materialNameIncludes(material, 'MAT_TeamColor') &&
-          (material as THREE.MeshStandardMaterial).isMeshStandardMaterial
-        ) {
+        if (!material || !(material as THREE.MeshStandardMaterial).isMeshStandardMaterial) continue;
+        if (!this.teamColorBase && materialNameIncludes(material, 'MAT_TeamColor')) {
           this.teamColorBase = material as THREE.MeshStandardMaterial;
-          return;
+        } else if (!this.teamFabricBase && materialNameIncludes(material, 'MAT_TeamFabric')) {
+          this.teamFabricBase = material as THREE.MeshStandardMaterial;
         }
       }
     });
@@ -375,24 +392,49 @@ export class AssetManager {
     return this.paletteMaterial?.map ?? null;
   }
 
-  /** Cached per-colour clone of the vehicle's MAT_TeamColor material. */
-  cloneTeamMaterial(hexColor: string): THREE.MeshStandardMaterial {
-    const key = normalizeHexColor(hexColor);
+  /**
+   * Cached per-colour team material.  `frame` is a glossy paint (with clearcoat
+   * when present in the source GLB); `rider` is a matte fabric jersey/helmet.
+   */
+  cloneTeamMaterial(hexColor: string, role: 'frame' | 'rider' = 'frame'): THREE.MeshStandardMaterial {
+    const normalized = normalizeHexColor(hexColor);
+    const key = `${role}:${normalized}`;
     const cached = this.teamColorClones.get(key);
     if (cached) return cached;
-    const base = this.teamColorBase;
+    const base = role === 'rider' ? (this.teamFabricBase ?? this.teamColorBase) : this.teamColorBase;
     const clone = base
       ? (base.clone() as THREE.MeshStandardMaterial)
       : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0 });
-    clone.name = 'MAT_TeamColor';
+    clone.name = role === 'rider' ? 'MAT_TeamFabric' : 'MAT_TeamColor';
     try {
-      clone.color.set(key);
+      clone.color.set(normalized);
     } catch {
       clone.color.set('#e63946');
+    }
+    if (role === 'rider') {
+      clone.roughness = 0.62;
+      clone.metalness = 0;
+      clone.envMapIntensity = 0.55;
+      const physical = clone as THREE.MeshPhysicalMaterial;
+      if (typeof physical.clearcoat === 'number') physical.clearcoat = 0;
+    } else {
+      clone.roughness = 0.24;
+      clone.metalness = 0.18;
+      clone.envMapIntensity = 1.3;
     }
     clone.needsUpdate = true;
     this.teamColorClones.set(key, clone);
     return clone;
+  }
+
+  /** Advance animated palette details (water ripples) in seconds. */
+  setPaletteTime(seconds: number): void {
+    this.paletteTimeUniform.value = Number.isFinite(seconds) ? seconds : 0;
+  }
+
+  /** Toggle procedural palette detail injection (disabled on the low tier). */
+  setPaletteDetailEnabled(enabled: boolean): void {
+    this.paletteDetailEnabledUniform.value = enabled ? 1 : 0;
   }
 
   getBoostPadTextures(): readonly THREE.Texture[] {
@@ -446,6 +488,8 @@ export class AssetManager {
     }
     for (const clone of this.teamColorClones.values()) disposeMaterial(clone);
     if (this.paletteMaterial) disposeMaterial(this.paletteMaterial);
+    this.paletteOrmTexture?.dispose();
+    this.paletteOrmTexture = null;
     for (const texture of this.boostPadTextures) texture.dispose();
     this.teamColorClones.clear();
     this.boostPadTextures.length = 0;
@@ -454,5 +498,6 @@ export class AssetManager {
     this.props.clear();
     this.paletteMaterial = null;
     this.teamColorBase = null;
+    this.teamFabricBase = null;
   }
 }

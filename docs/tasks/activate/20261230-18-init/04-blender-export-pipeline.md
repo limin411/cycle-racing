@@ -299,6 +299,7 @@ def scale_b2t(s: Vector) -> list[float]:
   - Row 1：高饱和车队与聚会色（竞速红、海洋蓝、阳光黄、薄荷绿、活力橙、霓虹紫、粉红、青色等）
   - Row 2：霓虹与发光点缀色（加速青、警告橙、紫红等）
 - `blender/palettes/boost_pad_arrow.png`：`256×256` RGBA 发光箭头贴图（用于 `MAT_BoostPad` 流动 UV 动画；在 `build-assets.mjs` 中会被正常转为 WebP 以实测豁免/压缩双路径）。
+- **色板 PBR 元数据（运行时，不增加 glb 贴图）**：`packages/client/src/engine/palettePbr.ts` 按与 `ROW_DEFINITIONS` 一致的 4×16 顺序维护每个色块的粗糙度/金属度/发光/细节类型；`paletteMaterial.ts` 生成 16×16 `DataTexture`（R=发光强度/2、G=粗糙度、B=金属度、A=细节类型 id/10），并以 `onBeforeCompile` 注入世界坐标程序化细节。修改 `generate_palette.py` 的色块顺序或新增颜色时，必须同步更新 `palettePbr.ts`。
 
 ---
 
@@ -307,6 +308,8 @@ def scale_b2t(s: Vector) -> list[float]:
 在根目录 `package.json` 中提供统一命令：`pnpm assets:build`，内部串联：
 
 1. **批量调用 Blender CLI**：扫描 `blender/vehicles/`、`blender/tracks/`、`blender/props/` 下有改动的 `.blend` 文件（按 mtime 增量导出），产出到 `build/raw/`。
+   - **手工正式源文件保护**：登记在 `blender/manual_assets.json` 的 `.blend` 视为正式手工源文件；`blender/scripts/create_formal_assets.py` 默认跳过已存在的登记文件（只有显式 `--force` 才用程序化生成器覆盖），避免重建时冲掉 Blender 精修内容。
+   - 车辆材质固定为 `MAT_Palette` + `MAT_TeamColor`（车架清漆）+ `MAT_TeamFabric`（骑行服/头盔布面）；`test_pipeline.py` 会校验三者均导出且 `Rider_Mesh` 使用布面槽。
 2. **使用 `@gltf-transform` 统一压缩**：
    - 推荐通过 Node API（`@gltf-transform/core` + `@gltf-transform/functions`）精确控制每步，等价 CLI 链为：
      1. `dedup`（去重冗余材质/访问器）

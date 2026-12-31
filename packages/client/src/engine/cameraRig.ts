@@ -1,9 +1,10 @@
 /**
  * Aspect-aware chase camera tuning for Cycle Racing.
  *
- * Landscape phones and desktop keep the original arcade rig. Portrait phones
- * (narrow horizontal FOV at the same vertical FOV) get a wider, higher and
- * further-back chase rig so the road ahead and nearby racers stay readable.
+ * Landscape phones and desktop use a closer, lower chase rig (58° FOV) so the
+ * hero bike, rider and material details stay prominent. Portrait phones (narrow
+ * horizontal FOV at the same vertical FOV) get a wider, higher and further-back
+ * chase rig so the road ahead and nearby racers stay readable.
  */
 
 export interface CameraRig {
@@ -37,13 +38,13 @@ export interface CameraRig {
 export const PORTRAIT_ASPECT_THRESHOLD = 0.85;
 
 const LANDSCAPE_RIG: CameraRig = {
-  baseFov: 62,
+  baseFov: 58,
   boostFovKick: 12,
-  chaseBack: 5.6,
-  chaseUp: 2.15,
-  lookAhead: 2.6,
-  lookUp: 0.85,
-  lookBackAhead: 4.8,
+  chaseBack: 4.8,
+  chaseUp: 2.0,
+  lookAhead: 4.0,
+  lookUp: 0.95,
+  lookBackAhead: 4.4,
   lookBackUp: 2.0,
   lookBackTargetBack: -2.0,
   lookBackTargetUp: 0.85,
@@ -54,12 +55,12 @@ const LANDSCAPE_RIG: CameraRig = {
 const PORTRAIT_RIG: CameraRig = {
   baseFov: 78,
   boostFovKick: 12,
-  chaseBack: 8.4,
-  chaseUp: 2.75,
-  lookAhead: 4.2,
-  lookUp: 0.75,
-  lookBackAhead: 6.8,
-  lookBackUp: 2.4,
+  chaseBack: 7.2,
+  chaseUp: 2.55,
+  lookAhead: 5.0,
+  lookUp: 0.78,
+  lookBackAhead: 6.2,
+  lookBackUp: 2.3,
   lookBackTargetBack: -2.8,
   lookBackTargetUp: 0.75,
   overviewRadius: 190,

@@ -315,20 +315,20 @@ type S2CMessage =
 
 | 指标 | 手机端预算上限 | 实现手段 |
 | :--- | :--- | :--- |
-| **同屏总三角面数** | **≤ 200,000 tris**（2026-12-31 建模优化后放宽） | 8 辆车 × 10,000 面 ≈ 80k + 赛道主体 ≤ 70k + 实例化装饰与道具 ≤ 50k |
-| **每帧 Draw Call** | **≤ 140 次**（2026-12-31 建模优化后放宽） | 8 辆车（双材质拆分 + 前后轮 + 牙盘 + 头饰 + 车底影）≈ 56~72 DC + 合并后静态赛道 ≤ 6 DC + `InstancedMesh` 装饰与道具 ≤ 12 DC；客户端 `AssetManager` 将各 `.glb` 的 `MAT_Palette` 替换为全局唯一材质/贴图单例，并通过 `gltf-transform join` 合并静态赛道网格 |
-| **单局资源下载体积** | **≤ 10 MB**（局域网 < 1 秒加载） | `gltf-transform`（Meshopt 压缩 + 非色板贴图 WebP 压缩），贴图分辨率限制 ≤ 1024px；色板贴图保留无损 PNG |
-| **渲染像素比（DPR）** | 手机上限 `1.5` / PC 上限 `2.0` | `renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2))` |
-| **实时阴影** | 手机默认 **Fake Blob Shadow（车底圆影贴片）** | 省掉整套 ShadowMap Pass；PC 端开启 `1024×1024` 单方向光软阴影 |
-| **后处理（Post-processing）** | 手机默认关闭 Bloom/SSAO | 用屏幕 CSS 速度线 + 颜色光晕贴片实现街机速度感，零额外 GPU 开销 |
+| **同屏总三角面数** | **≤ 300,000 tris**（2027-01-01 视觉整体升级后放宽；2026-12-31 曾放宽至 200,000） | 8 辆车 × ≤10,000 面 ≈ 80k + 赛道主体 ≤ 70k + 实例化装饰与道具 ≤ 50k + 实时阴影/环境 Pass 余量；实测 PC 高画质 8 人局约 21.6~23.3 万面（含阴影 Pass） |
+| **每帧 Draw Call** | **≤ 200 次**（2027-01-01 视觉整体升级后放宽；含实时阴影 Pass） | 8 辆车（`MAT_Palette` + `MAT_TeamColor` + `MAT_TeamFabric` 三材质拆分，每辆 9 个 primitive + 车底影/头饰）≈ 76~88 DC + 合并后静态赛道 ≤ 6 DC + `InstancedMesh` 装饰与道具 ≈ 20~40 DC + 阴影 Pass；客户端 `AssetManager` 将各 `.glb` 的 `MAT_Palette` 替换为全局唯一 PBR 材质（色板 NearestFilter + 16×16 ORM 数据贴图 + 世界坐标程序化细节），并通过 `gltf-transform join` 合并静态赛道网格 |
+| **单局资源下载体积** | **≤ 10 MB**（局域网 < 1 秒加载） | `gltf-transform`（Meshopt 压缩 + 非色板贴图 WebP 压缩），贴图分辨率限制 ≤ 1024px；色板贴图保留无损 PNG，**不新增外部贴图**（PBR 参数/细节由客户端运行时生成） |
+| **渲染像素比（DPR）** | 手机上限 `1.5` / PC 上限 `2.0`；手机实测 FPS < 42 时自动降低，最低 `0.8` | `adaptiveQuality.ts` 每 2 秒根据 `renderer.getPixelRatio()` 与平滑 FPS 调整：`<42` 降 0.15、`>54` 升 0.08，置于 `[0.8, cap]`；死区 `42~54` 保持 |
+| **实时阴影** | 手机默认**中档开启** `1024×1024` PCFSoft 软阴影；PC 高画质 `2048×2048`；Low 档保留车底假阴影 | 主方向光阴影随聚焦车手移动，中/高档载具、头饰与装饰实例均投影；Low 档关闭真实阴影与程序化细节噪声 |
+| **光照与后期** | 手机/PC 均启用 **Neutral（Khronos PBR Neutral）色调映射**、**PMREM 天空环境反射 IBL**、4 段渐变天空（霓虹夜含星点）；不启用 Bloom/SSAO | 以低成本保留色彩饱和度与金属/水面反光；暖阳主光 + 冷补光 + 半球光；水面涟漪/沥青颗粒等细节在统一色板着色器内程序化生成；屏幕速度线仍由 CSS 实现 |
 
 > **离线局域网零 CDN 约束**：客户端必须通过 Vite 本地随包打包 Three.js 与 **`MeshoptDecoder`**（`three/examples/jsm/libs/meshopt_decoder.module.js`），并在加载资产前调用 `gltfLoader.setMeshoptDecoder(MeshoptDecoder)`；严禁在局域网环境引用任何外部 CDN 脚本、字体或 WASM 解码器。
 
 ### 4.2 移动端自动画质分层
-进入游戏时根据 UA + `hardwareConcurrency` + 前 3 秒实测 FPS 自动选择档位（玩家可在设置面板手动切）：
-- **High（PC 默认）**：抗锯齿开、实时方向光阴影、完整装饰密度、`DPR <= 2.0`
-- **Medium（旗舰手机默认）**：抗锯齿开、车底假阴影、完整装饰、`DPR <= 1.5`
-- **Low（老旧手机降级）**：关闭抗锯齿、车底假阴影、远距装饰剔除减半、`DPR = 1.0`
+进入游戏时根据 UA 自动选择档位（玩家可在设置面板手动切）：
+- **High（PC 默认）**：抗锯齿开、`2048×2048` 实时方向光阴影、完整装饰密度与程序化细节、`DPR <= 2.0`
+- **Medium（手机默认，自动检测统一进入）**：抗锯齿开、`1024×1024` 实时方向光阴影、完整装饰与程序化细节、`DPR <= 1.5`；实测 FPS < 42 时 `adaptiveQuality.ts` 自动下调像素比（最低 0.8）保帧率
+- **Low（低端手机 / 手动降级）**：关闭抗锯齿、真实阴影与程序化细节噪声（保留色板 PBR 参数、发光与天空），使用车底假阴影、`DPR = 1.0`
 
 ### 4.3 防休眠、断线重连与房主迁移
 - **纯 HTTP 局域网下的防休眠策略**：默认运行于纯 HTTP（`http://<lan-ip>:3000`，非 Secure Context），`navigator.wakeLock` 在该环境下不可用；代码仅将其作为可选渐进增强（`if (window.isSecureContext && 'wakeLock' in navigator)` 并包裹 `try/catch`），日常依赖玩家持续触控输入自然保活屏幕。

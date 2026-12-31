@@ -15,21 +15,21 @@ describe('cameraRig', () => {
     const rig = resolveCameraRig(LANDSCAPE_ASPECT);
     expect(isPortraitAspect(LANDSCAPE_ASPECT)).toBe(false);
     expect(rig).toEqual({
-      baseFov: 62,
+      baseFov: 58,
       boostFovKick: 12,
-      chaseBack: 5.6,
-      chaseUp: 2.15,
-      lookAhead: 2.6,
-      lookUp: 0.85,
-      lookBackAhead: 4.8,
+      chaseBack: 4.8,
+      chaseUp: 2.0,
+      lookAhead: 4.0,
+      lookUp: 0.95,
+      lookBackAhead: 4.4,
       lookBackUp: 2.0,
       lookBackTargetBack: -2.0,
       lookBackTargetUp: 0.85,
       overviewRadius: 150,
       overviewHeight: 118,
     });
-    expect(resolveCameraFov(LANDSCAPE_ASPECT, false)).toBe(62);
-    expect(resolveCameraFov(LANDSCAPE_ASPECT, true)).toBe(74);
+    expect(resolveCameraFov(LANDSCAPE_ASPECT, false)).toBe(58);
+    expect(resolveCameraFov(LANDSCAPE_ASPECT, true)).toBe(70);
   });
 
   it('uses a wider, higher and further-back chase rig on portrait phones', () => {
@@ -69,7 +69,7 @@ describe('cameraRig', () => {
     for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
       expect(resolveCameraRig(bad)).toEqual(resolveCameraRig(LANDSCAPE_ASPECT));
       expect(isPortraitAspect(bad)).toBe(false);
-      expect(resolveCameraFov(bad, false)).toBe(62);
+      expect(resolveCameraFov(bad, false)).toBe(58);
     }
   });
 

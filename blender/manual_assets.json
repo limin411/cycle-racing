@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "description": "Formal .blend assets treated as official hand-maintained sources. create_formal_assets.py skips existing entries unless --force is passed.",
+  "assets": [
+    {
+      "path": "blender/vehicles/mountain_bike.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/vehicles/road_bike.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/beach_umbrella.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/billboard.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/bus_stop.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/car.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/cloud.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/hat_bunny.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/hat_cap.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/hat_crown.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/hat_helmet.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/item_banana.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/item_box.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/item_cone.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/lamp_post.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/lifeguard_tower.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/neon_sign.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/pedestrian.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/rock.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/sailboat.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/spectator_stand.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/tree_palm.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/props/tree_pine.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/tracks/neon_city.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/tracks/sunny_seaside.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    }
+  ]
+}

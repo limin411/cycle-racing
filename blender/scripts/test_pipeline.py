@@ -262,6 +262,22 @@ def node_index(doc: dict, name: str):
     return None
 
 
+def glb_node_materials(doc: dict, name: str) -> set[str]:
+    idx = node_index(doc, name)
+    if idx is None:
+        return set()
+    node = doc["nodes"][idx]
+    if "mesh" not in node:
+        return set()
+    mesh = doc.get("meshes", [])[node["mesh"]]
+    names: set[str] = set()
+    for prim in mesh.get("primitives", []):
+        if "material" in prim:
+            mat = doc.get("materials", [])[prim["material"]]
+            names.add(str(mat.get("name", "")))
+    return names
+
+
 def glb_image_names(doc: dict) -> list[str]:
     return [str(img.get("name", "")) for img in doc.get("images", [])]
 
@@ -850,9 +866,18 @@ def test_formal_vehicles(runner: TestRunner, tmp: Path) -> None:
             and mh is not None
             and head is not None
             and parents.get(mh) == head
-            and {"MAT_TeamColor", "MAT_Palette"} <= set(glb_material_names(gltf))
+            and {"MAT_TeamColor", "MAT_TeamFabric", "MAT_Palette"} <= set(glb_material_names(gltf))
             and any("palette_main" in n for n in glb_image_names(gltf)),
             f"mats={glb_material_names(gltf)} images={glb_image_names(gltf)}",
+        )
+        rider_mats = glb_node_materials(gltf, "Rider_Mesh")
+        frame_mats = glb_node_materials(gltf, "Frame_Body")
+        runner.check(
+            f"formal vehicle {vehicle_id}: Rider_Mesh uses MAT_TeamFabric (not glossy MAT_TeamColor)",
+            "MAT_TeamFabric" in rider_mats
+            and "MAT_TeamColor" not in rider_mats
+            and "MAT_TeamColor" in frame_mats,
+            f"rider={sorted(rider_mats)} frame={sorted(frame_mats)}",
         )
 
 
@@ -886,8 +911,8 @@ def test_formal_vehicle_motion(runner: TestRunner, tmp: Path) -> None:
         )
         materials = set(report.get("materials", []))
         runner.check(
-            f"formal vehicle {vehicle_id}: only MAT_Palette + MAT_TeamColor materials",
-            materials == {"MAT_Palette", "MAT_TeamColor"},
+            f"formal vehicle {vehicle_id}: MAT_Palette + MAT_TeamColor + MAT_TeamFabric materials",
+            materials == {"MAT_Palette", "MAT_TeamColor", "MAT_TeamFabric"},
             str(sorted(materials)),
         )
         rider = report.get("rider", {})
@@ -1221,6 +1246,59 @@ def test_negatives(runner: TestRunner, tmp: Path) -> None:
         )
 
 
+def test_manual_registry(runner: TestRunner) -> None:
+    """Hand-maintained .blend registry + generator skip behavior."""
+    runner.section("Manual asset registry (Blender-maintained sources)")
+    registry_path = BLENDER_DIR / "manual_assets.json"
+    runner.check("blender/manual_assets.json exists", registry_path.exists(), str(registry_path))
+    if not registry_path.exists():
+        return
+    data = json.loads(registry_path.read_text(encoding="utf-8"))
+    entries = data.get("assets", [])
+    listed = {entry.get("path") for entry in entries if isinstance(entry, dict) and entry.get("manual")}
+    expected = set()
+    for vehicle_id in FORMAL_VEHICLES:
+        expected.add(f"blender/vehicles/{vehicle_id}.blend")
+    for track_id in FORMAL_TRACKS:
+        expected.add(f"blender/tracks/{track_id}.blend")
+    for prop_id in PROP_IDS:
+        expected.add(f"blender/props/{prop_id}.blend")
+    runner.check(
+        "manual registry covers all formal vehicle/prop/track .blend files",
+        data.get("schemaVersion") == 1 and expected <= listed,
+        f"missing={sorted(expected - listed)}",
+    )
+    missing_files = [rel for rel in sorted(listed) if not (REPO_ROOT / rel).exists()]
+    runner.check("every registered manual source exists on disk", not missing_files, str(missing_files))
+
+    # Generators must skip hand-maintained sources unless --force is passed.
+    proc = subprocess.run(
+        [
+            BLENDER,
+            "-b",
+            "--factory-startup",
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(SCRIPTS_DIR / "create_formal_assets.py"),
+            "--",
+            "--only",
+            "vehicles",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=180,
+        cwd=str(REPO_ROOT),
+    )
+    runner.check(
+        "create_formal_assets skips registered manual .blend sources",
+        proc.returncode == 0
+        and proc.stdout.count("[formal] skip manual source") >= len(FORMAL_VEHICLES),
+        proc.stdout[-500:],
+    )
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -1244,6 +1322,7 @@ def main() -> int:
         test_formal_tracks(runner, tmp)
         test_props(runner, tmp)
         test_prop_quality(runner, tmp)
+        test_manual_registry(runner)
         test_negatives(runner, tmp)
 
     print()

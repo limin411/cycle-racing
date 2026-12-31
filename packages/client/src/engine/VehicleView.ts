@@ -183,24 +183,37 @@ export class VehicleView {
   }
 
   private applyTeamColorMaterial(hexColor: string): void {
-    const teamMaterial = this.assetManager.cloneTeamMaterial(hexColor);
+    const frameMaterial = this.assetManager.cloneTeamMaterial(hexColor, 'frame');
+    const riderMaterial = this.assetManager.cloneTeamMaterial(hexColor, 'rider');
     this.model.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
+      const meshLooksLikeRider = /rider/i.test(mesh.name ?? '');
+      const pick = (entry: THREE.Material): THREE.Material => {
+        if (!this.isTeamMaterial(entry)) return entry;
+        const entryName = entry.name ?? '';
+        if (entryName.includes('TeamFabric')) return riderMaterial;
+        if (entryName.includes('TeamColor') && this.teamColorName !== 'MAT_TeamColor') {
+          return meshLooksLikeRider ? riderMaterial : frameMaterial;
+        }
+        return meshLooksLikeRider ? riderMaterial : frameMaterial;
+      };
       const material = mesh.material;
       if (Array.isArray(material)) {
-        mesh.material = material.map((entry) =>
-          this.isTeamMaterial(entry) ? teamMaterial : entry,
-        );
-      } else if (material && this.isTeamMaterial(material)) {
-        mesh.material = teamMaterial;
+        mesh.material = material.map(pick);
+      } else if (material) {
+        mesh.material = pick(material);
       }
     });
   }
 
   private isTeamMaterial(material: THREE.Material): boolean {
     const name = material.name ?? '';
-    return name === this.teamColorName || name.includes('MAT_TeamColor');
+    return (
+      name === this.teamColorName ||
+      name.includes('MAT_TeamColor') ||
+      name.includes('MAT_TeamFabric')
+    );
   }
 
   /** Change the racer's team colour (e.g. lobby recolour) and update all meshes. */
@@ -284,13 +297,15 @@ export class VehicleView {
 
   setQuality(quality: QualityTier): void {
     this.quality = quality;
-    const high = quality === 'high';
-    this.shadow.visible = !high;
+    // Medium and High both use real directional shadows; only Low falls back to
+    // the cheap blob shadow.
+    const realShadows = quality !== 'low';
+    this.shadow.visible = !realShadows;
     this.model.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = high;
-      mesh.receiveShadow = high;
+      mesh.castShadow = realShadows;
+      mesh.receiveShadow = realShadows;
     });
   }
 
@@ -342,8 +357,9 @@ export class VehicleView {
     clone.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = this.quality === 'high';
-      mesh.receiveShadow = this.quality === 'high';
+      const realShadows = this.quality !== 'low';
+      mesh.castShadow = realShadows;
+      mesh.receiveShadow = realShadows;
     });
     if (this.mountHat) {
       this.mountHat.add(clone);
