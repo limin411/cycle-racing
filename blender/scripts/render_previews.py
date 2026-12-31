@@ -50,6 +50,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--samples", type=int, default=24)
     parser.add_argument("--fov", type=float, default=32.0)
     parser.add_argument("--zoom", type=float, default=1.0)
+    parser.add_argument("--focus", default=None, help="camera target x,y,z (default: bounding-box centre)")
+    parser.add_argument("--radius", type=float, default=None, help="framing radius in metres (default: bounding-box radius)")
     parser.add_argument("--no-ground", action="store_true")
     parser.add_argument("--ground-color", default="#8f99a8")
     parser.add_argument("--background", default="#c9d6e4")
@@ -192,6 +194,10 @@ def main() -> int:
             track.mute = True
     center = (lo + hi) * 0.5
     radius = max((hi - lo).length * 0.5, 0.05)
+    if args.focus:
+        center = Vector(tuple(float(v) for v in args.focus.split(",")))
+    if args.radius is not None and args.radius > 0:
+        radius = args.radius
 
     setup_world(scene, args.background)
     add_light(scene, "PreviewSun", "SUN", 3.2, (math.radians(52), 0.0, math.radians(-38)))
