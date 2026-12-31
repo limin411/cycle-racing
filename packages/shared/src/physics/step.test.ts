@@ -187,6 +187,42 @@ describe('physics constants (02 §2.4)', () => {
     expect(C.COLLISION_PUSH_VD).toBe(4.5);
     expect(C.FINISH_GRACE_SEC).toBe(15.0);
     expect(C.DISCONNECT_TIMEOUT_SEC).toBe(10.0);
+
+    // Phase 2 constants are locked to the documented values.
+    expect(C.DRAFT_MIN_DISTANCE).toBe(2);
+    expect(C.DRAFT_MAX_DISTANCE).toBe(14);
+    expect(C.DRAFT_MAX_LATERAL).toBe(1.4);
+    expect(C.DRAFT_SPEED_MULT).toBe(1.15);
+    expect(C.DRAFT_ENERGY_PER_SEC).toBe(18);
+    expect(C.CORNER_CHARGE_MIN_CURVATURE).toBe(0.004);
+    expect(C.CORNER_CHARGE_MIN_SPEED_FRAC).toBe(0.75);
+    expect(C.CORNER_CHARGE_INNER_MIN).toBe(1.5);
+    expect(C.CORNER_CHARGE_ENERGY_PER_SEC).toBe(10);
+    expect(C.LANDING_ENERGY).toBe(25);
+    expect(C.PERFECT_LANDING_ENERGY).toBe(15);
+    expect(C.RUBBER_BAND_TRAIL_START_M).toBe(80);
+    expect(C.RUBBER_BAND_TRAIL_MAX).toBe(1.06);
+    expect(C.RUBBER_BAND_LEAD_START_M).toBe(100);
+    expect(C.RUBBER_BAND_LEAD_MAX).toBe(0.97);
+    expect(C.ITEM_ROLL_DURATION_MS).toBe(1200);
+    expect(C.ITEM_BOX_RESPAWN_MS).toBe(4000);
+    expect(C.ITEM_BOX_PICKUP_DS).toBe(1.2);
+    expect(C.ITEM_BOX_PICKUP_DD).toBe(1.6);
+    expect(C.ENERGY_DRINK_SUPER_SPRINT_SEC).toBe(2.5);
+    expect(C.BANANA_LIFETIME_SEC).toBe(25);
+    expect(C.BANANA_SPIN_SEC).toBe(1.2);
+    expect(C.BANANA_SPEED_MULT).toBe(0.4);
+    expect(C.CONE_TRAVEL_DISTANCE).toBe(18);
+    expect(C.CONE_ROLL_SPEED).toBe(18);
+    expect(C.CONE_SLOW_DURATION_SEC).toBe(1.0);
+    expect(C.CONE_SPEED_MULT).toBe(0.5);
+    expect(C.CROSSWIND_GUST_RANGE_M).toBe(20);
+    expect(C.CROSSWIND_GUST_DURATION_SEC).toBe(2.0);
+    expect(C.CROSSWIND_GUST_FORCE).toBe(18.0);
+    expect(C.AERO_SHIELD_DURATION_SEC).toBe(6.0);
+    expect(C.MAGNET_DURATION_SEC).toBe(3.5);
+    expect(C.MAGNET_RANGE_M).toBe(120);
+    expect(C.MAGNET_SPEED_MULT).toBe(1.18);
   });
 });
 
@@ -941,6 +977,12 @@ describe('determinism', () => {
       expect(r.s).toBeGreaterThanOrEqual(0);
       expect(r.s).toBeLessThan(meta.totalLength);
       expect(r.maxSpeedSeen).toBeGreaterThan(5);
+      expect(r.boostEnergy).toBeGreaterThanOrEqual(0);
+      expect(r.boostEnergy).toBeLessThanOrEqual(100);
+      expect(Number.isFinite(r.shieldTimer)).toBe(true);
+      expect(Number.isFinite(r.spinTimer)).toBe(true);
+      expect(Number.isFinite(r.crosswindTimer)).toBe(true);
+      expect(Number.isFinite(r.coneSlowTimer)).toBe(true);
     }
   });
 });

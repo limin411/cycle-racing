@@ -101,6 +101,8 @@ export interface RacerSnapshot {
   drafting?: boolean;
   /** Phase 2: racer id locked by slipstream_magnet, if any. */
   magnetTargetId?: string | null;
+  /** Phase 2: remaining seconds of the active slipstream_magnet lock. */
+  magnetTimer?: number;
   /** Phase 2: remaining seconds of incoming crosswind gust. */
   crosswindTimer?: number;
   /** Phase 2: remaining seconds of traffic-cone slow. */

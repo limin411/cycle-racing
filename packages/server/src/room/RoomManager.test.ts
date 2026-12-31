@@ -782,6 +782,18 @@ describe('RoomManager race results & awards', () => {
       stallTimer: 0,
       startBurstTimer: 0,
       heldItem: null,
+      pendingItem: null,
+      superSprintTimer: 0,
+      magnetTargetId: null,
+      magnetTimer: 0,
+      crosswindTimer: 0,
+      coneSlowTimer: 0,
+      drafting: false,
+      lastConsumedItemSeq: 0,
+      itemsUsed: 0,
+      itemHits: 0,
+      shieldBlocks: 0,
+      bananaHits: 0,
       lastProcessedSeq: 0,
       lastItemUseSeq: 0,
       finished: false,
@@ -818,6 +830,18 @@ describe('RoomManager race results & awards', () => {
       (id) => id,
     );
     expect(minimal.map((aw) => aw.id).sort()).toEqual(['line_master', 'speed_demon']);
+
+    // Phase 2 item awards are included when item stats exist.
+    const itemAwards = computePartyAwards(
+      [
+        { ...base, id: 'e', itemsUsed: 2, itemHits: 1 },
+        { ...base, id: 'f', bananaHits: 2 },
+      ],
+      (id) => id,
+    );
+    const itemById = Object.fromEntries(itemAwards.map((aw) => [aw.id, aw]));
+    expect(itemById.item_master).toMatchObject({ playerId: 'e', valueLabel: '2 次' });
+    expect(itemById.banana_collector).toMatchObject({ playerId: 'f', valueLabel: '2 次' });
   });
 
   it('return_to_lobby removes disconnected racers and promotes connected spectators', () => {

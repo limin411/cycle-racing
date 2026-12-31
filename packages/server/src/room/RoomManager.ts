@@ -306,6 +306,11 @@ export class RoomManager {
     return this.itemBoxes;
   }
 
+  /** Read-only copy of active hazards (for tests/diagnostics). */
+  getWorldItems(): WorldHazard[] {
+    return this.worldItems.map((item) => ({ ...item }));
+  }
+
   getServerTime(): number {
     return this.now();
   }
@@ -1529,6 +1534,7 @@ export class RoomManager {
         superSprintTimer: Number(racer.superSprintTimer.toFixed(3)),
         drafting: racer.drafting,
         magnetTargetId: racer.magnetTargetId,
+        magnetTimer: Number(racer.magnetTimer.toFixed(3)),
         crosswindTimer: Number(racer.crosswindTimer.toFixed(3)),
         coneSlowTimer: Number(racer.coneSlowTimer.toFixed(3)),
         lastProcessedSeq: racer.lastProcessedSeq,
@@ -1553,7 +1559,7 @@ export class RoomManager {
       tick: Math.round(this.raceClockMs / this.stepMs),
       serverTime: now,
       racers: this.buildRacerSnapshots(now),
-      worldItems: [...this.worldItems],
+      worldItems: this.worldItems.map((item) => ({ ...item })),
       itemBoxes: this.itemBoxes.map((box) => ({ ...box })),
     };
   }

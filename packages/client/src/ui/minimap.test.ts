@@ -24,3 +24,23 @@ describe('MiniMap projection', () => {
     expect(Math.hypot(right.x - center.x, right.y - center.y)).toBeGreaterThan(0.5);
   });
 });
+
+describe('MiniMap projection edge cases', () => {
+  it('handles an empty track gracefully and returns the canvas center fallback', () => {
+    const meta = getTrackMeta('graybox_oval');
+    const empty = { ...meta, samples: [], sampleCount: 0 };
+    const proj = buildMiniMapProjection(empty, 120, 80, 10);
+    expect(proj.points).toEqual([]);
+    expect(proj.project(10, 2)).toEqual({ x: 62, y: 40 });
+  });
+
+  it('clamps usable projection dimensions for tiny canvases or oversized padding', () => {
+    const meta = getTrackMeta('graybox_oval');
+    const proj = buildMiniMapProjection(meta, 10, 10, 20);
+    expect(proj.points.length).toBe(meta.samples.length);
+    for (const p of proj.points) {
+      expect(Number.isFinite(p.x)).toBe(true);
+      expect(Number.isFinite(p.y)).toBe(true);
+    }
+  });
+});

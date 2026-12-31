@@ -6,6 +6,7 @@
  * drives the requestAnimationFrame loop and publishes `window.__RACE_DEBUG__`.
  */
 
+import { ITEM_ROLL_DURATION_MS } from '@cycle-racing/shared';
 import type { PlayerRole, Posture, RoomConfig, RoomPhase, RoomState } from '@cycle-racing/shared';
 
 import { AssetManager } from './engine/AssetManager';
@@ -26,6 +27,8 @@ import {
   type UiLanInfo,
   type UiSettings,
 } from './ui/AppUI';
+import { loadSavedSettings, saveSettings } from './ui/settingsStorage';
+import { FINISH_SLOW_MO_DURATION_SEC, nextSlowMoTimer } from './ui/hudState';
 
 interface CycleRacingAppDebug {
   assetManager: AssetManager;
@@ -42,13 +45,6 @@ declare global {
   }
 }
 
-interface LoadedSettings {
-  settings: UiSettings;
-  /** True when the user already customised settings in a previous session. */
-  explicit: boolean;
-}
-
-const SETTINGS_STORAGE_KEY = 'cycle_racing_settings_v1';
 const INPUT_STEP_SEC = 1 / 30;
 const DEFAULT_TRACK_ID = 'graybox_oval';
 const DEFAULT_VEHICLE_ID = 'graybox_road';
@@ -65,56 +61,6 @@ function detectMobileDevice(): boolean {
     typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const touchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
   return coarse && touchPoints > 0 && window.innerWidth <= 1024;
-}
-
-function defaultSettings(): UiSettings {
-  return {
-    quality: autoDetectQuality(),
-    autoCruise: true,
-    mobileSteerMode: 'buttons',
-    soundEnabled: true,
-    masterVolume: 0.7,
-  };
-}
-
-function isQualityTier(value: unknown): value is UiSettings['quality'] {
-  return value === 'high' || value === 'medium' || value === 'low';
-}
-
-function loadSavedSettings(): LoadedSettings {
-  const fallback = defaultSettings();
-  try {
-    if (typeof localStorage === 'undefined') return { settings: fallback, explicit: false };
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { settings: fallback, explicit: false };
-    const parsed = JSON.parse(raw) as Partial<UiSettings>;
-    const merged: UiSettings = { ...fallback };
-    let explicit = false;
-    if (isQualityTier(parsed.quality)) {
-      merged.quality = parsed.quality;
-      explicit = true;
-    }
-    if (typeof parsed.autoCruise === 'boolean') merged.autoCruise = parsed.autoCruise;
-    if (parsed.mobileSteerMode === 'buttons' || parsed.mobileSteerMode === 'joystick') {
-      merged.mobileSteerMode = parsed.mobileSteerMode;
-    }
-    if (typeof parsed.soundEnabled === 'boolean') merged.soundEnabled = parsed.soundEnabled;
-    if (typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)) {
-      merged.masterVolume = Math.min(1, Math.max(0, parsed.masterVolume));
-    }
-    return { settings: merged, explicit };
-  } catch {
-    return { settings: fallback, explicit: false };
-  }
-}
-
-function saveSettings(settings: UiSettings): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // ignore storage quota / private-mode failures
-  }
 }
 
 function buildFallbackLanInfo(): UiLanInfo {
@@ -163,7 +109,7 @@ async function main(): Promise<void> {
 
   const isMobile = detectMobileDevice();
   const device: 'pc' | 'mobile' = isMobile ? 'mobile' : 'pc';
-  const loadedSettings = loadSavedSettings();
+  const loadedSettings = loadSavedSettings(undefined, autoDetectQuality());
   const savedSettings = loadedSettings.settings;
 
   // ---- Assets + LAN info --------------------------------------------------
@@ -389,6 +335,8 @@ async function main(): Promise<void> {
     syncRoomState(room, net.playerId);
   });
 
+  let finishSlowMoRemaining = 0;
+  let wasDrafting = false;
   let countdownAudioTimers: ReturnType<typeof setTimeout>[] = [];
   const clearCountdownAudio = (): void => {
     for (const timer of countdownAudioTimers) clearTimeout(timer);
@@ -423,6 +371,9 @@ async function main(): Promise<void> {
 
   net.onCountdown((countdown) => {
     phase = 'countdown';
+    finishSlowMoRemaining = 0;
+    wasDrafting = false;
+    audio.stopRoulette();
     scheduleCountdownAudio(countdown.startAtServerTime, countdown.countdownMs);
     role = role === 'spectator' ? 'spectator' : 'racer';
     ui.setResults(null);
@@ -476,6 +427,8 @@ async function main(): Promise<void> {
       if (relevant) {
         ui.showToast('冲线! 🏁', 'success');
         input.vibrate(40);
+        ui.flashEffect('finish');
+        finishSlowMoRemaining = FINISH_SLOW_MO_DURATION_SEC;
       }
     } else if (event.kind === 'item_pickup') {
       if (relevant) {
@@ -496,9 +449,13 @@ async function main(): Promise<void> {
         ui.flashEffect('shield');
       }
     } else if (event.kind === 'item_roll_start') {
-      if (relevant) ui.showToast('道具抽取中…', 'info');
+      if (relevant) {
+        ui.showToast('道具抽取中…', 'info');
+        audio.startRoulette(ITEM_ROLL_DURATION_MS);
+      }
     } else if (event.kind === 'item_roll_ready') {
       if (relevant) {
+        audio.stopRoulette();
         ui.showToast('道具就绪!', 'success');
         input.vibrate(25);
       }
@@ -509,6 +466,9 @@ async function main(): Promise<void> {
 
   net.onRaceResult((result) => {
     clearCountdownAudio();
+    audio.stopRoulette();
+    finishSlowMoRemaining = 0;
+    wasDrafting = false;
     phase = 'results';
     ui.setCountdown(null);
     ui.setResults(result);
@@ -694,7 +654,9 @@ async function main(): Promise<void> {
       if (renderRacers.length > 0) trackScene.syncRacers(renderRacers);
     }
 
-    trackScene.renderFrame(dt);
+    const slowMo = nextSlowMoTimer(finishSlowMoRemaining, dt);
+    finishSlowMoRemaining = slowMo.remaining;
+    trackScene.renderFrame(dt * slowMo.scale);
 
     const localForAudio =
       phase === 'racing' && role === 'racer'
@@ -702,6 +664,9 @@ async function main(): Promise<void> {
         : phase === 'racing'
           ? null
           : null;
+    const draftingNow = localForAudio?.drafting === true && phase === 'racing' && role === 'racer';
+    if (draftingNow && !wasDrafting) ui.flashEffect('draft');
+    wasDrafting = draftingNow;
     audio.updateEngine(
       {
         speed: localForAudio?.v ?? 0,

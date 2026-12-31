@@ -312,6 +312,17 @@ describe('shared package barrel exports', () => {
       'resolveRacerCollisions',
       'computeProgress',
       'rankRacers',
+      'computeDraft',
+      'isDrafting',
+      'isCornerCharging',
+      'computeRubberBand',
+      'ITEM_WEIGHTS',
+      'rankGroup',
+      'ITEM_SPECS',
+      'rollItem',
+      'createSeedRng',
+      'DRAFT_MAX_LATERAL',
+      'MAGNET_SPEED_MULT',
     ]) {
       expect(Shared, `missing export ${name}`).toHaveProperty(name);
     }

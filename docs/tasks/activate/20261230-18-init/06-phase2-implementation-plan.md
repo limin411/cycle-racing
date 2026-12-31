@@ -49,6 +49,7 @@
 | `RacerSnapshot` | `superSprintTimer: number` | 能量水壶强制超级冲刺剩余秒数 |
 | `RacerSnapshot` | `drafting: boolean` | 当前是否处于吸尾流状态（含护盾视为吸尾流） |
 | `RacerSnapshot` | `magnetTargetId: string \| null` | 超能吸风钩锁定的前车 ID |
+| `RacerSnapshot` | `magnetTimer: number` | 超能吸风钩剩余秒数（用于客户端预测同步，避免磁力期间预测漂移） |
 | `RacerSnapshot` | `crosswindTimer: number` | 被横风干扰剩余秒数（用于警告与风声表现） |
 | `RacerSnapshot` | `coneSlowTimer: number` | 撞路障减速剩余秒数（用于预测与反馈） |
 | `S2CMessage event.kind` | 新增 `item_roll_start`、`item_roll_ready`、`item_use`、`shield_break`、`item_expire` | 复用已有 `item_pickup`、`item_hit`；payload 至少含 `playerId`，命中类含 `victimId`/`attackerId`/`itemId`/`blocked` |
@@ -131,7 +132,7 @@
 
 **验收**
 - `pnpm --filter @cycle-racing/shared test && pnpm --filter @cycle-racing/shared build` 全绿。
-- 边界单测：尾流距离 2/14m 与横向 1.4m 含边界值、护盾视为吸尾流；橡皮筋 80m/100m 阈值与关闭开关；压弯内线符号（右弯 `κ>0` 需 `d>0`）；完美落地 +15 仅在腾空按过特技时发放；掉落权重各名次组概率分布（种子 RNG 大量采样误差 < 1%）且第 1~2 名不出 `slipstream_magnet`。
+- 边界单测：尾流距离 2/14m 与横向 1.4m 边界（按 01 §1.2 严格 `< 1.4m` 生效，1.4m 不触发）、护盾视为吸尾流；橡皮筋 80m/100m 阈值与关闭开关；压弯内线符号（右弯 `κ>0` 需 `d>0`）；完美落地 +15 仅在腾空按过特技时发放；掉落权重各名次组概率分布（种子 RNG 大量采样误差 < 1%）且第 1~2 名不出 `slipstream_magnet`。
 - 同步更新 `02` §3.3 代码块与 `changelog/` 记录。
 
 ---
@@ -146,7 +147,7 @@
   4. **6 种道具效果**（严格按 §T2.1 常量与 `01` §2.1）：
      - `energy_drink`：`boostEnergy=100` + `superSprintTimer=2.5`，期间 `stepRacer` 无视路肩减速并屏蔽 `resolveRacerCollisions` 的轻量弹开冲量。
      - `banana_peel`：在释放者当前 `(s, d, h=0)` 生成静态 `WorldHazard`（`duration=25s`）；后车经过满足碰撞阈值即命中：`spinTimer=1.2`、速度降至当前 40%、锁定转向；护盾优先抵挡。
-     - `traffic_cone`：在释放者前方生成沿 `s` 前进的 `WorldHazard`（`v=12`），累计滚动 18m（或撞到首个对手/过期后失效）；撞到对手时触发弹跳减速（速度 ×0.5，持续约 1s，可复用 `stallTimer` 或新增 `coneSlowTimer`，需在 `RacerState`/快照明确）。
+     - `traffic_cone`：在释放者前方生成沿 `s` 前进的 `WorldHazard`（`v=CONE_ROLL_SPEED=18`），累计滚动 18m（或撞到首个对手/过期后失效）；撞到对手时触发弹跳减速（速度 ×0.5，持续约 1s，可复用 `stallTimer` 或新增 `coneSlowTimer`，需在 `RacerState`/快照明确）。
      - `crosswind_gust`：对释放者前方 20m 内（沿 `s`，同向）所有对手施加 2s 侧向力（`crosswindTimer=2`），`stepRacer` 按 `CROSSWIND_GUST_FORCE` 推向赛道边缘并触发警告事件。
      - `aero_shield`：`shieldTimer=6`，期间视为吸尾流且首次受到香蕉皮/路障/横风攻击时消耗 1 层抵挡（广播 `shield_break`/`item_hit` `blocked=true`），其余时间免疫横风区与道具侧风（现有横风区逻辑已判断 `shieldTimer <= 0`）。
      - `slipstream_magnet`：锁定前方 120m 内最近对手（`magnetTargetId`、`magnetTimer=3.5`），期间对锁定目标施加自动贴近与超车加速度（由 `stepRacer` 统一处理，锁定目标跨圈后失效/重新不锁）；广播 `item_use` 与结束 `item_expire`。
@@ -166,7 +167,7 @@
 **交付物**
 - 服务端 `stepRacing` 每 tick 按纯函数计算并传入 `stepRacer`：
   - **吸尾流**：同向未完成车手中，存在位于自车前方 `[2, 14]m`、`|Δd| < 1.4` 的最近车手即激活；`draft=1.15` 且 `boostEnergy += 18/s`（封顶 100）；护盾 `shieldTimer > 0` 直接视为吸尾流（不要求实际前车）；快照 `drafting` 标记供客户端特效。
-  - **精准压弯**：满足 `|curvature| ≥ 0.004`、`v ≥ 0.75 * BASE_MAX_SPEED`、内线 `curvature*d > 0.15`、未打滑/腾空时 `+10/s`。
+  - **精准压弯**：满足 `|curvature| ≥ 0.004`、`v ≥ 0.75 * BASE_MAX_SPEED`、内线 `|d| ≥ 1.5m 且 curvature*d > 0`、未打滑/腾空时 `+10/s`。
   - **落地与完美落地**：`stepRacer` 落地统一 `+25`；本次腾空曾触发空中摆姿特技则额外 `+15`（见 T2.1 调整）。
   - **橡皮筋**：`config.rubberBand=true` 时按 `leaderProgress - selfProgress`（`lap * totalLength + s`，发车负偏移正确处理）计算：落后 > 80m 线性升至最多 `1.06`；领先 > 100m 线性降至最低 `0.97`；关闭时恒为 `1`；结果传入 `stepRacer` 的 `rubberBand`。
 - 客户端大厅摘要文案移除“（Phase 2 启用）”改为实际生效描述（`fillToRacers` 由 T2.4 接入）。
@@ -234,7 +235,7 @@
   - 渲染 `worldItems`：`banana_peel` 用 `item_banana` 模板、`traffic_cone` 用 `item_cone` 模板（对象池复用，支持 `s/d/v` 更新与过期回收）；`h` 与姿态使用既有 `(s,d,h)` 还原逻辑。
   - 护盾半透明气泡（复用球体几何 + 透明材质，随 `shieldTimer` 显隐/脉动）；磁力牵引线（Line/Bézier，锁定 `magnetTargetId`）；冲刺/尾流/横风粒子或屏幕 CSS 特效（遵守手机端无后处理红线）。
   - 所有新增动态网格使用对象池/`InstancedMesh`，确保 8 人 + 道具 + 陷阱场景下手机端整帧 Draw Call ≤ 90。
-- **客户端预测/插值**（`NetClient.ts`）：将新增快照字段同步到预测状态与远端缓冲（`pendingItem`/`itemRollEndsAtServerTime`/`superSprintTimer`/`drafting`/`magnetTargetId`/`crosswindTimer`），预测调用与服务器一致的 `draft`/`rubberBand` 计算（见 T2.3），道具命中大偏差走快速校准。
+- **客户端预测/插值**（`NetClient.ts`）：将新增快照字段同步到预测状态与远端缓冲（`pendingItem`/`itemRollEndsAtServerTime`/`superSprintTimer`/`drafting`/`magnetTargetId`/`magnetTimer`/`crosswindTimer`/`coneSlowTimer`），预测调用与服务器一致的 `draft`/`rubberBand` 计算（见 T2.3），道具命中大偏差走快速校准。
 
 **验收**
 - `pnpm test && pnpm build` 全量通过；无外部 CDN 请求。

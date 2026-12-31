@@ -211,7 +211,7 @@ function cloneRacerState(state: RacerState): RacerState {
 }
 
 /** Convert authoritative snapshot to the mutable simulation state. */
-function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta | null = null): RacerState {
+export function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta | null = null): RacerState {
   const state: RacerState = {
     id: snapshot.id,
     s: finiteNumber(snapshot.s),
@@ -235,7 +235,7 @@ function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta | null 
     pendingItem: snapshot.pendingItem ?? null,
     superSprintTimer: finiteNumber(snapshot.superSprintTimer),
     magnetTargetId: snapshot.magnetTargetId ?? null,
-    magnetTimer: 0,
+    magnetTimer: finiteNumber(snapshot.magnetTimer),
     crosswindTimer: finiteNumber(snapshot.crosswindTimer),
     coneSlowTimer: finiteNumber(snapshot.coneSlowTimer),
     drafting: snapshot.drafting === true,
@@ -285,7 +285,7 @@ function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta | null 
  * items / flags / stats) onto a predicted state. Internal jump latches stay
  * from the prediction because they are not part of `RacerSnapshot`.
  */
-function mergeAuthoritativeNonPositional(target: RacerState, source: RacerState): void {
+export function mergeAuthoritativeNonPositional(target: RacerState, source: RacerState): void {
   target.lap = source.lap;
   target.nextCheckpointOrder = source.nextCheckpointOrder;
   target.boostEnergy = source.boostEnergy;
@@ -319,6 +319,55 @@ function mergeAuthoritativeNonPositional(target: RacerState, source: RacerState)
   target.maxSpeedSeen = source.maxSpeedSeen;
   target.airTimeTotal = source.airTimeTotal;
   target.offroadTimeTotal = source.offroadTimeTotal;
+}
+
+interface PredictionFieldRacer {
+  id: string;
+  s: number;
+  d: number;
+  finished?: boolean;
+  lap?: number;
+}
+
+/** Pure prediction option builder shared by NetClient and tests. */
+export function buildPredictionStepOptions(
+  predicted: RacerState,
+  latest: readonly PredictionFieldRacer[],
+  meta: TrackMeta,
+  rubberBandEnabled: boolean,
+  elapsedMs: number,
+) {
+  const field = latest.map((r) => ({ id: r.id, s: r.s, d: r.d, finished: r.finished }));
+  const selfIdx = field.findIndex((r) => r.id === predicted.id);
+  const self = { id: predicted.id, s: predicted.s, d: predicted.d, finished: predicted.finished };
+  if (selfIdx >= 0) field[selfIdx] = self;
+  else field.push(self);
+  const draft = computeDraft(
+    { ...self, shieldTimer: predicted.shieldTimer },
+    field,
+    meta.totalLength,
+  );
+  let leaderProgress = computeProgress(predicted, meta.totalLength);
+  for (const r of latest) {
+    leaderProgress = Math.max(
+      leaderProgress,
+      computeProgress({ lap: r.lap ?? 0, s: r.s }, meta.totalLength),
+    );
+  }
+  const rubberBand = computeRubberBand(
+    computeProgress(predicted, meta.totalLength),
+    leaderProgress,
+    rubberBandEnabled && !predicted.finished,
+  );
+  const magnetTarget = predicted.magnetTargetId
+    ? latest.find((r) => r.id === predicted.magnetTargetId)
+    : undefined;
+  return {
+    elapsedMs,
+    draft: draft.speedMult,
+    rubberBand,
+    magnetTargetD: magnetTarget ? magnetTarget.d : null,
+  };
 }
 
 export class NetClient {
@@ -980,35 +1029,13 @@ export class NetClient {
 
   /** Shared options matching the authoritative server's Phase 2 modifiers. */
   private predictionStepOptions(predicted: RacerState, meta: TrackMeta) {
-    const latest = this.latestSnapshot?.racers ?? [];
-    const field = latest.map((r) => ({ id: r.id, s: r.s, d: r.d, finished: r.finished }));
-    const selfIdx = field.findIndex((r) => r.id === predicted.id);
-    const self = { id: predicted.id, s: predicted.s, d: predicted.d, finished: predicted.finished };
-    if (selfIdx >= 0) field[selfIdx] = self;
-    else field.push(self);
-    const draft = computeDraft(
-      { ...self, shieldTimer: predicted.shieldTimer },
-      field,
-      meta.totalLength,
+    return buildPredictionStepOptions(
+      predicted,
+      this.latestSnapshot?.racers ?? [],
+      meta,
+      this._room?.config.rubberBand === true,
+      this.getRaceElapsedMs(),
     );
-    let leaderProgress = computeProgress(predicted, meta.totalLength);
-    for (const r of latest) {
-      leaderProgress = Math.max(leaderProgress, computeProgress(r, meta.totalLength));
-    }
-    const rubberBand = computeRubberBand(
-      computeProgress(predicted, meta.totalLength),
-      leaderProgress,
-      this._room?.config.rubberBand === true && !predicted.finished,
-    );
-    const magnetTarget = predicted.magnetTargetId
-      ? latest.find((r) => r.id === predicted.magnetTargetId)
-      : undefined;
-    return {
-      elapsedMs: this.getRaceElapsedMs(),
-      draft: draft.speedMult,
-      rubberBand,
-      magnetTargetD: magnetTarget ? magnetTarget.d : null,
-    };
   }
 
   private resetPrediction(): void {

@@ -16,6 +16,7 @@ import {
 } from '@cycle-racing/shared';
 import type { QualityTier } from '../engine/TrackScene';
 import { MiniMap, type MiniMapRacer } from './MiniMap';
+import { computeItemSlotState, computeRankDelta } from './hudState';
 
 export interface UiLanInfo {
   lanUrl: string;
@@ -146,6 +147,7 @@ interface HudCache {
   boostBoosting: boolean;
   itemId: string;
   itemRolling: boolean;
+  itemRollPct: number;
   perf: string;
   rankDelta: string;
   status: string;
@@ -722,6 +724,7 @@ export class AppUI {
     boostBoosting: false,
     itemId: '__unset__',
     itemRolling: false,
+    itemRollPct: -1,
     perf: '',
     rankDelta: '',
     status: '',
@@ -995,7 +998,7 @@ export class AppUI {
     this.renderLobby();
     this.renderResults();
     if (this.lastSnapshot && this.phase !== 'lobby') {
-      this.updateSnapshotHud(this.lastSnapshot);
+      this.updateSnapshotHud(this.lastSnapshot, this.clockAnchor?.serverNow ?? 0);
     } else {
       this.updateLapPlaceholder();
     }
@@ -1085,7 +1088,7 @@ export class AppUI {
 
     const snapshot = info.localSnapshot ?? null;
     this.lastSnapshot = snapshot;
-    if (snapshot) this.updateSnapshotHud(snapshot);
+    if (snapshot) this.updateSnapshotHud(snapshot, info.serverNow);
 
     if (info.trackId) this.miniMap.setTrack(info.trackId);
     if (info.racers) this.miniMap.setRacers(info.racers);
@@ -1136,10 +1139,12 @@ export class AppUI {
     this.hudBoost.classList.remove('is-ready', 'is-boosting');
     this.hudBoostText.textContent = '0';
 
-    this.hudCache.itemId = '';
+    this.hudCache.itemId = 'empty';
     this.hudCache.itemRolling = false;
+    this.hudCache.itemRollPct = -1;
     this.hudItem.classList.add('is-empty');
     this.hudItem.classList.remove('has-item', 'is-rolling');
+    this.hudItem.style.removeProperty('--roll-progress');
     this.hudItem.dataset.itemId = '';
     this.hudItemIcon.textContent = '🎁';
     this.hudItemLabel.textContent = '无道具';
@@ -2072,7 +2077,7 @@ export class AppUI {
     }
   }
 
-  private updateSnapshotHud(snapshot: LocalSnapshot): void {
+  private updateSnapshotHud(snapshot: LocalSnapshot, serverNow = 0): void {
     const totalRacers = this.getTotalRacers(snapshot.rank);
     const rankNum = Math.max(1, Math.min(totalRacers, Math.round(snapshot.rank || 1)));
     const rankText = `${rankNum} / ${totalRacers}`;
@@ -2080,15 +2085,9 @@ export class AppUI {
       this.hudCache.rank = rankText;
       this.hudRank.textContent = rankText;
     }
-    if (this.phase === 'racing') {
-      if (this.lastRank !== null && rankNum !== this.lastRank) {
-        const delta = this.lastRank - rankNum;
-        this.showRankDelta(delta);
-      }
-      this.lastRank = rankNum;
-    } else {
-      this.lastRank = rankNum;
-    }
+    const rankDelta = computeRankDelta(this.lastRank, rankNum, this.phase);
+    if (rankDelta !== null) this.showRankDelta(rankDelta);
+    this.lastRank = rankNum;
 
     const totalLapsRaw = snapshot.totalLaps > 0 ? snapshot.totalLaps : (this.room?.config.laps ?? 1);
     const totalLaps = Math.max(1, Math.round(totalLapsRaw));
@@ -2130,26 +2129,40 @@ export class AppUI {
 
     const heldItem = snapshot.heldItem ?? null;
     const pendingItem = snapshot.pendingItem ?? null;
-    const itemKey = heldItem ? `held:${heldItem}` : pendingItem ? `roll:${pendingItem}` : '';
-    if (itemKey !== this.hudCache.itemId || !heldItem !== this.hudCache.itemRolling) {
+    const itemSlot = computeItemSlotState(
+      heldItem,
+      pendingItem,
+      snapshot.itemRollEndsAtServerTime ?? null,
+      serverNow,
+    );
+    const rollPct = itemSlot.rolling ? Math.round(itemSlot.progress * 100) : 0;
+    const itemKey = itemSlot.key;
+    if (
+      itemKey !== this.hudCache.itemId ||
+      itemSlot.rolling !== this.hudCache.itemRolling ||
+      (itemSlot.rolling && rollPct !== this.hudCache.itemRollPct)
+    ) {
       this.hudCache.itemId = itemKey;
-      this.hudCache.itemRolling = !heldItem && pendingItem !== null;
-      const activeItem = heldItem ?? pendingItem;
+      this.hudCache.itemRolling = itemSlot.rolling;
+      this.hudCache.itemRollPct = rollPct;
+      const activeItem = itemSlot.itemId;
       const meta = getItemMeta(activeItem);
-      if (heldItem && meta) {
+      if (itemSlot.mode === 'ready' && meta && activeItem) {
         this.hudItem.classList.remove('is-empty', 'is-rolling');
         this.hudItem.classList.add('has-item');
-        this.hudItem.dataset.itemId = heldItem;
+        this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
         this.hudItemLabel.textContent = meta.label;
         this.hudItem.setAttribute('aria-label', `持有道具：${meta.label}`);
-      } else if (pendingItem && meta) {
+        this.hudItem.style.removeProperty('--roll-progress');
+      } else if (itemSlot.mode === 'rolling' && meta && activeItem) {
         this.hudItem.classList.remove('is-empty', 'has-item');
         this.hudItem.classList.add('is-rolling');
-        this.hudItem.dataset.itemId = pendingItem;
+        this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
         this.hudItemLabel.textContent = '抽取中…';
         this.hudItem.setAttribute('aria-label', `道具抽取中：${meta.label}`);
+        this.hudItem.style.setProperty('--roll-progress', `${rollPct}%`);
       } else {
         this.hudItem.classList.add('is-empty');
         this.hudItem.classList.remove('has-item', 'is-rolling');
@@ -2157,6 +2170,7 @@ export class AppUI {
         this.hudItemIcon.textContent = '🎁';
         this.hudItemLabel.textContent = '无道具';
         this.hudItem.setAttribute('aria-label', '当前无道具');
+        this.hudItem.style.removeProperty('--roll-progress');
       }
     }
 

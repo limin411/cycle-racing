@@ -193,6 +193,7 @@ export interface RacerSnapshot {
   superSprintTimer?: number;
   drafting?: boolean;
   magnetTargetId?: string | null;
+  magnetTimer?: number;
   crosswindTimer?: number;
   coneSlowTimer?: number;
   lastProcessedSeq: number;

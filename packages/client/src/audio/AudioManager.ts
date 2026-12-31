@@ -28,6 +28,7 @@ export type SoundName =
   | 'use_slipstream_magnet'
   | 'item_hit'
   | 'shield_break'
+  | 'item_expire'
   | 'ui_ready'
   | 'ui_start'
   | 'ui_click';
@@ -43,6 +44,12 @@ export interface EngineState {
 export function clampVolume(value: number): number {
   if (!Number.isFinite(value)) return 0.7;
   return Math.min(1, Math.max(0, value));
+}
+
+function ignoreRejection(result: Promise<void> | undefined): void {
+  if (result && typeof result.catch === 'function') {
+    void result.catch(() => undefined);
+  }
 }
 
 /** Map protocol events to a sound cue (pure helper for tests). */
@@ -94,6 +101,11 @@ export function soundForGameEvent(
     case 'item_hit':
       if (!relevantToLocal) return null;
       return payload.blocked === true ? 'shield_break' : 'item_hit';
+    case 'item_expire': {
+      const ownerId = typeof payload.ownerId === 'string' ? payload.ownerId : null;
+      const relevant = relevantToLocal || (local !== null && ownerId === local) || local === null;
+      return relevant ? 'item_expire' : null;
+    }
     default:
       return null;
   }
@@ -116,6 +128,8 @@ export class AudioManager {
   private engineActive = false;
   private suspended = false;
   private disposed = false;
+  private boostCueActive = false;
+  private rouletteTimers: ReturnType<typeof setTimeout>[] = [];
 
   constructor(getContext: () => AudioContext | null) {
     this.getContext = getContext;
@@ -141,10 +155,11 @@ export class AudioManager {
 
   /** Resume the context from a user-gesture callback. */
   unlock(): void {
+    if (this.disposed) return;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
-      if (ctx.state === 'suspended') void ctx.resume();
+      if (ctx.state === 'suspended') ignoreRejection(ctx.resume());
     } catch {
       /* blocked or unavailable */
     }
@@ -154,15 +169,36 @@ export class AudioManager {
   }
 
   setSuspended(suspended: boolean): void {
+    if (this.disposed) return;
     this.suspended = suspended;
     const ctx = this.getContext();
     if (!ctx) return;
     try {
-      if (suspended) void ctx.suspend();
-      else if (ctx.state === 'suspended') void ctx.resume();
+      if (suspended) ignoreRejection(ctx.suspend());
+      else if (ctx.state === 'suspended') ignoreRejection(ctx.resume());
     } catch {
       /* ignore */
     }
+  }
+
+  /** Repeated roulette ticks during the 1.2s item roll (timer-based, no per-frame nodes). */
+  startRoulette(durationMs = 1200): void {
+    this.stopRoulette();
+    if (this.disposed || !this.enabled) return;
+    const tickMs = 150;
+    const ticks = Math.max(1, Math.floor(durationMs / tickMs));
+    for (let i = 1; i <= ticks; i++) {
+      const timer = setTimeout(() => {
+        if (this.disposed || !this.enabled || this.suspended) return;
+        this.play('item_roll_start');
+      }, i * tickMs);
+      this.rouletteTimers.push(timer);
+    }
+  }
+
+  stopRoulette(): void {
+    for (const timer of this.rouletteTimers) clearTimeout(timer);
+    this.rouletteTimers = [];
   }
 
   play(name: SoundName): void {
@@ -233,6 +269,9 @@ export class AudioManager {
         case 'shield_break':
           this.noiseBurst(ctx, 0.25, 0.28, 2400, t);
           break;
+        case 'item_expire':
+          this.blip(ctx, 420, 160, 0.18, 'triangle', 0.15, t);
+          break;
         case 'ui_ready':
         case 'ui_start':
         case 'ui_click':
@@ -258,6 +297,9 @@ export class AudioManager {
     if (!nodes) return;
     const active = this.enabled && state.active;
     this.engineActive = active;
+    const boostCue = active && state.boosting;
+    if (boostCue && !this.boostCueActive) this.play('boost_sprint');
+    this.boostCueActive = boostCue;
     const speedNorm = Math.min(1, Math.max(0, state.speed / 24));
     const t = ctx.currentTime;
     try {
@@ -286,6 +328,8 @@ export class AudioManager {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.stopRoulette();
+    this.boostCueActive = false;
     const nodes = this.engineNodes;
     this.engineNodes = null;
     if (nodes) {
@@ -313,7 +357,7 @@ export class AudioManager {
   // -------------------------------------------------------------------------
 
   private ensureMaster(ctx: AudioContext): void {
-    if (this.masterGain) return;
+    if (this.disposed || this.masterGain) return;
     const gain = ctx.createGain();
     gain.gain.value = this.enabled ? this.volume * 0.7 : 0;
     gain.connect(ctx.destination);
@@ -332,7 +376,7 @@ export class AudioManager {
   }
 
   private ensureEngine(ctx: AudioContext): void {
-    if (this.engineNodes || !this.enabled) return;
+    if (this.disposed || this.engineNodes || !this.enabled) return;
     this.ensureMaster(ctx);
     try {
       const osc = ctx.createOscillator();

@@ -4,23 +4,19 @@
  * normal PlayerInput so AI and humans share the exact same physics path.
  */
 import {
-  BASE_MAX_SPEED,
   BOOST_MIN_ENERGY,
   COLLISION_DD,
-  DRAFT_MAX_DISTANCE,
-  MAGNET_RANGE_M,
-  MAX_RACERS,
+  createSeedRng,
   sampleTrack,
   shortestSignedDeltaS,
   type BoxState,
   type PlayerInput,
   type RacerState,
   type RoomConfig,
+  type SeedRng,
   type TrackMeta,
   type WorldHazard,
 } from '@cycle-racing/shared';
-
-import { createSeedRng, type SeedRng } from '@cycle-racing/shared';
 
 export interface AiPlanContext {
   meta: TrackMeta;
@@ -44,18 +40,27 @@ export class AiDriver {
   private seq = 0;
   private itemUseSeq = 0;
   private itemUseTimer = 0;
+  private hasHeldItem = false;
   private laneBias: number;
 
   constructor(racerId: string, seed: number) {
     this.rng = createSeedRng((seed ^ hashId(racerId)) >>> 0);
     this.laneBias = (this.rng() * 2 - 1) * 2.2;
-    this.itemUseTimer = 0.5 + this.rng() * 1.0;
   }
 
   /** Compute the next input; deterministic for a given seed and race history. */
   plan(racer: RacerState, ctx: AiPlanContext, dt: number): PlayerInput {
     this.seq += 1;
-    this.itemUseTimer -= dt;
+    if (racer.heldItem) {
+      if (!this.hasHeldItem) {
+        this.hasHeldItem = true;
+        this.itemUseTimer = 0.5 + this.rng() * 1.0;
+      }
+      this.itemUseTimer -= dt;
+    } else {
+      this.hasHeldItem = false;
+      this.itemUseTimer = 0;
+    }
     const { meta } = ctx;
     const total = meta.totalLength;
     const sample = sampleTrack(meta, racer.s);
@@ -125,10 +130,6 @@ export class AiDriver {
       this.itemUseSeq += 1;
       this.itemUseTimer = 0.8 + this.rng() * 1.2;
     }
-    void DRAFT_MAX_DISTANCE;
-    void MAGNET_RANGE_M;
-    void BASE_MAX_SPEED;
-    void MAX_RACERS;
 
     return {
       seq: this.seq,

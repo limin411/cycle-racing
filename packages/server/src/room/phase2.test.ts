@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AERO_SHIELD_DURATION_SEC,
+  BANANA_LIFETIME_SEC,
   BANANA_SPIN_SEC,
+  CONE_ROLL_SPEED,
+  CONE_TRAVEL_DISTANCE,
   CROSSWIND_GUST_DURATION_SEC,
+  CROSSWIND_GUST_RANGE_M,
+  DISCONNECT_TIMEOUT_SEC,
   ENERGY_DRINK_SUPER_SPRINT_SEC,
   ITEM_ROLL_DURATION_MS,
   MAGNET_DURATION_SEC,
+  createSeedRng,
   getTrackMeta,
+  rollItem,
   type C2SMessage,
   type S2CMessage,
 } from '@cycle-racing/shared';
@@ -136,8 +143,15 @@ describe('Phase 2 item system', () => {
     expect(racer.heldItem).toBeNull();
     expect(racer.itemRollEndsAt).toBeGreaterThan(h.now());
     expect(h.room.getItemBoxes().find((b) => b.id === box.id)?.active).toBe(false);
-    expect(a.all('event').some((e) => e.kind === 'item_pickup')).toBe(true);
-    expect(a.all('event').some((e) => e.kind === 'item_roll_start')).toBe(true);
+    const pickup = a.all('event').find((e) => e.kind === 'item_pickup');
+    expect(pickup?.payload).toMatchObject({ playerId: wa.playerId, boxId: box.id });
+    const rollStart = a.all('event').find((e) => e.kind === 'item_roll_start');
+    expect(rollStart?.payload).toMatchObject({
+      playerId: wa.playerId,
+      boxId: box.id,
+      itemId: racer.pendingItem,
+      endsAtServerTime: racer.itemRollEndsAt,
+    });
 
     const firstItem = racer.pendingItem;
     h.setNow(go + 40 + ITEM_ROLL_DURATION_MS);
@@ -145,7 +159,10 @@ describe('Phase 2 item system', () => {
     expect(racer.pendingItem).toBeNull();
     expect(racer.heldItem).toBe(firstItem);
     expect(h.room.getItemBoxes().find((b) => b.id === box.id)?.active).toBe(false);
-    expect(a.all('event').some((e) => e.kind === 'item_roll_ready')).toBe(true);
+    expect(a.all('event').find((e) => e.kind === 'item_roll_ready')?.payload).toMatchObject({
+      playerId: wa.playerId,
+      itemId: firstItem,
+    });
     h.setNow(go + 40 + 5000);
     h.room.tick();
     expect(h.room.getItemBoxes().find((b) => b.id === box.id)?.active).toBe(true);
@@ -163,6 +180,10 @@ describe('Phase 2 item system', () => {
     h.setNow(go + 40);
     h.room.tick();
     expect(racer.itemsUsed).toBe(1);
+    expect(a.all('event').find((e) => e.kind === 'item_use')?.payload).toMatchObject({
+      playerId: wa.playerId,
+      itemId: 'energy_drink',
+    });
     expect(racer.boostEnergy).toBe(100);
     expect(racer.superSprintTimer).toBeGreaterThan(ENERGY_DRINK_SUPER_SPRINT_SEC - 0.1);
     expect(racer.posture).toBe('sprint');
@@ -223,7 +244,7 @@ describe('Phase 2 item system', () => {
     expect(bob.spinTimer).toBeLessThanOrEqual(BANANA_SPIN_SEC);
     expect(bob.v).toBeLessThan(7);
     expect(bob.bananaHits).toBe(1);
-    expect(h.room.getWorldItems?.() ?? []).toEqual([]);
+    expect(h.room.getWorldItems()).toEqual([]);
     const hit = a.all('event').find((e) => e.kind === 'item_hit');
     expect(hit?.payload).toMatchObject({ victimId: wb.playerId, attackerId: wa.playerId, itemId: 'banana_peel', blocked: false });
   });
@@ -283,27 +304,49 @@ describe('Phase 2 item system', () => {
     expect(a.all('event').some((e) => e.kind === 'item_hit' && e.payload.itemId === 'traffic_cone')).toBe(true);
   });
 
-  it('crosswind_gust only affects opponents ahead within 20m and is blocked by shield', () => {
+  it('crosswind_gust affects only opponents ahead within 20m and is blocked by shield', () => {
     const h = createHarness();
     const a = h.client();
     const b = h.client();
     const c = h.client();
+    const d = h.client();
+    const e = h.client();
     const wa = h.join(a, 'Alice');
     const wb = h.join(b, 'Bob');
     const wc = h.join(c, 'Carol');
-    configure(h, a, { itemsEnabled: true });
+    const wd = h.join(d, 'Dave');
+    const we = h.join(e, 'Eve');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: true, rubberBand: false });
     const go = startRace(h, a);
     const alice = place(wa.playerId, h, 100, 0, 10);
-    const bob = place(wb.playerId, h, 110, 0, 10);
-    const carol = place(wc.playerId, h, 130, 0, 10);
+    const bob = place(wb.playerId, h, 100 + 10, 0, 10);
+    const carol = place(wc.playerId, h, 100 + CROSSWIND_GUST_RANGE_M, 0, 10);
+    const dave = place(wd.playerId, h, 100 + CROSSWIND_GUST_RANGE_M + 0.5, 0, 10);
+    const eve = place(we.playerId, h, 95, 0, 10);
     bob.shieldTimer = 0;
-    carol.shieldTimer = 0;
+    carol.shieldTimer = AERO_SHIELD_DURATION_SEC;
     alice.heldItem = 'crosswind_gust';
     h.send(a, inputMsg(1, 1));
     h.setNow(go + 40);
     h.room.tick();
     expect(bob.crosswindTimer).toBeGreaterThan(CROSSWIND_GUST_DURATION_SEC - 0.2);
+    expect(carol.shieldTimer).toBe(0);
+    expect(carol.shieldBlocks).toBe(1);
     expect(carol.crosswindTimer).toBe(0);
+    expect(dave.crosswindTimer).toBe(0);
+    expect(eve.crosswindTimer).toBe(0);
+    const hitEvents = a.all('event').filter((ev) => ev.kind === 'item_hit');
+    expect(hitEvents.find((ev) => ev.payload.victimId === wb.playerId)?.payload).toMatchObject({
+      attackerId: wa.playerId,
+      itemId: 'crosswind_gust',
+      blocked: false,
+    });
+    expect(hitEvents.find((ev) => ev.payload.victimId === wc.playerId)?.payload).toMatchObject({
+      attackerId: wa.playerId,
+      itemId: 'crosswind_gust',
+      blocked: true,
+    });
+    expect(a.all('event').some((ev) => ev.kind === 'shield_break' && ev.payload.victimId === wc.playerId)).toBe(true);
   });
 
   it('slipstream_magnet locks nearest racer ahead and expires after 3.5s', () => {
@@ -353,6 +396,7 @@ describe('Phase 2 item system', () => {
     h.room.tick();
     expect(racer.pendingItem).toBeNull();
     expect(racer.heldItem).toBeNull();
+    expect(h.room.getWorldItems()).toHaveLength(0);
     expect(a.all('event').filter((e) => e.kind.startsWith('item_')).length).toBe(0);
   });
 });
@@ -423,8 +467,11 @@ describe('Phase 2 energy, rubber band and AI', () => {
     expect(h.room.getPhase()).toBe('results');
     const result = a.last('race_result')!;
     expect(result.rankings).toHaveLength(8);
-    expect(result.rankings.filter((r) => r.isAi)).toHaveLength(7);
+    const aiRows = result.rankings.filter((r) => r.isAi);
+    expect(aiRows).toHaveLength(7);
+    expect(aiRows.every((r) => r.finished && typeof r.finishTimeMs === 'number' && r.finishTimeMs > 0)).toBe(true);
     expect(result.rankings.every((r) => r.rank >= 1 && r.rank <= 8)).toBe(true);
+    expect(a.all('event').filter((e) => e.kind === 'finish' && aiRows.some((row) => row.playerId === e.payload.playerId)).length).toBeGreaterThanOrEqual(1);
 
     h.send(a, { type: 'return_to_lobby' });
     expect(h.room.getRoomState().players.filter((p) => p.isAi)).toHaveLength(0);
@@ -457,9 +504,13 @@ describe('Phase 2 energy, rubber band and AI', () => {
     const wb = h.join(b, 'Bob');
     configure(h, a, { fillToRacers: 0, itemsEnabled: false });
     const go = startRace(h, a);
-    h.setNow(go + 1000);
+    // Bob's last human input is idle; movement after disconnect proves AI takeover.
+    h.send(b, inputMsg(1, 0, { throttle: 0 }));
+    h.setNow(go + 40);
     h.room.tick();
-    // Bob disconnects; AI takeover keeps him moving.
+    const bobBefore = h.room.getRacers().find((r) => r.id === wb.playerId)!;
+    const startS = bobBefore.s;
+    expect(bobBefore.v).toBeLessThan(1);
     h.room.disconnect(b);
     let now = go + 1000;
     for (let i = 0; i < 40; i++) {
@@ -470,6 +521,7 @@ describe('Phase 2 energy, rubber band and AI', () => {
     const bob = h.room.getRacers().find((r) => r.id === wb.playerId)!;
     expect(bob.connected).toBe(false);
     expect(bob.v).toBeGreaterThan(5);
+    expect(bob.s).not.toBe(startS);
     // Reconnect within 10s: control returns to player; next input applies.
     const b2 = h.client();
     h.send(b2, { type: 'reconnect', playerId: wb.playerId, reconnectToken: wb.reconnectToken });
@@ -513,10 +565,347 @@ describe('Phase 2 energy, rubber band and AI', () => {
     h.setNow(now + 1000);
     h.room.tick();
     const result = a.last('race_result');
-    if (result) {
-      const titles = result.awards.map((aw) => aw.title);
-      expect(titles).toContain('道具大师');
-      expect(titles).toContain('香蕉皮收藏家');
+    expect(result).toBeDefined();
+    const titles = result!.awards.map((aw) => aw.title);
+    expect(titles).toContain('道具大师');
+    expect(titles).toContain('香蕉皮收藏家');
+  });
+
+  it('serializes Phase 2 snapshot fields including magnetTimer and deep-copies worldItems', () => {
+    const h = createHarness();
+    const a = h.client();
+    const b = h.client();
+    const wa = h.join(a, 'Alice');
+    h.join(b, 'Bob');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: true, rubberBand: false });
+    const go = startRace(h, a);
+    const alice = place(wa.playerId, h, 100, 0, 10);
+    place(h.room.getRacers()[1].id, h, 110, 3, 10);
+    alice.heldItem = 'slipstream_magnet';
+    h.send(a, inputMsg(1, 1));
+    for (let i = 1; i <= 3; i++) {
+      h.setNow(go + i * 40);
+      h.room.tick();
     }
+    let snap = a.last('snapshot')!;
+    let aliceSnap = snap.racers.find((r) => r.id === wa.playerId)!;
+    expect(aliceSnap.magnetTargetId).toBe(h.room.getRacers()[1].id);
+    expect(aliceSnap.magnetTimer).toBeGreaterThan(MAGNET_DURATION_SEC - 0.2);
+    expect(aliceSnap).toMatchObject({
+      pendingItem: null,
+      heldItem: null,
+      drafting: false,
+      crosswindTimer: 0,
+      coneSlowTimer: 0,
+    });
+
+    alice.heldItem = 'banana_peel';
+    h.send(a, inputMsg(2, 2));
+    for (let i = 4; i <= 6; i++) {
+      h.setNow(go + i * 40);
+      h.room.tick();
+    }
+    snap = a.last('snapshot')!;
+    expect(snap.worldItems).toHaveLength(1);
+    expect(typeof h.room.getWorldItems).toBe('function');
+    expect(snap.worldItems[0]).not.toBe(h.room.getWorldItems()[0]);
+    const originalS = h.room.getWorldItems()[0].s;
+    snap.worldItems[0].s = 999;
+    expect(h.room.getWorldItems()[0].s).toBe(originalS);
+  });
+});
+
+describe('Phase 2 hardening invariants', () => {
+  const itemBoxes = meta.triggers.filter((t) => t.type === 'ITEM_BOX');
+
+  it('banana peel expires after 25s and broadcasts item_expire', () => {
+    const h = createHarness();
+    const a = h.client();
+    const wa = h.join(a, 'Alice');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: true, rubberBand: false });
+    const go = startRace(h, a);
+    const alice = place(wa.playerId, h, 60, 0, 0);
+    h.send(a, inputMsg(1, 0, { throttle: 0 }));
+    alice.heldItem = 'banana_peel';
+    h.send(a, inputMsg(2, 1, { throttle: 0 }));
+    h.setNow(go + 40);
+    h.room.tick();
+    expect(h.room.getWorldItems()).toHaveLength(1);
+    h.setNow(go + 40 + BANANA_LIFETIME_SEC * 1000 + 50);
+    h.room.tick();
+    expect(h.room.getWorldItems()).toHaveLength(0);
+    const expire = a.all('event').find((e) => e.kind === 'item_expire');
+    expect(expire?.payload).toMatchObject({ itemId: 'banana_peel', ownerId: wa.playerId });
+  });
+
+  it('traffic cone rolls at CONE_ROLL_SPEED and expires after CONE_TRAVEL_DISTANCE', () => {
+    const h = createHarness();
+    const a = h.client();
+    const wa = h.join(a, 'Alice');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: true, rubberBand: false });
+    const go = startRace(h, a);
+    const alice = place(wa.playerId, h, 60, 0, 0);
+    h.send(a, inputMsg(1, 0, { throttle: 0 }));
+    alice.heldItem = 'traffic_cone';
+    h.send(a, inputMsg(2, 1, { throttle: 0 }));
+    h.setNow(go + 40);
+    h.room.tick();
+    const spawned = h.room.getWorldItems();
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]).toMatchObject({ kind: 'traffic_cone', v: CONE_ROLL_SPEED });
+    const spawnS = spawned[0].s;
+    h.setNow(go + 140);
+    h.room.tick();
+    expect(h.room.getWorldItems()[0].s).toBeGreaterThan(spawnS);
+    h.setNow(go + 40 + (CONE_TRAVEL_DISTANCE / CONE_ROLL_SPEED + 0.5) * 1000);
+    h.room.tick();
+    expect(h.room.getWorldItems()).toHaveLength(0);
+    const expire = a.all('event').find((e) => e.kind === 'item_expire');
+    expect(expire?.payload).toMatchObject({ itemId: 'traffic_cone', ownerId: wa.playerId });
+  });
+
+  it('keeps a single pending/held item slot across repeated item boxes', () => {
+    const h = createHarness();
+    const a = h.client();
+    const wa = h.join(a, 'Alice');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: true, rubberBand: false });
+    const go = startRace(h, a);
+    const alice = place(wa.playerId, h, itemBoxes[0].s, itemBoxes[0].d, 0);
+    h.send(a, inputMsg(1, 0, { throttle: 0 }));
+    h.setNow(go + 40);
+    h.room.tick();
+    const pending = alice.pendingItem;
+    expect(pending).not.toBeNull();
+    expect(h.room.getItemBoxes().find((b) => b.id === itemBoxes[0].id)?.active).toBe(false);
+
+    alice.s = itemBoxes[1].s;
+    alice.d = itemBoxes[1].d;
+    h.setNow(go + 80);
+    h.room.tick();
+    expect(alice.pendingItem).toBe(pending);
+    expect(h.room.getItemBoxes().find((b) => b.id === itemBoxes[1].id)?.active).toBe(true);
+
+    h.setNow(go + 40 + ITEM_ROLL_DURATION_MS + 20);
+    h.room.tick();
+    expect(alice.pendingItem).toBeNull();
+    expect(alice.heldItem).toBe(pending);
+
+    alice.s = itemBoxes[1].s;
+    alice.d = itemBoxes[1].d;
+    h.setNow(go + 40 + ITEM_ROLL_DURATION_MS + 60);
+    h.room.tick();
+    expect(alice.heldItem).toBe(pending);
+    expect(h.room.getItemBoxes().find((b) => b.id === itemBoxes[1].id)?.active).toBe(true);
+  });
+
+  it('records itemUseSeq while empty/pending but consumes only newer seq when holding an item', () => {
+    const h = createHarness();
+    const a = h.client();
+    const wa = h.join(a, 'Alice');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: true, rubberBand: false });
+    const go = startRace(h, a);
+    const alice = place(wa.playerId, h, 60, 0, 0);
+    h.send(a, inputMsg(1, 5, { throttle: 0 }));
+    h.setNow(go + 40);
+    h.room.tick();
+    expect(alice.heldItem).toBeNull();
+    expect(alice.lastConsumedItemSeq).toBe(5);
+    expect(alice.itemsUsed).toBe(0);
+
+    alice.pendingItem = 'energy_drink';
+    h.send(a, inputMsg(2, 6, { throttle: 0 }));
+    h.setNow(go + 80);
+    h.room.tick();
+    expect(alice.pendingItem).toBe('energy_drink');
+    expect(alice.heldItem).toBeNull();
+    expect(alice.lastConsumedItemSeq).toBe(6);
+    expect(alice.itemsUsed).toBe(0);
+
+    alice.pendingItem = null;
+    alice.heldItem = 'aero_shield';
+    h.send(a, inputMsg(3, 6, { throttle: 0 }));
+    h.setNow(go + 120);
+    h.room.tick();
+    expect(alice.heldItem).toBe('aero_shield');
+    expect(alice.shieldTimer).toBe(0);
+    h.send(a, inputMsg(4, 7, { throttle: 0 }));
+    h.setNow(go + 160);
+    h.room.tick();
+    expect(alice.heldItem).toBeNull();
+    expect(alice.shieldTimer).toBeGreaterThan(0);
+    expect(alice.itemsUsed).toBe(1);
+  });
+
+  it('excludes finished racers and spectators from pickups and item use', () => {
+    const h = createHarness();
+    const a = h.client();
+    const b = h.client();
+    const wa = h.join(a, 'Alice');
+    h.join(b, 'Bob');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: true, rubberBand: false });
+    const go = startRace(h, a);
+    const alice = place(wa.playerId, h, itemBoxes[0].s, itemBoxes[0].d, 0);
+    alice.finished = true;
+    alice.finishTimeMs = 1000;
+    alice.lap = 2;
+    alice.heldItem = 'energy_drink';
+    h.send(a, inputMsg(1, 1, { throttle: 0 }));
+    const spectator = h.client();
+    h.join(spectator, 'Spectator');
+    expect(h.room.getRoomState().players.find((p) => p.name === 'Spectator')?.role).toBe('spectator');
+    expect(h.room.getRacers().some((r) => r.id === h.room.getRoomState().players.find((p) => p.name === 'Spectator')?.id)).toBe(false);
+    h.setNow(go + 40);
+    h.room.tick();
+    expect(alice.heldItem).toBe('energy_drink');
+    expect(alice.pendingItem).toBeNull();
+    expect(alice.itemsUsed).toBe(0);
+    expect(alice.lastConsumedItemSeq).toBe(1);
+    expect(h.room.getItemBoxes().find((box) => box.id === itemBoxes[0].id)?.active).toBe(true);
+  });
+
+  it('uses the seeded RNG and rank weighting in a real RoomManager pickup', () => {
+    const h = createHarness();
+    const a = h.client();
+    const b = h.client();
+    const wa = h.join(a, 'Alice');
+    const wb = h.join(b, 'Bob');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: true, rubberBand: false });
+    const go = startRace(h, a);
+    const seed = a.last('race_countdown')!.seed;
+    place(wb.playerId, h, itemBoxes[0].s + 20, 0, 0);
+    const alice = place(wa.playerId, h, itemBoxes[0].s, itemBoxes[0].d, 0);
+    h.send(a, inputMsg(1, 0, { throttle: 0 }));
+    h.send(b, inputMsg(1, 0, { throttle: 0 }));
+    h.setNow(go + 40);
+    h.room.tick();
+    const expected = rollItem(2, 2, createSeedRng((seed * 0x9e3779b1) >>> 0));
+    expect(alice.pendingItem).toBe(expected);
+  });
+
+  it('fillToRacers covers 0/4/6/8 with multiple humans and target below human count', () => {
+    const run = (target: number, humans: number) => {
+      const h = createHarness();
+      const host = h.client();
+      h.join(host, 'Host');
+      for (let i = 1; i < humans; i++) h.join(h.client(), `Human${i}`);
+      configure(h, host, { fillToRacers: target, itemsEnabled: false, rubberBand: false });
+      startRace(h, host);
+      const racers = h.room.getRacers();
+      return { total: racers.length, ai: racers.filter((r) => r.isAi).length };
+    };
+    expect(run(0, 2)).toEqual({ total: 2, ai: 0 });
+    expect(run(4, 2)).toEqual({ total: 4, ai: 2 });
+    expect(run(4, 3)).toEqual({ total: 4, ai: 1 });
+    expect(run(6, 2)).toEqual({ total: 6, ai: 4 });
+    expect(run(8, 2)).toEqual({ total: 8, ai: 6 });
+    expect(run(4, 5)).toEqual({ total: 5, ai: 0 });
+  });
+
+  it('rematch rebuilds AI seats and return_to_lobby clears them', () => {
+    const h = createHarness();
+    const a = h.client();
+    h.join(a, 'Alice');
+    configure(h, a, { fillToRacers: 4, itemsEnabled: false, rubberBand: false });
+    const go = startRace(h, a);
+    const oldAiIds = h.room.getRoomState().players.filter((p) => p.isAi).map((p) => p.id);
+    expect(oldAiIds).toHaveLength(3);
+    for (const racer of h.room.getRacers()) {
+      racer.finished = true;
+      racer.finishTimeMs = 1000;
+      racer.lap = 2;
+    }
+    h.setNow(go + 40);
+    h.room.tick();
+    expect(h.room.getPhase()).toBe('results');
+    h.send(a, { type: 'rematch' });
+    expect(h.room.getPhase()).toBe('countdown');
+    const newAiIds = h.room.getRoomState().players.filter((p) => p.isAi).map((p) => p.id);
+    expect(newAiIds).toHaveLength(3);
+    expect(newAiIds.some((id) => oldAiIds.includes(id))).toBe(false);
+    expect(h.room.getRoomState().players.find((p) => p.name === 'Alice')?.isHost).toBe(true);
+  });
+
+  it('host migration during a race never promotes AI seats', () => {
+    const h = createHarness();
+    const a = h.client();
+    const b = h.client();
+    h.join(a, 'Alice');
+    const wb = h.join(b, 'Bob');
+    configure(h, a, { fillToRacers: 4, itemsEnabled: false, rubberBand: false });
+    const go = startRace(h, a);
+    h.send(a, inputMsg(1, 0, { throttle: 0 }));
+    h.send(b, inputMsg(1, 0, { throttle: 0 }));
+    h.setNow(go + 40);
+    h.room.tick();
+    h.room.disconnect(a);
+    h.setNow(go + 40 + DISCONNECT_TIMEOUT_SEC * 1000 + 100);
+    h.room.tick();
+    const players = h.room.getRoomState().players;
+    expect(players.find((p) => p.id === wb.playerId)?.isHost).toBe(true);
+    expect(players.filter((p) => p.isAi).every((p) => p.isHost === false && p.ready === true && p.connected === true)).toBe(true);
+    const ai = players.find((p) => p.isAi)!;
+    expect(ai).toMatchObject({ role: 'racer', connected: true, device: 'pc', isAi: true });
+    expect(ai.id).toMatch(/^ai_\d+$/);
+    expect(ai.name).toMatch(/^AI /);
+  });
+
+  it('disconnect timeout leaves the result row marked disconnected while AI keeps racing', () => {
+    const h = createHarness();
+    const a = h.client();
+    const b = h.client();
+    const wa = h.join(a, 'Alice');
+    const wb = h.join(b, 'Bob');
+    configure(h, a, { fillToRacers: 0, itemsEnabled: false, rubberBand: false, laps: 1 });
+    const go = startRace(h, a);
+    h.send(b, inputMsg(1, 0, { throttle: 0 }));
+    h.setNow(go + 40);
+    h.room.tick();
+    const bob = h.room.getRacers().find((r) => r.id === wb.playerId)!;
+    const beforeS = bob.s;
+    h.room.disconnect(b);
+    let now = go + 40;
+    for (let i = 0; i < 40; i++) {
+      now += 50;
+      h.setNow(now);
+      h.room.tick();
+    }
+    expect(bob.connected).toBe(false);
+    expect(bob.v).toBeGreaterThan(5);
+    expect(Math.abs(bob.s - beforeS)).toBeGreaterThan(2);
+    for (let i = 0; i < 120 && h.room.getPhase() === 'racing'; i++) {
+      now += 1000;
+      h.setNow(now);
+      h.room.tick();
+    }
+    expect(h.room.getPhase()).toBe('results');
+    const result = a.last('race_result')!;
+    const bobRow = result.rankings.find((r) => r.playerId === wb.playerId)!;
+    expect(bobRow.disconnected).toBe(true);
+    expect(bobRow.isAi).toBe(false);
+    void wa;
+  });
+
+  it('settlement includes AI rows and item awards attributed to an AI racer', () => {
+    const h = createHarness();
+    const a = h.client();
+    const wa = h.join(a, 'Alice');
+    configure(h, a, { fillToRacers: 4, itemsEnabled: true, rubberBand: false, laps: 1 });
+    const go = startRace(h, a);
+    const racers = h.room.getRacers();
+    const ai = racers.find((r) => r.isAi)!;
+    ai.itemsUsed = 3;
+    ai.itemHits = 2;
+    for (const racer of racers) {
+      racer.finished = true;
+      racer.finishTimeMs = racer.id === wa.playerId ? 2000 : 3000;
+      racer.lap = 2;
+    }
+    h.setNow(go + 40);
+    h.room.tick();
+    const result = a.last('race_result')!;
+    expect(result.rankings.filter((r) => r.isAi)).toHaveLength(3);
+    const master = result.awards.find((aw) => aw.id === 'item_master');
+    expect(master?.playerId).toBe(ai.id);
+    expect(master?.valueLabel).toBe('3 次');
   });
 });
