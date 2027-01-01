@@ -649,13 +649,7 @@ body.has-wechat-banner .hud-rank-delta {
 
 #join-panel {
   align-items: flex-start;
-  background:
-    radial-gradient(900px 520px at 10% -12%, rgba(56, 189, 248, 0.5), transparent 62%),
-    radial-gradient(820px 480px at 104% -4%, rgba(251, 146, 60, 0.42), transparent 58%),
-    radial-gradient(760px 560px at 50% 118%, rgba(250, 204, 21, 0.3), transparent 62%),
-    linear-gradient(160deg, rgba(6, 18, 36, 0.9) 0%, rgba(12, 32, 60, 0.84) 46%, rgba(5, 16, 32, 0.93) 100%);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: transparent;
 }
 
 #join-panel::before,
@@ -913,13 +907,7 @@ body.has-wechat-banner .hud-rank-delta {
    ========================================================================== */
 
 #lobby-panel {
-  background:
-    radial-gradient(900px 520px at 6% -12%, rgba(56, 189, 248, 0.34), transparent 60%),
-    radial-gradient(900px 520px at 100% 0%, rgba(251, 146, 60, 0.26), transparent 58%),
-    radial-gradient(800px 600px at 50% 120%, rgba(168, 85, 247, 0.2), transparent 62%),
-    linear-gradient(160deg, rgba(6, 18, 36, 0.9) 0%, rgba(11, 29, 54, 0.86) 48%, rgba(5, 15, 30, 0.94) 100%);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: transparent;
 }
 
 .lobby-layout {
@@ -4615,5 +4603,497 @@ body.is-touch .pc-keymap-section {
   .pc-hud-left,
   .pc-action-card {
     background: rgba(6, 18, 36, 0.88);
+  }
+}
+
+
+/* ==========================================================================
+   Bright Playful Candy-Party UI Theme (KartRider / Fall Guys style)
+   Overrides dark navy frost with crisp creamy-white rounded cards, bold
+   ink outlines, glossy candy buttons, tactile 3D drop shadows & showcase
+   space on wide desktop viewports.
+   ========================================================================== */
+
+:root {
+  --party-ink: #182240;
+  --party-ink-soft: #435275;
+  --party-cream: rgba(255, 253, 246, 0.94);
+  --party-cream-solid: #fffdf6;
+  --party-border: #1e2c52;
+  --party-coral: #ff5470;
+  --party-sunny: #ffcf33;
+  --party-sky: #2db4ff;
+  --party-mint: #2cd68d;
+  --party-grape: #8b5cf6;
+  --party-shadow: 0 6px 0 #1e2c52, 0 16px 32px rgba(24, 34, 64, 0.28);
+  --party-shadow-sm: 0 3px 0 #1e2c52, 0 8px 18px rgba(24, 34, 64, 0.22);
+}
+
+#boot-placeholder {
+  background: linear-gradient(160deg, #38bdf8 0%, #7dd3fc 48%, #fde68a 100%);
+  color: var(--party-ink);
+}
+
+/* Wide desktop join & lobby shift right so the 3D rotating showcase turntable
+   sits unobstructed on the left half of the screen! */
+@media (min-width: 1024px) {
+  #join-panel {
+    justify-content: flex-end !important;
+    padding-right: clamp(28px, 6vw, 88px) !important;
+  }
+
+  #lobby-panel {
+    justify-content: flex-end !important;
+    padding-right: clamp(20px, 4vw, 64px) !important;
+  }
+
+  .lobby-layout {
+    max-width: 720px !important;
+    margin-left: auto !important;
+    margin-right: 0 !important;
+  }
+}
+
+.glass-card,
+.join-card,
+.lan-card,
+.lobby-identity-card,
+.players-card,
+.results-card,
+.settings-drawer {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 249, 234, 0.94) 100%) !important;
+  border: 3px solid var(--party-border) !important;
+  border-radius: 26px !important;
+  box-shadow: var(--party-shadow) !important;
+  color: var(--party-ink) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+}
+
+.card-title,
+.brand-title,
+.lobby-title,
+.results-title,
+.lobby-identity-name,
+.player-name,
+.ranking-name,
+.settings-title {
+  color: var(--party-ink) !important;
+  font-weight: 900 !important;
+  text-shadow: none !important;
+}
+
+.card-hint,
+.brand-subtitle,
+.field-label,
+.hint-text,
+.lan-notice,
+.join-tip,
+.results-subtitle,
+.guest-hint,
+.players-empty {
+  color: var(--party-ink-soft) !important;
+  font-weight: 700 !important;
+}
+
+.brand-badge {
+  background: linear-gradient(135deg, #ffde59 0%, #ff8a3d 100%) !important;
+  border: 3px solid var(--party-border) !important;
+  box-shadow: 0 4px 0 var(--party-border) !important;
+}
+
+.select-input,
+#nickname-input,
+input[type='text'] {
+  background: #ffffff !important;
+  color: var(--party-ink) !important;
+  border: 2.5px solid var(--party-border) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 3px 0 rgba(30, 44, 82, 0.16) inset !important;
+  font-weight: 800 !important;
+}
+
+.select-input option {
+  background: #fffdf6 !important;
+  color: var(--party-ink) !important;
+}
+
+.color-swatch {
+  border: 3px solid var(--party-border) !important;
+  box-shadow: 0 3px 0 rgba(30, 44, 82, 0.25) !important;
+}
+
+.color-swatch.selected {
+  transform: scale(1.18) !important;
+  box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px var(--party-border), 0 4px 0 var(--party-border) !important;
+}
+
+.btn {
+  border: 3px solid var(--party-border) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 4px 0 var(--party-border) !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.3px !important;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.12s ease !important;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-2px) !important;
+  box-shadow: 0 6px 0 var(--party-border) !important;
+  filter: brightness(1.04) !important;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(3px) !important;
+  box-shadow: 0 1px 0 var(--party-border) !important;
+}
+
+.btn-primary,
+.btn-join {
+  background: linear-gradient(180deg, #ffe259 0%, #ff9a3c 100%) !important;
+  color: var(--party-ink) !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+}
+
+[data-testid='start-race-btn'] {
+  background: linear-gradient(180deg, #52f0b2 0%, #19c37d 100%) !important;
+  color: #06281c !important;
+}
+
+.btn-ghost,
+.random-name-btn,
+.copy-lan-btn {
+  background: linear-gradient(180deg, #eef6ff 0%, #d4ebff 100%) !important;
+  color: var(--party-ink) !important;
+}
+
+.player-card,
+.ranking-row,
+.award-card,
+.lan-url-row {
+  background: rgba(241, 246, 255, 0.92) !important;
+  border: 2px solid var(--party-border) !important;
+  border-radius: 16px !important;
+  color: var(--party-ink) !important;
+}
+
+.lan-url {
+  color: var(--party-ink) !important;
+  font-weight: 800 !important;
+}
+
+.lan-qr-wrap {
+  border: 3px solid var(--party-border) !important;
+  border-radius: 18px !important;
+  background: #ffffff !important;
+  box-shadow: 0 4px 0 rgba(30, 44, 82, 0.18) !important;
+}
+
+.badge,
+.players-count,
+.device-badge,
+.conn-indicator {
+  border: 2px solid var(--party-border) !important;
+  font-weight: 800 !important;
+  box-shadow: 0 2px 0 rgba(30, 44, 82, 0.25) !important;
+}
+
+.players-count,
+.device-badge {
+  background: #fff3b0 !important;
+  color: var(--party-ink) !important;
+}
+
+.conn-indicator {
+  background: rgba(255, 255, 255, 0.92) !important;
+  color: var(--party-ink) !important;
+}
+
+.local-badge {
+  background: #52f0b2 !important;
+  color: #063020 !important;
+}
+
+.host-crown,
+.host-badge {
+  background: #ffcf33 !important;
+  color: var(--party-ink) !important;
+}
+
+.ai-badge {
+  background: #c4b5fd !important;
+  color: var(--party-ink) !important;
+}
+
+/* Racing HUD candy pills */
+.hud-pill,
+.hud-card,
+#hud-rank,
+#hud-lap,
+#hud-speed,
+#hud-item,
+#hud-perf,
+#global-settings-btn,
+#settings-btn,
+.pc-hud-left,
+.pc-action-card {
+  background: rgba(255, 253, 246, 0.92) !important;
+  border: 2.5px solid var(--party-border) !important;
+  border-radius: 999px !important;
+  color: var(--party-ink) !important;
+  box-shadow: var(--party-shadow-sm) !important;
+  font-weight: 900 !important;
+}
+
+.pc-action-card {
+  border-radius: 16px !important;
+}
+
+.hud-pill span,
+.hud-pill strong,
+.hud-card span,
+#hud-rank strong,
+#hud-lap strong,
+#hud-speed strong,
+#hud-item-label,
+.pc-hud-left,
+.pc-action-card,
+.pc-action-card span,
+.pc-hint-label {
+  color: var(--party-ink) !important;
+  text-shadow: none !important;
+}
+
+.hud-kbd {
+  background: linear-gradient(180deg, #ffea85 0%, #ffc82c 100%) !important;
+  color: var(--party-ink) !important;
+  border: 2px solid var(--party-border) !important;
+  box-shadow: 0 2px 0 var(--party-border) !important;
+}
+
+#hud-boost {
+  background: rgba(255, 253, 246, 0.92) !important;
+  border: 3px solid var(--party-border) !important;
+  border-radius: 999px !important;
+  box-shadow: var(--party-shadow-sm) !important;
+}
+
+#hud-boost-fill {
+  background: linear-gradient(90deg, #2cd68d 0%, #ffcf33 55%, #ff5470 100%) !important;
+  border-radius: 999px !important;
+}
+
+#hud-boost-text {
+  color: var(--party-ink) !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+#hud-minimap {
+  background: rgba(255, 253, 246, 0.88) !important;
+  border: 3px solid var(--party-border) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--party-shadow-sm) !important;
+}
+
+.toast {
+  background: linear-gradient(180deg, #fffdf6 0%, #fef3c7 100%) !important;
+  color: var(--party-ink) !important;
+  border: 3px solid var(--party-border) !important;
+  border-radius: 999px !important;
+  box-shadow: var(--party-shadow-sm) !important;
+  font-weight: 900 !important;
+}
+
+.touch-btn {
+  background: rgba(255, 253, 246, 0.88) !important;
+  border: 3px solid var(--party-border) !important;
+  box-shadow: 0 4px 0 var(--party-border) !important;
+  color: var(--party-ink) !important;
+}
+
+
+/* === Live 3D Showcase transparency & contrast fixes === */
+#join-panel,
+#lobby-panel {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+#join-panel::before,
+#join-panel::after,
+#lobby-panel::before,
+#lobby-panel::after {
+  display: none !important;
+}
+
+.lobby-title {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(255, 253, 246, 0.94);
+  border: 3px solid var(--party-border);
+  box-shadow: var(--party-shadow-sm);
+  color: var(--party-ink) !important;
+}
+
+.lan-url-row,
+.lan-url {
+  background: #eff6ff !important;
+  color: var(--party-ink) !important;
+}
+
+.config-toggle {
+  background: #f0f9ff !important;
+  border: 2px solid var(--party-border) !important;
+  border-radius: 14px !important;
+  color: var(--party-ink) !important;
+  font-weight: 800 !important;
+}
+
+.config-toggle span,
+.config-toggle label {
+  color: var(--party-ink) !important;
+}
+
+/* Crisp dark ink on ALL keycap badges & HUD top-left stat chips */
+kbd,
+.hud-kbd,
+.kbd-key,
+.pc-kbd,
+.lobby-controls-hint kbd {
+  background: linear-gradient(180deg, #ffeb85 0%, #ffc82c 100%) !important;
+  color: var(--party-ink) !important;
+  border: 2px solid var(--party-border) !important;
+  box-shadow: 0 2px 0 var(--party-border) !important;
+  text-shadow: none !important;
+}
+
+.hud-stat,
+.hud-chip,
+.hud-badge,
+#hud-rank .hud-value,
+#hud-lap .hud-value,
+#hud-speed .hud-value,
+#hud-rank span,
+#hud-lap span,
+#hud-speed span {
+  background: transparent !important;
+  color: var(--party-ink) !important;
+  text-shadow: none !important;
+}
+
+.hud-top-left .hud-pill,
+.hud-top-left > * {
+  background: rgba(255, 253, 246, 0.94) !important;
+  color: var(--party-ink) !important;
+}
+
+.lobby-controls-hint {
+  background: rgba(255, 253, 246, 0.92) !important;
+  border: 2.5px solid var(--party-border) !important;
+  border-radius: 18px !important;
+  color: var(--party-ink) !important;
+  box-shadow: var(--party-shadow-sm) !important;
+}
+
+.lobby-controls-hint span,
+.lobby-controls-hint strong {
+  color: var(--party-ink) !important;
+}
+
+@media (min-width: 1024px) {
+  .lobby-layout {
+    max-width: 680px !important;
+    grid-template-columns: 248px minmax(0, 1fr) !important;
+    gap: 12px !important;
+  }
+}
+
+/* Final clean contrast for nested HUD chips & desktop control strip */
+.hud-top-left .hud-chip {
+  background: rgba(255, 253, 246, 0.94) !important;
+  border: 2.5px solid var(--party-border) !important;
+  border-radius: 999px !important;
+  box-shadow: var(--party-shadow-sm) !important;
+  padding: 5px 14px !important;
+}
+
+.hud-top-left .hud-chip .hud-label {
+  color: var(--party-ink-soft) !important;
+  font-weight: 800 !important;
+  text-shadow: none !important;
+}
+
+.hud-top-left .hud-chip .hud-value,
+#hud-rank,
+#hud-lap,
+#hud-speed {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  color: var(--party-ink) !important;
+  font-weight: 900 !important;
+}
+
+.pc-hint-item,
+.pc-hint-or,
+.lobby-hint-title,
+.lobby-hint-title span {
+  color: var(--party-ink) !important;
+  font-weight: 800 !important;
+  text-shadow: none !important;
+}
+
+.pc-hint-sep {
+  background: rgba(24, 34, 64, 0.22) !important;
+}
+
+.pc-hud-left {
+  background: rgba(255, 253, 246, 0.94) !important;
+  border: 2.5px solid var(--party-border) !important;
+  box-shadow: var(--party-shadow-sm) !important;
+}
+
+.lobby-controls-hint {
+  flex-wrap: wrap !important;
+}
+
+#hud-boost-fill {
+  background: linear-gradient(90deg, #2cd68d 0%, #ffcf33 55%, #ff5470 100%) !important;
+}
+
+.hud-item-chip,
+#hud-item {
+  border-radius: 999px !important;
+}
+
+#hud-item-label {
+  color: var(--party-ink) !important;
+}
+
+/* Compact desktop lobby so full panel + keyboard hint fit inside 720px height */
+@media (min-width: 1024px) and (max-height: 820px) {
+  #lobby-panel {
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }
+  .lobby-layout {
+    padding-bottom: 6px !important;
+    gap: 10px !important;
+  }
+  .lobby-main {
+    gap: 8px !important;
+  }
+  .lobby-main .glass-card,
+  .lobby-side .glass-card {
+    padding: 10px 14px !important;
+  }
+  .lobby-controls-hint {
+    padding: 6px 12px !important;
+    font-size: 11px !important;
   }
 }

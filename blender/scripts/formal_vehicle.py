@@ -1,50 +1,53 @@
 #!/usr/bin/env python3
-"""Formal vehicle + rider generator (road bike / mountain bike) for cycle-racing.
+"""Stylized-PBR Q-version (chibi ~3.3 heads tall) vehicle + rider generator.
 
-Everything is procedural: a parametric bike layout, a lofted rider skinned to a
-19-bone armature with blended joints, and six NLA clips solved with inverse
-kinematics so the feet stay on the pedals and the hands stay on the handlebar.
-
-Coordinate conventions (Blender, Z up): the bike faces ``-Y``, ``+X`` is the
-rider's left, the drivetrain sits on the rider's right (``-X``).  The crank
-arm on the left points up (``+Z``) in the rest pose; at runtime the client
-rotates the ``Crankset`` node about ``+X`` by ``2*pi * clipTime / clipDuration``,
-which is exactly the angle used by the pedal solver below.
+Replaces the old mannequin/low-poly bikes with plump Mario-Kart / KartRider
+proportions while preserving every pipeline contract:
+  * Forward = ``-Y``, rider left = ``+X``, drivetrain = ``-X``
+  * Required nodes under ``Bike_Root``: ``Frame_Body``, ``Wheel_Front``
+    (child of ``Fork_Handlebar``), ``Wheel_Rear``, ``Fork_Handlebar``
+    (zero local rot, scale 1), ``Crankset`` (left arm up ``+Z`` in rest pose),
+    ``Mount_Hat`` (bone-parented to ``Head``), ``Mount_FX_Boost``,
+    ``Rider_Armature``, ``Rider_Mesh``
+  * 19-bone armature + 6 analytical-IK NLA clips at 30 FPS
+  * Runtime-tinted ``MAT_TeamColor`` (clearcoat frame) & ``MAT_TeamFabric``
+    (matte woven jersey / helmet accent)
 """
 
 from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import Optional
 
 import bpy
 from mathutils import Matrix, Vector
 
 import create_graybox_samples as gray
-from lowpoly import Geo
+import pbr_kit as pk
 
 FPS = 30
 
 # ---------------------------------------------------------------------------
-# Shared rider proportions (metres, armature-local)
+# Q-version (~3.25 heads tall) shared rider proportions (armature-local m)
 # ---------------------------------------------------------------------------
 
-THIGH = 0.43
-SHIN = 0.43
-UPPER_ARM = 0.31
-FOREARM = 0.29
-HAND = 0.09
-FOOT = 0.17
-TORSO = 0.50
-FOOT_BALL = 0.7  # fraction of the foot bone where the pedal sits
-PEDAL_LATERAL = 0.11
-PEDAL_HALF_THICKNESS = 0.02
-SOLE_DROP = 0.035  # bone line height above the sole bottom
-CRANK_ARM = 0.17
+THIGH = 0.30
+SHIN = 0.30
+UPPER_ARM = 0.25
+FOREARM = 0.24
+HAND = 0.085
+FOOT = 0.145
+TORSO = 0.33
+HEAD_RX = 0.205
+HEAD_RY = 0.195
+HEAD_RZ = 0.195
+FOOT_BALL = 0.65
+PEDAL_LATERAL = 0.135
+PEDAL_HALF_THICKNESS = 0.024
+SOLE_DROP = 0.036
+CRANK_ARM = 0.135
 NEUTRAL_CRANK_ANGLE = math.pi * 0.5
-
-TEAM = "MAT_TeamColor"
-PAL = "MAT_Palette"
 
 VEHICLE_SPECS = [
     {
@@ -52,91 +55,78 @@ VEHICLE_SPECS = [
         "display": "追风公路车",
         "style": "road",
         "wheel_radius": 0.34,
-        "tire_half_width": 0.021,
-        "rear_axle": (0.0, 0.56, 0.34),
-        "front_axle": (0.0, -0.54, 0.34),
-        "bb": (0.0, 0.08, 0.29),
-        "seat_cluster": (0.0, 0.215, 0.80),
-        "saddle": (0.25, 0.955),
-        "head_top": (0.0, -0.365, 0.905),
-        "head_bottom": (0.0, -0.405, 0.745),
-        "fork_origin": (0.0, -0.41, 0.73),
-        "bar_clamp": (0.0, -0.465, 0.94),
-        "grip": (0.21, -0.555, 0.975),
-        "grip_tuck": (0.21, -0.575, 0.815),
-        "hip": (0.0, 0.245, 1.03),
-        "lean": 48.0,
-        "lean_sprint": 62.0,
-        "lean_tuck": 72.0,
-        "shoulder_half_width": 0.185,
-        "arm_pole": (0.55, 0.35, -0.45),
+        "tire_half_width": 0.038,
+        "rim_inner": 0.24,
+        "rear_axle": (0.0, 0.55, 0.34),
+        "front_axle": (0.0, -0.55, 0.34),
+        "bb": (0.0, 0.07, 0.31),
+        "seat_cluster": (0.0, 0.19, 0.62),
+        "saddle": (0.21, 0.70),
+        "head_top": (0.0, -0.32, 0.75),
+        "head_bottom": (0.0, -0.36, 0.61),
+        "fork_origin": (0.0, -0.37, 0.595),
+        "bar_clamp": (0.0, -0.39, 0.80),
+        "grip": (0.225, -0.435, 0.825),
+        "grip_tuck": (0.225, -0.47, 0.72),
+        "hip": (0.0, 0.215, 0.745),
+        "lean": 24.0,
+        "lean_sprint": 34.0,
+        "lean_tuck": 44.0,
+        "shoulder_half_width": 0.155,
+        "arm_pole": (0.65, 0.30, -0.35),
     },
     {
         "id": "mountain_bike",
         "display": "山野山地车",
         "style": "mountain",
         "wheel_radius": 0.36,
-        "tire_half_width": 0.033,
-        "rear_axle": (0.0, 0.57, 0.36),
-        "front_axle": (0.0, -0.55, 0.36),
-        "bb": (0.0, 0.09, 0.31),
-        "seat_cluster": (0.0, 0.20, 0.76),
-        "saddle": (0.24, 0.93),
-        "head_top": (0.0, -0.34, 0.99),
-        "head_bottom": (0.0, -0.42, 0.81),
-        "fork_origin": (0.0, -0.425, 0.795),
-        "bar_clamp": (0.0, -0.47, 1.03),
-        "grip": (0.31, -0.47, 1.05),
-        "grip_tuck": (0.31, -0.47, 1.05),
-        "hip": (0.0, 0.235, 1.005),
-        "lean": 42.0,
-        "lean_sprint": 55.0,
-        "lean_tuck": 62.0,
-        "shoulder_half_width": 0.19,
-        "arm_pole": (0.85, 0.25, -0.35),
+        "tire_half_width": 0.056,
+        "rim_inner": 0.23,
+        "rear_axle": (0.0, 0.56, 0.36),
+        "front_axle": (0.0, -0.54, 0.36),
+        "bb": (0.0, 0.07, 0.325),
+        "seat_cluster": (0.0, 0.185, 0.61),
+        "saddle": (0.20, 0.69),
+        "head_top": (0.0, -0.30, 0.79),
+        "head_bottom": (0.0, -0.37, 0.64),
+        "fork_origin": (0.0, -0.38, 0.625),
+        "bar_clamp": (0.0, -0.40, 0.84),
+        "grip": (0.28, -0.385, 0.865),
+        "grip_tuck": (0.28, -0.40, 0.84),
+        "hip": (0.0, 0.21, 0.735),
+        "lean": 18.0,
+        "lean_sprint": 28.0,
+        "lean_tuck": 36.0,
+        "shoulder_half_width": 0.16,
+        "arm_pole": (0.85, 0.25, -0.30),
     },
 ]
 
+CLIP_FRAMES = {
+    "Pedal_Sit": 30,
+    "Pedal_Sprint": 20,
+    "Aero_Tuck": 15,
+    "Jump_Air": 24,
+    "Hit_Spin": 30,
+    "Celebrate": 45,
+}
+
 
 # ---------------------------------------------------------------------------
-# Small math helpers
+# Math & IK helpers
 # ---------------------------------------------------------------------------
 
 
-def rot_x(angle: float) -> Matrix:
-    return Matrix.Rotation(angle, 4, "X")
+def rot_x(a: float) -> Matrix:
+    return Matrix.Rotation(a, 4, "X")
 
 
-def rot_y(angle: float) -> Matrix:
-    return Matrix.Rotation(angle, 4, "Y")
+def rot_y(a: float) -> Matrix:
+    return Matrix.Rotation(a, 4, "Y")
 
 
-def rot_z(angle: float) -> Matrix:
-    return Matrix.Rotation(angle, 4, "Z")
-
-
-def axis_rotation(axis: Vector, angle: float) -> Matrix:
-    return Matrix.Rotation(angle, 4, axis.normalized())
-
-
-def two_bone_ik(root: Vector, target: Vector, l1: float, l2: float, pole) -> tuple[Vector, Vector]:
-    """Return (middle joint, reachable end) for a two-bone chain."""
-    d = target - root
-    dist = d.length
-    direction = d / dist if dist > 1e-9 else Vector((0.0, 0.0, -1.0))
-    clamped = max(abs(l1 - l2) + 1e-4, min((l1 + l2) * 0.999, dist))
-    a = (l1 * l1 - l2 * l2 + clamped * clamped) / (2.0 * clamped)
-    h = math.sqrt(max(l1 * l1 - a * a, 0.0))
-    p = Vector(pole)
-    perp = p - direction * p.dot(direction)
-    if perp.length < 1e-6:
-        perp = Vector((0.0, -1.0, 0.0)) + direction * direction.y
-    perp.normalize()
-    return root + direction * a + perp * h, root + direction * clamped
-
-
-def lerp(a: float, b: float, t: float) -> float:
-    return a + (b - a) * t
+def rot_z(a: float) -> Matrix:
+    return Matrix.Rotation(a, 4, "Z")
 
 
 def lerp_vec(a: Vector, b: Vector, t: float) -> Vector:
@@ -148,669 +138,940 @@ def smooth(t: float) -> float:
     return t * t * (3.0 - 2.0 * t)
 
 
-# ---------------------------------------------------------------------------
-# Layout: world-space bike geometry + rider joints
-# ---------------------------------------------------------------------------
-
-
-def pedal_position(bb: Vector, side: str, angle: float) -> Vector:
-    """World position of the pedal centre for a crank angle (left arm starts up)."""
+def pedal_pos(bb: Vector, side: str, angle: float) -> Vector:
     sign = 1.0 if side == "left" else -1.0
-    local = Vector((sign * PEDAL_LATERAL, 0.0, sign * CRANK_ARM))
-    return bb + (rot_x(angle) @ local)
-
-
-def foot_pitch(angle: float, side: str) -> float:
-    """Toe-down pitch (radians) through the pedal stroke."""
-    phase = angle if side == "left" else angle + math.pi
-    return math.radians(11.0 - 7.0 * math.sin(phase))
-
-
-def foot_direction(pitch: float) -> Vector:
-    return Vector((0.0, -math.cos(pitch), -math.sin(pitch)))
+    ang = angle if side == "left" else angle + math.pi
+    return bb + Vector((sign * PEDAL_LATERAL, -CRANK_ARM * math.sin(ang), CRANK_ARM * math.cos(ang)))
 
 
 def ankle_target(bb: Vector, side: str, angle: float) -> tuple[Vector, Vector]:
-    """Ankle position + foot direction so the ball of the foot sits on the pedal."""
-    pitch = foot_pitch(angle, side)
-    direction = foot_direction(pitch)
-    pedal = pedal_position(bb, side, angle)
-    up = Vector((0.0, 0.0, 1.0))
-    ankle = pedal - direction * (FOOT * FOOT_BALL) + up * (PEDAL_HALF_THICKNESS + SOLE_DROP)
-    return ankle, direction
+    p = pedal_pos(bb, side, angle)
+    foot_dir = Vector((0.0, -1.0, -0.06)).normalized()
+    sole_top = p + Vector((0.0, 0.0, PEDAL_HALF_THICKNESS + SOLE_DROP))
+    ankle = sole_top - foot_dir * (FOOT * FOOT_BALL)
+    return ankle, foot_dir
 
 
-def torso_dir(lean_deg: float) -> Vector:
-    lean = math.radians(lean_deg)
-    return Vector((0.0, -math.sin(lean), math.cos(lean)))
+def two_bone_ik(origin: Vector, target: Vector, len1: float, len2: float, pole: Vector) -> tuple[Vector, Vector]:
+    delta = target - origin
+    dist = delta.length
+    min_d = abs(len1 - len2) + 1e-4
+    max_d = len1 + len2 - 1e-4
+    if dist < 1e-6:
+        dir_v = Vector((0.0, 0.0, -1.0))
+        dist = min_d
+    else:
+        dir_v = delta / dist
+    d = max(min_d, min(max_d, dist))
+    end = origin + dir_v * d
+    cos_a = max(-1.0, min(1.0, (len1 * len1 + d * d - len2 * len2) / (2.0 * len1 * d)))
+    sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+    bend = pole - dir_v * pole.dot(dir_v)
+    if bend.length < 1e-5:
+        bend = Vector((0.0, -1.0, 0.0))
+        bend = bend - dir_v * bend.dot(dir_v)
+    bend.normalize()
+    mid = origin + dir_v * (len1 * cos_a) + bend * (len1 * sin_a)
+    return mid, end
+
+
+# ---------------------------------------------------------------------------
+# Materials
+# ---------------------------------------------------------------------------
+
+
+def make_vehicle_materials(style: str) -> dict:
+    tire_norm = "tire_mtb_normal.png" if style == "mountain" else "tire_road_normal.png"
+    mats = {
+        "MAT_TeamColor": pk.make_team_frame_mat(),
+        "MAT_TeamFabric": pk.make_team_fabric_mat(normal="fabric_normal.png"),
+        "MAT_Tire": pk.make_pbr_mat(
+            f"MAT_Tire_{style}",
+            color=(0.04, 0.045, 0.055),
+            normal=tire_norm,
+            normal_strength=0.95,
+            roughness=0.78,
+            metallic=0.0,
+            specular=0.35,
+        ),
+        "MAT_RimAccent": pk.make_pbr_mat(
+            "MAT_RimAccent",
+            color=(0.95, 0.72, 0.14) if style == "mountain" else (0.09, 0.11, 0.15),
+            roughness=0.22,
+            metallic=0.58 if style == "mountain" else 0.18,
+            coat=0.65,
+            coat_roughness=0.08,
+        ),
+        "MAT_Alloy": pk.make_pbr_mat(
+            "MAT_Alloy",
+            color=(0.76, 0.80, 0.86),
+            roughness_map="metal_rough.png",
+            metallic=0.92,
+            roughness=0.24,
+        ),
+        "MAT_DarkMetal": pk.make_pbr_mat(
+            "MAT_DarkMetal",
+            color=(0.12, 0.14, 0.18),
+            roughness=0.34,
+            metallic=0.78,
+        ),
+        "MAT_GoldAnodized": pk.make_pbr_mat(
+            "MAT_GoldAnodized",
+            color=(0.96, 0.72, 0.16),
+            roughness=0.20,
+            metallic=0.92,
+        ),
+        "MAT_Rubber": pk.make_pbr_mat(
+            "MAT_Rubber",
+            color=(0.06, 0.065, 0.075),
+            roughness=0.82,
+            metallic=0.0,
+            specular=0.25,
+        ),
+        "MAT_Headlight": pk.make_pbr_mat(
+            "MAT_Headlight",
+            color=(1.0, 0.98, 0.88),
+            emission=(1.0, 0.96, 0.78),
+            emission_strength=3.6,
+            roughness=0.10,
+        ),
+        "MAT_Taillight": pk.make_pbr_mat(
+            "MAT_Taillight",
+            color=(1.0, 0.16, 0.18),
+            emission=(1.0, 0.12, 0.16),
+            emission_strength=3.4,
+            roughness=0.10,
+        ),
+        "MAT_Bottle": pk.make_pbr_mat(
+            "MAT_Bottle",
+            color=(0.16, 0.82, 0.88),
+            roughness=0.22,
+            coat=0.7,
+        ),
+        "MAT_WhiteTrim": pk.make_pbr_mat(
+            "MAT_WhiteTrim",
+            color=(0.95, 0.96, 0.98),
+            roughness=0.36,
+            coat=0.25,
+        ),
+        "MAT_YellowTrim": pk.make_pbr_mat(
+            "MAT_YellowTrim",
+            color=(1.0, 0.80, 0.14),
+            roughness=0.32,
+            coat=0.35,
+        ),
+        "MAT_ChibiFace": pk.make_pbr_mat(
+            "MAT_ChibiFace",
+            albedo="chibi_face.png",
+            roughness=0.46,
+            specular=0.38,
+        ),
+        "MAT_Skin": pk.make_pbr_mat(
+            "MAT_Skin",
+            color=(1.0, 0.76, 0.59),
+            roughness=0.48,
+            specular=0.35,
+        ),
+        "MAT_Hair": pk.make_pbr_mat(
+            "MAT_Hair",
+            color=(0.24, 0.12, 0.06),
+            roughness=0.42,
+            coat=0.35,
+            coat_roughness=0.25,
+        ),
+        "MAT_Shorts": pk.make_pbr_mat(
+            "MAT_Shorts",
+            color=(0.07, 0.09, 0.13),
+            normal="fabric_normal.png",
+            normal_strength=0.3,
+            roughness=0.76,
+        ),
+        "MAT_GoggleLens": pk.make_pbr_mat(
+            "MAT_GoggleLens",
+            color=(0.12, 0.84, 0.96),
+            roughness=0.06,
+            metallic=0.68,
+            coat=1.0,
+            coat_roughness=0.03,
+        ),
+        "MAT_HelmetShell": pk.make_pbr_mat(
+            "MAT_HelmetShell",
+            color=(0.94, 0.95, 0.98),
+            roughness=0.18,
+            coat=0.85,
+            coat_roughness=0.06,
+        ),
+    }
+    return mats
+
+
+# ---------------------------------------------------------------------------
+# Layout solver
+# ---------------------------------------------------------------------------
 
 
 def compute_layout(spec: dict) -> dict:
-    hip = Vector(spec["hip"])
+    rear_axle = Vector(spec["rear_axle"])
+    front_axle = Vector(spec["front_axle"])
     bb = Vector(spec["bb"])
-    lean = torso_dir(spec["lean"])
-    shoulder_hw = spec["shoulder_half_width"]
-    layout: dict = {
+    seat_cluster = Vector(spec["seat_cluster"])
+    saddle = Vector((0.0, spec["saddle"][0], spec["saddle"][1]))
+    head_top = Vector(spec["head_top"])
+    head_bottom = Vector(spec["head_bottom"])
+    fork_origin = Vector(spec["fork_origin"])
+    bar_clamp = Vector(spec["bar_clamp"])
+    hip = Vector(spec["hip"])
+
+    lean = math.radians(spec["lean"])
+    torso_dir = Vector((0.0, -math.sin(lean), math.cos(lean))).normalized()
+    pelvis_end = torso_dir * (TORSO * 0.25)
+    spine_end = torso_dir * (TORSO * 0.62)
+    chest_end = torso_dir * TORSO
+    neck_end = chest_end + Vector((0.0, -0.02, 0.065))
+    # Big adorable chibi head centre!
+    head_center = neck_end + Vector((0.0, -0.015, HEAD_RZ * 0.82))
+    head_top_pt = head_center + Vector((0.0, 0.0, HEAD_RZ + 0.032))
+
+    sw = spec["shoulder_half_width"]
+    shoulder_l = chest_end + Vector((sw, -0.01, -0.025))
+    shoulder_r = chest_end + Vector((-sw, -0.01, -0.025))
+    hip_l = Vector((0.095, 0.01, -0.02))
+    hip_r = Vector((-0.095, 0.01, -0.02))
+
+    grip_l = Vector(spec["grip"])
+    grip_r = Vector((-spec["grip"][0], spec["grip"][1], spec["grip"][2]))
+    gtuck_l = Vector(spec["grip_tuck"])
+    gtuck_r = Vector((-spec["grip_tuck"][0], spec["grip_tuck"][1], spec["grip_tuck"][2]))
+
+    approach = Vector((0.0, 0.05, 0.025))
+    arm_pole = Vector(spec["arm_pole"])
+    layout = {
         "spec": spec,
-        "hip": hip,
+        "rear_axle": rear_axle,
+        "front_axle": front_axle,
         "bb": bb,
-        "rear_axle": Vector(spec["rear_axle"]),
-        "front_axle": Vector(spec["front_axle"]),
-        "seat_cluster": Vector(spec["seat_cluster"]),
-        "head_top": Vector(spec["head_top"]),
-        "head_bottom": Vector(spec["head_bottom"]),
-        "fork_origin": Vector(spec["fork_origin"]),
-        "bar_clamp": Vector(spec["bar_clamp"]),
-        "saddle": Vector((0.0, spec["saddle"][0], spec["saddle"][1])),
-        "grip": {
-            "left": Vector((spec["grip"][0], spec["grip"][1], spec["grip"][2])),
-            "right": Vector((-spec["grip"][0], spec["grip"][1], spec["grip"][2])),
-        },
-        "grip_tuck": {
-            "left": Vector((spec["grip_tuck"][0], spec["grip_tuck"][1], spec["grip_tuck"][2])),
-            "right": Vector((-spec["grip_tuck"][0], spec["grip_tuck"][1], spec["grip_tuck"][2])),
-        },
-        "arm_pole": Vector(spec["arm_pole"]),
-        "lean": lean,
+        "seat_cluster": seat_cluster,
+        "saddle": saddle,
+        "head_top": head_top,
+        "head_bottom": head_bottom,
+        "fork_origin": fork_origin,
+        "bar_clamp": bar_clamp,
+        "hip": hip,
+        "torso_dir": torso_dir,
+        "pelvis_end": pelvis_end,
+        "spine_end": spine_end,
+        "chest_end": chest_end,
+        "neck_end": neck_end,
+        "head_center": head_center,
+        "head_top_pt": head_top_pt,
+        "shoulder_left": shoulder_l,
+        "shoulder_right": shoulder_r,
+        "hip_joint_left": hip_l,
+        "hip_joint_right": hip_r,
+        "grip": {"left": grip_l, "right": grip_r},
+        "grip_tuck": {"left": gtuck_l, "right": gtuck_r},
+        "arm_pole": arm_pole,
     }
 
-    def local(point: Vector) -> Vector:
-        return point - hip
-
-    # --- torso chain (armature-local) ---
-    neck_base = lean * 0.46
-    neck_top = neck_base + Vector((0.0, -0.045, 0.06))
-    head_top = neck_top + Vector((0.0, -0.05, 0.20))
-    layout["neck_base"] = neck_base
-    layout["neck_top"] = neck_top
-    layout["head_top"] = head_top
-    layout["head_center"] = neck_top + Vector((0.0, -0.035, 0.105))
-
-    # --- arms at rest (neutral riding pose) ---
+    # Neutral pose for mesh construction
     for side, sign in (("left", 1.0), ("right", -1.0)):
-        shoulder = lean * 0.46 + Vector((sign * shoulder_hw, 0.0, -0.01))
-        grip = layout["grip"][side] - hip  # armature-local
-        wrist = grip + Vector((0.0, 0.05, 0.025))
-        pole = Vector((sign * spec["arm_pole"][0], spec["arm_pole"][1], spec["arm_pole"][2]))
-        elbow, wrist = two_bone_ik(shoulder, wrist, UPPER_ARM, FOREARM, pole)
-        hand_dir = (grip - wrist).normalized()
-        layout[f"shoulder_{side}"] = shoulder
-        layout[f"elbow_{side}"] = elbow
-        layout[f"wrist_{side}"] = wrist
-        layout[f"hand_dir_{side}"] = hand_dir
-
-    # --- legs at rest (neutral crank angle) ---
-    for side, sign in (("left", 1.0), ("right", -1.0)):
-        hip_joint = Vector((sign * 0.095, 0.0, -0.03))
         ankle_w, foot_dir = ankle_target(bb, side, NEUTRAL_CRANK_ANGLE)
-        ankle = local(ankle_w)
-        knee, ankle = two_bone_ik(hip_joint, ankle, THIGH, SHIN, Vector((0.0, -1.0, 0.25)))
-        layout[f"hip_joint_{side}"] = hip_joint
+        ankle = ankle_w - hip
+        hip_j = hip_l if sign > 0 else hip_r
+        knee, ankle_end = two_bone_ik(hip_j, ankle, THIGH, SHIN, Vector((0.0, -1.0, 0.25)))
         layout[f"knee_{side}"] = knee
-        layout[f"ankle_{side}"] = ankle
+        layout[f"ankle_{side}"] = ankle_end
         layout[f"foot_dir_{side}"] = foot_dir
 
-    # --- bone table (armature-local head/tail, parent, deform) ---
-    bones = [
-        ("Pelvis", Vector((0.0, 0.0, 0.0)), lean * 0.10, None, True),
-        ("Spine", lean * 0.10, lean * 0.26, "Pelvis", True),
-        ("Chest", lean * 0.26, lean * 0.46, "Spine", True),
-        ("Neck", neck_base, neck_top, "Chest", True),
-        ("Head", neck_top, head_top, "Neck", True),
+        wrist_w = layout["grip"][side] + approach.normalized() * (HAND * 0.55)
+        wrist = wrist_w - hip
+        sh = shoulder_l if sign > 0 else shoulder_r
+        pole = Vector((sign * arm_pole.x, arm_pole.y, arm_pole.z))
+        elbow, wrist_end = two_bone_ik(sh, wrist, UPPER_ARM, FOREARM, pole)
+        layout[f"elbow_{side}"] = elbow
+        layout[f"wrist_{side}"] = wrist_end
+        layout[f"hand_dir_{side}"] = (layout["grip"][side] - wrist_w).normalized()
+
+    layout["bones"] = [
+        ("Pelvis", Vector((0, 0, 0)), pelvis_end, None, True),
+        ("Spine", pelvis_end, spine_end, "Pelvis", True),
+        ("Chest", spine_end, chest_end, "Spine", True),
+        ("Neck", chest_end, neck_end, "Chest", True),
+        ("Head", neck_end, head_top_pt, "Neck", True),
+        ("UpperArm_L", shoulder_l, layout["elbow_left"], "Chest", True),
+        ("Forearm_L", layout["elbow_left"], layout["wrist_left"], "UpperArm_L", True),
+        ("Hand_L", layout["wrist_left"], layout["wrist_left"] + layout["hand_dir_left"] * HAND, "Forearm_L", True),
+        ("UpperArm_R", shoulder_r, layout["elbow_right"], "Chest", True),
+        ("Forearm_R", layout["elbow_right"], layout["wrist_right"], "UpperArm_R", True),
+        ("Hand_R", layout["wrist_right"], layout["wrist_right"] + layout["hand_dir_right"] * HAND, "Forearm_R", True),
+        ("Thigh_L", hip_l, layout["knee_left"], "Pelvis", True),
+        ("Shin_L", layout["knee_left"], layout["ankle_left"], "Thigh_L", True),
+        ("Foot_L", layout["ankle_left"], layout["ankle_left"] + layout["foot_dir_left"] * FOOT, "Shin_L", True),
+        ("Thigh_R", hip_r, layout["knee_right"], "Pelvis", True),
+        ("Shin_R", layout["knee_right"], layout["ankle_right"], "Thigh_R", True),
+        ("Foot_R", layout["ankle_right"], layout["ankle_right"] + layout["foot_dir_right"] * FOOT, "Shin_R", True),
     ]
-    for side, sign in (("L", 1.0), ("R", -1.0)):
-        key = "left" if sign > 0 else "right"
-        shoulder = layout[f"shoulder_{key}"]
-        elbow = layout[f"elbow_{key}"]
-        wrist = layout[f"wrist_{key}"]
-        hand_dir = layout[f"hand_dir_{key}"]
-        bones += [
-            (f"Clavicle_{side}", lean * 0.42 + Vector((sign * 0.05, 0.0, 0.0)), shoulder, "Chest", True),
-            (f"UpperArm_{side}", shoulder, elbow, f"Clavicle_{side}", True),
-            (f"Forearm_{side}", elbow, wrist, f"UpperArm_{side}", True),
-            (f"Hand_{side}", wrist, wrist + hand_dir * HAND, f"Forearm_{side}", True),
-        ]
-    for side, sign in (("L", 1.0), ("R", -1.0)):
-        key = "left" if sign > 0 else "right"
-        hip_joint = layout[f"hip_joint_{key}"]
-        knee = layout[f"knee_{key}"]
-        ankle = layout[f"ankle_{key}"]
-        foot_dir = layout[f"foot_dir_{key}"]
-        bones += [
-            (f"Thigh_{side}", hip_joint, knee, "Pelvis", True),
-            (f"Shin_{side}", knee, ankle, f"Thigh_{side}", True),
-            (f"Foot_{side}", ankle, ankle + foot_dir * FOOT, f"Shin_{side}", True),
-        ]
-    bones.append(("CTRL_Test", Vector((0.0, 0.36, 0.10)), Vector((0.0, 0.46, 0.34)), None, False))
-    layout["bones"] = bones
     return layout
 
 
 # ---------------------------------------------------------------------------
-# Bike geometry
+# Bike builders (plump stylized PBR)
 # ---------------------------------------------------------------------------
 
 
-def _tube(g: Geo, p0, p1, r0, r1=None, color=None, material=PAL, segments=8, up_hint=(0.0, 0.0, 1.0)):
-    g.tube(
-        [p0, p1],
-        [r0, r0 if r1 is None else r1],
-        segments=segments,
-        material=material,
-        color=color,
-        up_hint=up_hint,
-    )
+def _add_wheel_geo(g: pk.PbrGeo, spec: dict, *, with_cassette: bool = False) -> None:
+    R = spec["wheel_radius"]
+    hw = spec["tire_half_width"]
+    ri = spec["rim_inner"]
+    style = spec["style"]
+    segs = 32
+    tube_segs = 14
+
+    # Plump rounded tire torus around X axis (outer radius strictly equals R!)
+    tire_inner_r = ri + 0.025
+    tire_mid_r = (R + tire_inner_r) * 0.5
+    tire_tube_r = (R - tire_inner_r) * 0.5
+    rings = []
+    for i in range(segs):
+        a = 2.0 * math.pi * i / segs
+        cy, cz = math.cos(a), math.sin(a)
+        row = []
+        for j in range(tube_segs):
+            b = 2.0 * math.pi * j / tube_segs
+            rad = tire_mid_r + math.cos(b) * tire_tube_r
+            x = math.sin(b) * hw
+            row.append((x, cy * rad, cz * rad))
+        rings.append(row)
+    g.loft_rings(rings, "MAT_Tire", closed_u=True, explicit_uv=True, u_repeat=1.0, v_repeat=4.0)
+
+    # Knobby MTB tread lugs around circumference (purely inside radius R so roundness stays exact)
+    if style == "mountain":
+        n_lugs = 24
+        for i in range(n_lugs):
+            a = 2.0 * math.pi * i / n_lugs
+            rad = R - 0.009
+            for sx in (-1.0, 0.0, 1.0):
+                ang = a + (0.0 if sx == 0.0 else math.pi / n_lugs * (0.55 if sx > 0 else -0.55))
+                py, pz = math.cos(ang) * rad, math.sin(ang) * rad
+                g.sphere((sx * hw * 0.58, py, pz), 0.012, 0.015, 0.015, "MAT_Tire", segs=6, rings=4)
+
+    # Deep-section stylized rim
+    rim_rings = []
+    r_o = ri + 0.032
+    r_i = ri - 0.026 if style == "road" else ri - 0.016
+    rhw = hw * 0.68
+    rim_prof = [(-rhw, r_o), (rhw, r_o), (rhw * 0.78, r_i), (-rhw * 0.78, r_i)]
+    for i in range(segs):
+        a = 2.0 * math.pi * i / segs
+        cy, cz = math.cos(a), math.sin(a)
+        rim_rings.append([(x, cy * r, cz * r) for x, r in rim_prof])
+    g.loft_rings(rim_rings, "MAT_RimAccent", closed_u=True, uv_scale=2.0)
+
+    # Glossy brake strip stripe on rim sides
+    stripe_rings = []
+    rs_o = ri + 0.028
+    rs_i = ri + 0.012
+    for side in (-1.0, 1.0):
+        x = side * (rhw * 0.92 + 0.003)
+        for i in range(segs):
+            a0 = 2.0 * math.pi * i / segs
+            a1 = 2.0 * math.pi * (i + 1) / segs
+            pts = [
+                (x, math.cos(a0) * rs_i, math.sin(a0) * rs_i),
+                (x, math.cos(a1) * rs_i, math.sin(a1) * rs_i),
+                (x, math.cos(a1) * rs_o, math.sin(a1) * rs_o),
+                (x, math.cos(a0) * rs_o, math.sin(a0) * rs_o),
+            ]
+            if side < 0:
+                pts.reverse()
+            g.quad(*pts, "MAT_WhiteTrim" if i % 8 < 2 else "MAT_Alloy")
+
+    # Chunky center hub
+    g.tube([(-hw * 1.15, 0, 0), (hw * 1.15, 0, 0)], 0.040, 16, "MAT_DarkMetal")
+    for side in (-1.0, 1.0):
+        g.tube([(side * 0.044, 0, 0), (side * 0.056, 0, 0)], 0.056, 16, "MAT_Alloy")
+
+    # Disc brake rotor (rider's left +X)
+    dr = 0.095 if style == "mountain" else 0.078
+    dx = hw * 0.72 + 0.018
+    for i in range(16):
+        a0 = 2.0 * math.pi * i / 16
+        a1 = 2.0 * math.pi * (i + 1) / 16
+        g.quad(
+            (dx, math.cos(a0) * 0.036, math.sin(a0) * 0.036),
+            (dx, math.cos(a1) * 0.036, math.sin(a1) * 0.036),
+            (dx, math.cos(a1) * dr, math.sin(a1) * dr),
+            (dx, math.cos(a0) * dr, math.sin(a0) * dr),
+            "MAT_Alloy",
+        )
+        g.quad(
+            (dx - 0.005, math.cos(a0) * dr, math.sin(a0) * dr),
+            (dx - 0.005, math.cos(a1) * dr, math.sin(a1) * dr),
+            (dx - 0.005, math.cos(a1) * 0.036, math.sin(a1) * 0.036),
+            (dx - 0.005, math.cos(a0) * 0.036, math.sin(a0) * 0.036),
+            "MAT_Alloy",
+        )
+
+    # Spokes (12 clean radial pairs)
+    for i in range(12):
+        a = 2.0 * math.pi * i / 12
+        side = 1.0 if i % 2 == 0 else -1.0
+        p0 = (side * 0.048, math.cos(a + 0.14) * 0.045, math.sin(a + 0.14) * 0.045)
+        p1 = (0.0, math.cos(a) * r_i, math.sin(a) * r_i)
+        g.tube([p0, p1], 0.0055, 6, "MAT_Alloy")
+
+    # Rear cassette stack on drivetrain side (-X)
+    if with_cassette:
+        for k, (cr, cx) in enumerate(((0.088, -0.058), (0.068, -0.070), (0.048, -0.082))):
+            g.tube([(cx - 0.005, 0, 0), (cx + 0.005, 0, 0)], cr, 16, "MAT_Alloy" if k % 2 == 0 else "MAT_DarkMetal")
 
 
-def build_wheel(layout: dict) -> Geo:
+def _add_frame(layout: dict) -> pk.PbrGeo:
+    g = pk.PbrGeo(default_box_uv=1.8)
     spec = layout["spec"]
     style = spec["style"]
-    radius = spec["wheel_radius"]
-    half_w = spec["tire_half_width"]
-    g = Geo()
-    if style == "road":
-        minor = 0.016
-        g.torus((0, 0, 0), (1, 0, 0), radius - minor, minor, 28, 6, PAL, "bike_rubber", minor_y_scale=half_w / minor)
-        # deep-section aero rim + brake track
-        rim_outer = radius - 2.0 * minor + 0.006
-        rim_inner = radius * 0.74
-        g.ring((0, 0, 0), (1, 0, 0), rim_inner, rim_outer, 0.011, 28, PAL, "metal_dark_steel")
-        g.ring((0, 0, 0), (1, 0, 0), rim_inner, rim_inner + 0.014, 0.0125, 28, PAL, "line_white")
-        spoke_count = 20
-        hub_flange = 0.024
-        hub_len = 0.085
-        rotor = (0.062, 0.082)
-    else:
-        minor = 0.026
-        knob = 0.011
-        g.torus((0, 0, 0), (1, 0, 0), radius - knob - minor, minor, 24, 6, PAL, "bike_rubber", minor_y_scale=half_w / minor)
-        # knobby tread: 24 blocks per row keep the wheel symmetric in Y and Z
-        for k in range(24):
-            ang = 2.0 * math.pi * k / 24.0
-            radial = Vector((0.0, math.cos(ang), math.sin(ang)))
-            tangent = Vector((0.0, -math.sin(ang), math.cos(ang)))
-            for sx in (-1.0, 1.0):
-                centre = radial * (radius - knob * 0.5) + Vector((sx * half_w * 0.52, 0.0, 0.0))
-                g.oriented_box(centre, (Vector((1, 0, 0)), radial, tangent), (half_w * 0.36, knob * 0.5, 0.016), PAL, "rubber_black")
-        g.ring((0, 0, 0), (1, 0, 0), radius * 0.66, radius * 0.83, 0.016, 24, PAL, "metal_dark_steel")
-        g.ring((0, 0, 0), (1, 0, 0), radius * 0.66, radius * 0.70, 0.0175, 24, PAL, "team_sun_yellow")
-        spoke_count = 16
-        hub_flange = 0.03
-        hub_len = 0.10
-        rotor = (0.075, 0.10)
-    # hub + flanges
-    g.disc((0, 0, 0), (1, 0, 0), 0.016, hub_len, 10, PAL, "metal_dark_steel")
-    for sx in (-1.0, 1.0):
-        g.disc((sx * hub_flange, 0, 0), (1, 0, 0), 0.03, 0.008, 12, PAL, "metal_steel")
-    # spokes alternate between the two flanges
-    rim_r = radius * (0.76 if style == "road" else 0.69)
-    for k in range(spoke_count):
-        ang = 2.0 * math.pi * k / spoke_count
-        radial = Vector((0.0, math.cos(ang), math.sin(ang)))
-        sx = 1.0 if k % 2 == 0 else -1.0
-        twist = 0.16 if k % 4 < 2 else -0.16
-        hub_pt = Vector((sx * hub_flange, 0.0, 0.0)) + radial * 0.027
-        rim_pt = radial * rim_r
-        hub_pt = Matrix.Rotation(twist, 3, "X") @ hub_pt
-        g.tube([hub_pt, rim_pt], 0.0035, segments=3, material=PAL, color="metal_steel")
-    # disc brake rotor on the non-drive side (+X)
-    g.ring((0.052, 0, 0), (1, 0, 0), rotor[0], rotor[1], 0.0025, 16, PAL, "metal_steel")
-    # valve stem
-    g.tube([Vector((0.0, 0.0, rim_r - 0.005)), Vector((0.0, 0.0, rim_r - 0.04))], 0.004, segments=4, material=PAL, color="rubber_black")
-    # cassette on the drive side (-X) for the rear wheel is added by the caller
-    return g
-
-
-def build_wheel_with_cassette(layout: dict) -> Geo:
-    g = build_wheel(layout)
-    style = layout["spec"]["style"]
-    base = 0.058 if style == "road" else 0.07
-    for i in range(5):
-        r = base - i * 0.008
-        g.disc((-0.034 - i * 0.005, 0, 0), (1, 0, 0), r, 0.004, 12, PAL, "metal_dark_steel" if i % 2 else "metal_steel")
-    return g
-
-
-def build_frame(layout: dict) -> Geo:
-    spec = layout["spec"]
-    style = spec["style"]
+    rear = layout["rear_axle"]
     bb = layout["bb"]
     sc = layout["seat_cluster"]
+    saddle = layout["saddle"]
     ht = layout["head_top"]
     hb = layout["head_bottom"]
-    ra = layout["rear_axle"]
-    saddle = layout["saddle"]
-    g = Geo()
+    hw = spec["tire_half_width"]
 
-    if style == "road":
-        _tube(g, sc + Vector((0, 0, 0.01)), ht + Vector((0, 0.01, -0.03)), 0.019, 0.017, material=TEAM)
-        _tube(g, sc, bb, 0.019, 0.021, material=TEAM)
-        _tube(g, hb + Vector((0, 0.01, 0.02)), bb, 0.024, 0.022, material=TEAM)
-        _tube(g, ht, hb, 0.026, 0.027, material=TEAM)
-        stay_r = 0.010
-        chain_r = 0.012
-        dropout_x = 0.066
-    else:
-        _tube(g, sc + Vector((0, 0, 0.01)), ht + Vector((0, 0.02, -0.05)), 0.022, 0.020, material=TEAM)
-        _tube(g, sc, bb, 0.022, 0.024, material=TEAM)
-        _tube(g, hb + Vector((0, 0.015, 0.03)), bb, 0.028, 0.026, material=TEAM)
-        _tube(g, ht, hb, 0.030, 0.032, material=TEAM)
-        stay_r = 0.012
-        chain_r = 0.014
-        dropout_x = 0.074
-        # head-tube gusset + top-tube brace
-        _tube(g, ht + Vector((0, 0.06, -0.02)), hb + Vector((0, 0.03, 0.05)), 0.012, material=TEAM)
+    # Chunky hydroformed stylized team-colored tubes
+    t_main = 0.036 if style == "mountain" else 0.032
+    t_top = 0.030 if style == "mountain" else 0.027
+    # Main triangle
+    g.tube([bb, hb], [t_main * 1.12, t_main * 1.05], 12, "MAT_TeamColor")
+    g.tube([bb, sc], [t_main, t_top], 12, "MAT_TeamColor")
+    g.tube([sc, ht], [t_top * 0.96, t_top * 1.06], 12, "MAT_TeamColor")
+    # Beefy head tube
+    g.tube([hb - Vector((0, 0, 0.022)), ht + Vector((0, 0, 0.022))], t_main * 1.15, 14, "MAT_TeamColor")
+    g.tube([ht + Vector((0, 0, 0.018)), ht + Vector((0, 0, 0.038))], t_main * 1.24, 14, "MAT_GoldAnodized")
+    g.tube([hb - Vector((0, 0, 0.034)), hb - Vector((0, 0, 0.016))], t_main * 1.24, 14, "MAT_DarkMetal")
+    # BB shell
+    g.tube([(-0.072, bb.y, bb.z), (0.072, bb.y, bb.z)], 0.048, 16, "MAT_DarkMetal")
+    # Rear stays (wide enough to clear plump tire!)
+    stay_x = hw + 0.030
+    for s in (-1.0, 1.0):
+        drop = Vector((s * stay_x, rear.y, rear.z))
+        g.tube([bb + Vector((s * 0.056, 0.0, 0.0)), Vector((s * (stay_x + 0.008), bb.y + 0.22, rear.z - 0.02)), drop], 0.021, 10, "MAT_TeamColor")
+        g.tube([sc + Vector((s * 0.024, 0.01, -0.025)), drop], 0.018, 10, "MAT_TeamColor")
+        g.sphere(drop, 0.028, 0.028, 0.028, "MAT_DarkMetal", segs=10, rings=6)
 
-    # bottom bracket shell
-    g.disc(bb, (1, 0, 0), 0.03, 0.086, 12, PAL, "metal_dark_steel")
-    # seat clamp + seat post
-    g.disc(sc + Vector((0, 0.004, 0.012)), (0, 0.26, 0.97), 0.026, 0.03, 10, PAL, "metal_steel")
-    post_top = saddle + Vector((0.0, 0.0, -0.03))
-    _tube(g, sc, post_top, 0.0145, 0.0145, color="metal_dark_steel")
-    # saddle: lofted shell with a narrow nose pointing forward (-Y)
-    saddle_path = [
-        saddle + Vector((0.0, 0.13, -0.012)),
-        saddle + Vector((0.0, 0.07, -0.004)),
-        saddle + Vector((0.0, 0.0, -0.006)),
-        saddle + Vector((0.0, -0.07, -0.01)),
-        saddle + Vector((0.0, -0.135, -0.016)),
-    ]
-    widths = [(0.058, 0.014), (0.074, 0.02), (0.062, 0.019), (0.036, 0.017), (0.02, 0.013)]
-    g.tube(saddle_path, widths, segments=10, material=PAL, color="rubber_black", up_hint=(1.0, 0.0, 0.0))
-    for sx in (-1.0, 1.0):
-        _tube(g, saddle + Vector((sx * 0.03, 0.08, -0.035)), saddle + Vector((sx * 0.015, -0.08, -0.035)), 0.005, color="metal_steel", segments=4)
+    # Seatpost + anodized collar + plush cartoon saddle
+    g.tube([sc, sc + Vector((0, 0.01, 0.026))], 0.038, 12, "MAT_GoldAnodized")
+    g.tube([sc, saddle - Vector((0, 0.0, 0.025))], 0.022, 12, "MAT_DarkMetal")
+    # Saddle shell (wide cozy racing seat)
+    g.sphere(saddle, 0.095, 0.145, 0.034, "MAT_Rubber", segs=16, rings=10)
+    g.sphere(saddle + Vector((0, -0.085, 0.004)), 0.045, 0.085, 0.026, "MAT_Rubber", segs=12, rings=8)
+    g.sphere(saddle + Vector((0, 0.06, 0.018)), 0.086, 0.075, 0.018, "MAT_TeamColor", segs=12, rings=6)
+    # Glowing red LED taillight under saddle (blooms gorgeously in neon night!)
+    tail_c = saddle + Vector((0, 0.142, 0.004))
+    g.beveled_box(tail_c, (0.042, 0.014, 0.018), "MAT_DarkMetal", bevel=0.006)
+    g.beveled_box(tail_c + Vector((0, 0.012, 0.0)), (0.034, 0.008, 0.012), "MAT_Taillight", bevel=0.004)
 
-    # rear triangle
-    for sx in (-1.0, 1.0):
-        _tube(g, bb + Vector((sx * 0.034, 0, 0)), ra + Vector((sx * dropout_x, 0, 0)), chain_r, chain_r * 0.8, material=TEAM)
-        _tube(g, sc + Vector((sx * 0.022, 0, -0.03)), ra + Vector((sx * dropout_x, 0, 0)), stay_r, stay_r * 0.8, material=TEAM)
-        g.box(ra + Vector((sx * dropout_x, 0, 0)), (0.008, 0.022, 0.022), PAL, "metal_dark_steel")
-    # seat-stay bridge + rear brake caliper
-    bridge = (sc + ra) * 0.5 + Vector((0, 0, 0.02))
-    _tube(g, bridge + Vector((-0.04, 0, 0)), bridge + Vector((0.04, 0, 0)), 0.008, color="metal_dark_steel", segments=6)
-    g.box(bridge + Vector((0.0, 0.0, -0.01)), (0.022, 0.02, 0.03), PAL, "metal_steel")
+    # Water bottle & cage on down tube
+    bt = lerp_vec(bb, hb, 0.42) + Vector((0, 0.02, 0.075))
+    bdir = (hb - bb).normalized()
+    g.tube([bt - bdir * 0.07, bt + bdir * 0.07], [0.038, 0.042], 12, "MAT_Bottle")
+    g.tube([bt + bdir * 0.068, bt + bdir * 0.095], [0.038, 0.030], 12, "MAT_WhiteTrim")
+    g.tube([bt + bdir * 0.094, bt + bdir * 0.118], 0.016, 10, "MAT_DarkMetal")
 
-    # drivetrain (rider's right = -X): rear derailleur + chain
-    rd = ra + Vector((-0.058, 0.02, -0.075))
-    g.box(rd, (0.012, 0.02, 0.03), PAL, "metal_dark_steel")
-    g.box(rd + Vector((0.0, -0.012, -0.055)), (0.01, 0.014, 0.04), PAL, "metal_steel")
-    for offset in (-0.02, -0.085):
-        g.disc(rd + Vector((0.0, -0.012, offset)), (1, 0, 0), 0.02, 0.008, 8, PAL, "rubber_black")
-    ring_r = 0.098 if style == "road" else 0.088
-    cassette_r = 0.05 if style == "road" else 0.058
-    chain_x = -0.05
-    chain_pts = []
-    for k in range(7):  # chainring: bottom -> front -> top
-        ang = math.radians(270.0 - 180.0 * k / 6.0)
-        chain_pts.append(Vector((chain_x, bb.y + math.cos(ang) * ring_r, bb.z + math.sin(ang) * ring_r)))
-    for k in range(5):  # top run, then cassette: top -> back -> bottom
-        ang = math.radians(90.0 - 180.0 * k / 4.0)
-        chain_pts.append(Vector((chain_x, ra.y + math.cos(ang) * cassette_r, ra.z + math.sin(ang) * cassette_r)))
-    chain_pts.append(Vector((chain_x, rd.y - 0.012, rd.z - 0.02)))
-    chain_pts.append(Vector((chain_x, rd.y - 0.012, rd.z - 0.085)))
-    g.polyline(chain_pts, 0.0055, PAL, "metal_dark_steel", segments=4, closed=True)
+    # Cute subtle chainring guard & rear derailleur + chain line on -X
+    g.tube([(-0.076, rear.y, rear.z - 0.02), (-0.076, bb.y, bb.z + 0.085)], 0.008, 8, "MAT_Alloy")
+    g.tube([(-0.076, rear.y, rear.z - 0.05), (-0.076, bb.y, bb.z - 0.085)], 0.008, 8, "MAT_Alloy")
+    g.beveled_box((-0.078, rear.y + 0.015, rear.z - 0.065), (0.018, 0.024, 0.042), "MAT_DarkMetal", bevel=0.006)
 
-    # bottle + cage on the down tube
-    dt_dir = (bb - hb).normalized()
-    bottle_c = hb + dt_dir * 0.26 + Vector((0.0, 0.0, 0.045))
-    bottle_axis = Vector((0.0, dt_dir.y, dt_dir.z)).normalized()
-    g.disc(bottle_c, bottle_axis, 0.034, 0.17, 10, PAL, "team_mint_green" if style == "road" else "team_sky")
-    g.disc(bottle_c + bottle_axis * 0.1, bottle_axis, 0.02, 0.035, 8, PAL, "line_white")
-    g.disc(bottle_c - bottle_axis * 0.07, bottle_axis, 0.036, 0.02, 10, PAL, "rubber_black")
+    # Rear sport fender on MTB
     if style == "mountain":
-        # frame bag under the top tube
-        bag_c = (sc + ht) * 0.5 + Vector((0.0, 0.0, -0.075))
-        bag_dir = (ht - sc).normalized()
-        bag_up = Vector((1.0, 0.0, 0.0)).cross(bag_dir)
-        g.oriented_box(bag_c, (Vector((1, 0, 0)), bag_dir, bag_up), (0.05, 0.13, 0.05), PAL, "bike_olive")
-        g.oriented_box(bag_c - bag_up * 0.055, (Vector((1, 0, 0)), bag_dir, bag_up), (0.052, 0.03, 0.012), PAL, "team_sun_yellow")
+        pts = []
+        for k in range(7):
+            a = math.radians(10 + k * 14)
+            pts.append(Vector((0, rear.y + math.cos(a) * 0.39, rear.z + math.sin(a) * 0.39)))
+        g.tube(pts, [0.045] * len(pts), 8, "MAT_DarkMetal")
     return g
 
 
-def build_fork(layout: dict) -> Geo:
-    """Fork + cockpit in Fork_Handlebar-local space (origin on the steering axis)."""
+def _add_fork(layout: dict) -> pk.PbrGeo:
+    g = pk.PbrGeo(default_box_uv=1.8)
     spec = layout["spec"]
     style = spec["style"]
-    origin = layout["fork_origin"]
-    axle = layout["front_axle"] - origin
-    clamp = layout["bar_clamp"] - origin
-    grip = layout["grip"]["left"] - origin
-    grip_tuck = layout["grip_tuck"]["left"] - origin
-    g = Geo()
+    fo = layout["fork_origin"]
+    fa = layout["front_axle"] - fo
+    ht = layout["head_top"] - fo
+    bc = layout["bar_clamp"] - fo
+    hw = spec["tire_half_width"]
+    leg_x = hw + 0.032
 
-    def local(p: Vector) -> Vector:
-        return p - origin
+    # Crown + twin fork blades
+    g.beveled_box((0.0, 0.0, 0.012), (leg_x + 0.024, 0.034, 0.026), "MAT_GoldAnodized" if style == "mountain" else "MAT_TeamColor", bevel=0.010)
+    for s in (-1.0, 1.0):
+        top = Vector((s * leg_x, 0.0, 0.006))
+        bot = Vector((s * leg_x, fa.y, fa.z))
+        if style == "mountain":
+            mid = lerp_vec(top, bot, 0.44)
+            g.tube([top, mid], 0.022, 12, "MAT_GoldAnodized")
+            g.tube([mid - Vector((0, 0, -0.01)), bot], 0.030, 12, "MAT_TeamColor")
+        else:
+            g.tube([top, bot], [0.028, 0.020], 12, "MAT_TeamColor")
+        g.sphere(bot, 0.028, 0.028, 0.028, "MAT_DarkMetal", segs=10, rings=6)
 
+    # Fork arch + cute front mudguard on MTB
+    if style == "mountain":
+        g.tube([(-leg_x, -0.04, -0.08), (0.0, -0.075, -0.04), (leg_x, -0.04, -0.08)], 0.018, 10, "MAT_DarkMetal")
+
+    # Steerer & stem
+    g.tube([Vector((0, 0, 0.02)), ht + Vector((0, 0, 0.035))], 0.026, 12, "MAT_DarkMetal")
+    g.tube([ht + Vector((0, 0, 0.035)), bc], 0.028, 12, "MAT_DarkMetal")
+    g.sphere(bc, 0.034, 0.034, 0.034, "MAT_GoldAnodized", segs=12, rings=8)
+
+    # Cute bright round retro-sport headlight facing -Y (blooms softly at night!)
+    hl = bc + Vector((0, -0.055, -0.025))
+    g.tube([hl + Vector((0, 0.025, 0)), hl - Vector((0, 0.030, 0))], [0.034, 0.044], 14, "MAT_DarkMetal")
+    g.sphere(hl - Vector((0, 0.030, 0)), 0.038, 0.014, 0.038, "MAT_Headlight", segs=14, rings=8)
+
+    # Handlebars
     if style == "road":
-        crown_z = 0.02
-        for sx in (-1.0, 1.0):
-            _tube(g, Vector((sx * 0.05, 0.0, crown_z)), Vector((sx * 0.05, axle.y, axle.z)), 0.013, 0.008, material=TEAM)
-        g.tube([Vector((-0.062, -0.005, crown_z)), Vector((0.062, -0.005, crown_z))], 0.017, segments=8, material=TEAM)
-        steerer_top = local(layout["head_top"]) + Vector((0.0, 0.0, 0.035))
-        _tube(g, Vector((0, 0, crown_z)), steerer_top, 0.016, color="metal_dark_steel")
-        # spacers + stem
-        g.disc(local(layout["head_top"]) + Vector((0, 0, 0.012)), (0, 0, 1), 0.02, 0.024, 10, PAL, "rubber_black")
-        _tube(g, steerer_top + Vector((0, 0.01, -0.01)), clamp, 0.017, 0.016, color="metal_dark_steel")
-        g.box(clamp, (0.03, 0.022, 0.022), PAL, "metal_dark_steel")
-        # drop bar: tops -> ramps -> hoods -> drops, as one swept tube per side
-        bar_r = 0.0125
-        centre = clamp
-        for sx in (-1.0, 1.0):
-            pts = [
-                centre,
-                centre + Vector((sx * 0.19, 0.0, 0.0)),
-                Vector((sx * 0.205, grip.y + 0.05, grip.z - 0.02)),
-                Vector((sx * 0.21, grip.y - 0.01, grip.z - 0.035)),
-                Vector((sx * 0.21, grip_tuck.y - 0.035, grip_tuck.z + 0.04)),
-                Vector((sx * 0.21, grip_tuck.y - 0.02, grip_tuck.z - 0.02)),
-                Vector((sx * 0.21, grip_tuck.y + 0.06, grip_tuck.z - 0.035)),
-            ]
-            g.tube(pts, bar_r, segments=8, material=PAL, color="metal_dark_steel")
-            # bar tape on the drops + hood body + brake lever
-            g.tube(pts[3:], bar_r + 0.003, segments=8, material=PAL, color="rubber_black")
-            hood = Vector((sx * 0.21, grip.y - 0.015, grip.z + 0.005))
-            g.ellipsoid(hood, (0.02, 0.045, 0.026), 8, 5, PAL, "rubber_black", axis=(0, -1, 0.35), hint=(1, 0, 0))
-            lever_top = hood + Vector((0.0, -0.03, -0.02))
-            lever_bottom = Vector((sx * 0.21, grip_tuck.y - 0.045, grip_tuck.z + 0.01))
-            g.tube([lever_top, lerp_vec(lever_top, lever_bottom, 0.5) + Vector((0, -0.012, 0)), lever_bottom], 0.006, segments=4, material=PAL, color="metal_steel")
-        # front brake caliper
-        g.box(Vector((0.0, axle.y * 0.25 - 0.02, axle.z * 0.25 + 0.03)), (0.02, 0.02, 0.028), PAL, "metal_steel")
+        gl = layout["grip"]["left"] - fo
+        # Swept aero drop bars
+        pts = [
+            Vector((-gl.x, gl.y - 0.055, gl.z - 0.13)),
+            Vector((-gl.x, gl.y - 0.095, gl.z - 0.04)),
+            Vector((-gl.x, gl.y, gl.z)),
+            Vector((-gl.x * 0.55, bc.y - 0.01, bc.z + 0.01)),
+            bc,
+            Vector((gl.x * 0.55, bc.y - 0.01, bc.z + 0.01)),
+            Vector((gl.x, gl.y, gl.z)),
+            Vector((gl.x, gl.y - 0.095, gl.z - 0.04)),
+            Vector((gl.x, gl.y - 0.055, gl.z - 0.13)),
+        ]
+        g.tube(pts, 0.021, 10, "MAT_Rubber")
+        for s in (-1.0, 1.0):
+            g.beveled_box((s * gl.x, gl.y - 0.025, gl.z + 0.032), (0.022, 0.030, 0.036), "MAT_Rubber", bevel=0.008)
+            g.tube([Vector((s * gl.x, gl.y - 0.05, gl.z + 0.01)), Vector((s * gl.x, gl.y - 0.07, gl.z - 0.09))], 0.008, 6, "MAT_Alloy")
     else:
-        crown_z = 0.01
-        # suspension fork: crown, stanchions, lowers with arch
-        g.tube([Vector((-0.075, 0.0, crown_z)), Vector((0.075, 0.0, crown_z))], 0.02, segments=8, material=TEAM)
-        for sx in (-1.0, 1.0):
-            top = Vector((sx * 0.068, 0.0, crown_z))
-            mid = lerp_vec(top, Vector((sx * 0.068, axle.y, axle.z)), 0.45)
-            _tube(g, top, mid, 0.014, color="metal_steel")
-            _tube(g, mid, Vector((sx * 0.068, axle.y, axle.z)), 0.021, 0.019, color="metal_dark_steel")
-            g.box(Vector((sx * 0.068, axle.y, axle.z)), (0.012, 0.02, 0.02), PAL, "metal_dark_steel")
-        arch = lerp_vec(Vector((0.0, 0.0, crown_z)), axle, 0.47)
-        g.tube([Vector((-0.068, arch.y, arch.z)), Vector((0.0, arch.y - 0.03, arch.z + 0.02)), Vector((0.068, arch.y, arch.z))], 0.012, segments=6, material=PAL, color="metal_dark_steel")
-        steerer_top = local(layout["head_top"]) + Vector((0.0, 0.0, 0.04))
-        _tube(g, Vector((0, 0, crown_z)), steerer_top, 0.018, color="metal_dark_steel")
-        g.disc(local(layout["head_top"]) + Vector((0, 0, 0.014)), (0, 0, 1), 0.022, 0.028, 10, PAL, "rubber_black")
-        _tube(g, steerer_top + Vector((0, 0.01, -0.01)), clamp, 0.019, 0.017, color="metal_dark_steel")
-        g.box(clamp, (0.035, 0.024, 0.024), PAL, "metal_steel")
-        # wide flat bar with rise, grips and brake levers
-        half = abs(grip.x)
-        for sx in (-1.0, 1.0):
-            pts = [
-                clamp,
-                Vector((sx * 0.11, clamp.y + 0.012, clamp.z + 0.012)),
-                Vector((sx * (half - 0.07), grip.y, grip.z - 0.005)),
-                Vector((sx * (half + 0.02), grip.y + 0.006, grip.z)),
-            ]
-            g.tube(pts, 0.013, segments=8, material=PAL, color="metal_dark_steel")
-            g.tube([Vector((sx * (half - 0.06), grip.y, grip.z - 0.004)), Vector((sx * (half + 0.022), grip.y + 0.006, grip.z))], 0.0175, segments=8, material=PAL, color="rubber_black")
-            g.disc(Vector((sx * (half + 0.024), grip.y + 0.006, grip.z)), (1, 0, 0), 0.019, 0.006, 8, PAL, "team_sun_yellow")
-            lever_a = Vector((sx * (half - 0.075), grip.y - 0.012, grip.z - 0.012))
-            lever_b = Vector((sx * (half - 0.02), grip.y - 0.05, grip.z - 0.03))
-            g.tube([lever_a, lever_b], [0.008, 0.005], segments=4, material=PAL, color="metal_steel")
-        g.box(Vector((0.0, axle.y * 0.3 - 0.03, axle.z * 0.3 + 0.05)), (0.022, 0.02, 0.03), PAL, "metal_steel")
+        gl = layout["grip"]["left"] - fo
+        pts = [
+            Vector((-gl.x - 0.03, gl.y + 0.01, gl.z + 0.005)),
+            Vector((-gl.x * 0.5, bc.y, bc.z + 0.022)),
+            bc,
+            Vector((gl.x * 0.5, bc.y, bc.z + 0.022)),
+            Vector((gl.x + 0.03, gl.y + 0.01, gl.z + 0.005)),
+        ]
+        g.tube(pts, 0.021, 10, "MAT_DarkMetal")
+        for s in (-1.0, 1.0):
+            g.tube([Vector((s * (gl.x - 0.06), gl.y + 0.005, gl.z)), Vector((s * (gl.x + 0.036), gl.y + 0.012, gl.z + 0.006))], 0.028, 12, "MAT_TeamColor")
+            # Cute brass bell on left bar!
+            if s > 0:
+                g.sphere((gl.x - 0.09, gl.y - 0.01, gl.z + 0.038), 0.024, 0.024, 0.020, "MAT_GoldAnodized", segs=12, rings=8)
     return g
 
 
-def build_crankset(layout: dict) -> Geo:
-    """Chainring + crank arms + pedals in Crankset-local space (origin at the BB)."""
-    spec = layout["spec"]
-    style = spec["style"]
-    g = Geo()
-    ring_r = 0.098 if style == "road" else 0.088
-    drive_x = -0.05
-    # chainring with spider arms (drive side = rider's right = -X)
-    g.ring((drive_x, 0, 0), (1, 0, 0), ring_r * 0.72, ring_r, 0.004, 24, PAL, "metal_steel")
-    g.ring((drive_x, 0, 0), (1, 0, 0), ring_r * 0.9, ring_r * 1.03, 0.003, 24, PAL, "metal_dark_steel")
+def _add_crankset(layout: dict) -> pk.PbrGeo:
+    """Rest pose: left (+X) crank arm points straight UP (+Z)."""
+    g = pk.PbrGeo(default_box_uv=2.0)
+    # Chainring spider + outer ring on -X (drivetrain side)
+    g.tube([(-0.088, 0, 0), (-0.074, 0, 0)], 0.096, 20, "MAT_DarkMetal")
+    g.tube([(-0.092, 0, 0), (-0.085, 0, 0)], 0.104, 24, "MAT_Alloy")
     for k in range(5):
-        ang = 2.0 * math.pi * k / 5.0
-        radial = Vector((0.0, math.cos(ang), math.sin(ang)))
-        _tube(g, Vector((drive_x, 0, 0)) + radial * 0.02, Vector((drive_x, 0, 0)) + radial * (ring_r * 0.75), 0.009, 0.007, color="metal_dark_steel", segments=4)
-    g.disc((0, 0, 0), (1, 0, 0), 0.022, 0.15, 10, PAL, "metal_dark_steel")
-    for sign in (1.0, -1.0):
-        arm_x = sign * 0.075
-        tip = Vector((arm_x, 0.0, sign * CRANK_ARM))
-        g.tube([Vector((arm_x, 0.0, 0.0)), tip], [(0.012, 0.02), (0.01, 0.015)], segments=8, material=PAL, color="metal_dark_steel", up_hint=(1, 0, 0))
-        # pedal: spindle + platform (outermost shell on each side = pedal centre)
-        pedal_x = sign * PEDAL_LATERAL
-        g.tube([tip, Vector((pedal_x, 0.0, sign * CRANK_ARM))], 0.008, segments=6, material=PAL, color="metal_steel")
-        g.box(Vector((pedal_x, 0.0, sign * CRANK_ARM)), (0.05, 0.045, PEDAL_HALF_THICKNESS), PAL, "rubber_black")
-        for sy in (-1.0, 1.0):
-            g.box(Vector((pedal_x, sy * 0.045, sign * CRANK_ARM)), (0.04, 0.004, 0.012), PAL, "team_sun_yellow")
+        a = 2.0 * math.pi * k / 5
+        g.tube([(-0.090, 0, 0), (-0.090, math.cos(a) * 0.09, math.sin(a) * 0.09)], 0.012, 6, "MAT_Alloy")
+    # Axle
+    g.tube([(-0.105, 0, 0), (0.105, 0, 0)], 0.020, 10, "MAT_Alloy")
+    # Left arm (+Z) & Right arm (-Z)
+    for sign, zdir in ((1.0, 1.0), (-1.0, -1.0)):
+        ax = sign * 0.098
+        g.beveled_box((ax, 0.0, zdir * CRANK_ARM * 0.5), (0.014, 0.022, CRANK_ARM * 0.55), "MAT_Alloy", bevel=0.006)
+        # Wide chunky cartoon pedal w/ yellow side reflector
+        pc = (sign * PEDAL_LATERAL, 0.0, zdir * CRANK_ARM)
+        g.beveled_box(pc, (0.046, 0.056, PEDAL_HALF_THICKNESS), "MAT_Rubber", bevel=0.008)
+        g.beveled_box((pc[0], pc[1] + 0.056, pc[2]), (0.028, 0.006, 0.012), "MAT_YellowTrim", bevel=0.002)
+        g.beveled_box((pc[0], pc[1] - 0.056, pc[2]), (0.028, 0.006, 0.012), "MAT_YellowTrim", bevel=0.002)
     return g
 
 
 # ---------------------------------------------------------------------------
-# Rider mesh (armature-local, blended joints)
+# Adorable Chibi Rider (~3.25 heads tall, smooth blended weights!)
 # ---------------------------------------------------------------------------
 
 
-def build_rider(layout: dict) -> Geo:
-    g = Geo()
-    g.group("Pelvis")
-    lean = layout["lean"]
+def _add_weighted_tube(
+    g: pk.PbrGeo,
+    points: list[Vector],
+    radii: list[float],
+    segments: int,
+    mat: str,
+    ring_weights: list[dict[str, float]],
+    *,
+    cap_start: bool = True,
+    cap_end: bool = True,
+    sx: float = 1.0,
+    sy: float = 1.0,
+) -> None:
+    rings = []
+    ring_indices = []
+    prev_up = Vector((0.0, -1.0, 0.0))
+    prev_tan = None
+    n = len(points)
+    for i in range(n):
+        if i == 0:
+            tan = (points[1] - points[0]).normalized()
+        elif i == n - 1:
+            tan = (points[-1] - points[-2]).normalized()
+        else:
+            tan = (points[i + 1] - points[i - 1]).normalized()
+        if prev_tan is None:
+            up = prev_up if abs(tan.dot(prev_up)) < 0.92 else Vector((1.0, 0.0, 0.0))
+            right = tan.cross(up).normalized()
+            up = right.cross(tan).normalized()
+        else:
+            rot = prev_tan.rotation_difference(tan)
+            up = (rot @ prev_up).normalized()
+            right = tan.cross(up).normalized()
+            up = right.cross(tan).normalized()
+        prev_up = up
+        prev_tan = tan
+        r = radii[i]
+        row_idx = []
+        row_pos = []
+        for s in range(segments):
+            a = 2.0 * math.pi * s / segments
+            pt = points[i] + right * (math.cos(a) * r * sx) + up * (math.sin(a) * r * sy)
+            vi = g.vert(pt)
+            g.weight(vi, ring_weights[i])
+            row_idx.append(vi)
+            row_pos.append(pt)
+        rings.append(row_pos)
+        ring_indices.append(row_idx)
+    for i in range(n - 1):
+        for s in range(segments):
+            s2 = (s + 1) % segments
+            g.face((ring_indices[i][s], ring_indices[i][s2], ring_indices[i + 1][s2], ring_indices[i + 1][s]), mat)
+    if cap_start:
+        g.face(list(reversed(ring_indices[0])), mat)
+    if cap_end:
+        g.face(ring_indices[-1], mat)
 
-    def ring_at(t: float, offset: Vector | None = None) -> Vector:
-        return lean * t + (offset or Vector((0.0, 0.0, 0.0)))
 
-    # --- hips / shorts ---
-    g.tube(
-        [ring_at(-0.05), ring_at(0.02), ring_at(0.10)],
-        [(0.10, 0.085), (0.135, 0.10), (0.128, 0.094)],
-        segments=12,
-        material=PAL,
-        color="asphalt_dark",
-        up_hint=(1.0, 0.0, 0.0),
-        weights=[{"Pelvis": 1.0}, {"Pelvis": 1.0}, {"Pelvis": 0.5, "Spine": 0.5}],
-    )
-    # --- torso / jersey ---
-    g.tube(
-        [ring_at(0.10), ring_at(0.20), ring_at(0.30), ring_at(0.40), ring_at(0.46), ring_at(0.505)],
-        [(0.128, 0.094), (0.118, 0.088), (0.132, 0.096), (0.150, 0.10), (0.150, 0.092), (0.095, 0.07)],
-        segments=12,
-        material=TEAM,
-        up_hint=(1.0, 0.0, 0.0),
-        weights=[
-            {"Pelvis": 0.5, "Spine": 0.5},
+def _add_weighted_sphere(
+    g: pk.PbrGeo,
+    center: Vector,
+    rx: float,
+    ry: float,
+    rz: float,
+    mat: str,
+    bone_w: dict[str, float],
+    *,
+    segs: int = 20,
+    rings: int = 14,
+    face_uv_front: bool = False,
+) -> None:
+    pole_s = g.vert(center + Vector((0, 0, -rz)))
+    pole_n = g.vert(center + Vector((0, 0, rz)))
+    g.weight(pole_s, bone_w)
+    g.weight(pole_n, bone_w)
+    rows = []
+    for i in range(1, rings):
+        phi = -math.pi * 0.5 + math.pi * i / rings
+        cp, sp = math.cos(phi), math.sin(phi)
+        row = []
+        for j in range(segs):
+            th = 2.0 * math.pi * j / segs
+            p = center + Vector((rx * cp * math.cos(th), ry * cp * math.sin(th), rz * sp))
+            vi = g.vert(p)
+            g.weight(vi, bone_w)
+            row.append((vi, p))
+        rows.append(row)
+
+    def _uv(vi: int) -> tuple[float, float]:
+        if not face_uv_front:
+            p = g.verts[vi]
+            return (p[0] * 2.0, p[2] * 2.0)
+        lp = Vector(g.verts[vi]) - center
+        # Front faces -Y: map +X -> right (u=1) from rider's perspective facing camera?
+        # Camera looking from front (-Y) sees rider's left (+X) on image RIGHT!
+        u = 0.5 + (lp.x / (rx * 1.48))
+        v = 0.5 + (lp.z / (rz * 1.48))
+        return (max(0.02, min(0.98, u)), max(0.02, min(0.98, v)))
+
+    def _face_mat(vs: tuple[int, ...]) -> tuple[str, list[tuple[float, float]] | None]:
+        if not face_uv_front:
+            return mat, None
+        avg_y = sum(g.verts[v][1] - center.y for v in vs) / len(vs)
+        avg_z = sum(g.verts[v][2] - center.z for v in vs) / len(vs)
+        if avg_y < -ry * 0.25 and avg_z < rz * 0.52 and avg_z > -rz * 0.85:
+            return "MAT_ChibiFace", [_uv(v) for v in vs]
+        return "MAT_Skin", None
+
+    for j in range(segs):
+        j2 = (j + 1) % segs
+        f1 = (pole_s, rows[0][j2][0], rows[0][j][0])
+        m1, u1 = _face_mat(f1)
+        g.face(f1, m1, u1)
+        f2 = (pole_n, rows[-1][j][0], rows[-1][j2][0])
+        m2, u2 = _face_mat(f2)
+        g.face(f2, m2, u2)
+    for i in range(len(rows) - 1):
+        for j in range(segs):
+            j2 = (j + 1) % segs
+            fq = (rows[i][j][0], rows[i][j2][0], rows[i + 1][j2][0], rows[i + 1][j][0])
+            mq, uq = _face_mat(fq)
+            g.face(fq, mq, uq)
+
+
+def _add_chibi_helmet(g: pk.PbrGeo, hc: Vector) -> None:
+    """Oversized glossy retro-aero chibi helmet + pushed-up chunky goggles + rear LED."""
+    bone_w = {"Head": 1.0}
+    rx = HEAD_RX * 1.13
+    ry = HEAD_RY * 1.16
+    rz = HEAD_RZ * 1.05
+    segs = 28
+    # Dome spanning from tilt line upward so the big cute face shows cleanly underneath!
+    lat_rows = []
+    n_rings = 10
+    for i in range(n_rings + 1):
+        t = i / n_rings
+        phi = -0.14 + t * (math.pi * 0.5 + 0.14)
+        cp, sp = math.cos(phi), math.sin(phi)
+        # Slight aero tail stretch toward +Y
+        row = []
+        for j in range(segs):
+            th = 2.0 * math.pi * j / segs
+            sy_pos = math.sin(th)
+            # Tilt back slightly so bangs & big eyes peek out!
+            y_off = ry * cp * sy_pos + (0.045 * max(0.0, sy_pos) * (1.0 - t) if sy_pos > 0 else 0.0)
+            z_off = rz * sp + 0.025 + 0.045 * max(0.0, -sy_pos) * (1.0 - t)
+            x_off = rx * cp * math.cos(th)
+            vi = g.vert(hc + Vector((x_off, y_off, z_off)))
+            g.weight(vi, bone_w)
+            row.append((vi, x_off, y_off))
+        lat_rows.append(row)
+    # Close inner rim bottom cap slightly indented so helmet looks solid thick shell
+    inner_row = []
+    for j in range(segs):
+        vi0, x0, y0 = lat_rows[0][j]
+        p0 = Vector(g.verts[vi0])
+        pi = g.vert(Vector((hc.x + x0 * 0.85, hc.y + y0 * 0.85, p0.z + 0.015)))
+        g.weight(pi, bone_w)
+        inner_row.append(pi)
+    for j in range(segs):
+        j2 = (j + 1) % segs
+        g.face((inner_row[j], inner_row[j2], lat_rows[0][j2][0], lat_rows[0][j][0]), "MAT_DarkMetal")
+    pole_n = g.vert(hc + Vector((0, 0.01, rz + 0.026)))
+    g.weight(pole_n, bone_w)
+    for i in range(n_rings - 1):
+        for j in range(segs):
+            j2 = (j + 1) % segs
+            x_avg = 0.25 * (lat_rows[i][j][1] + lat_rows[i][j2][1] + lat_rows[i + 1][j2][1] + lat_rows[i + 1][j][1])
+            mat = "MAT_WhiteTrim" if abs(x_avg) < 0.042 else "MAT_TeamFabric"
+            g.face((lat_rows[i][j][0], lat_rows[i][j2][0], lat_rows[i + 1][j2][0], lat_rows[i + 1][j][0]), mat)
+    for j in range(segs):
+        j2 = (j + 1) % segs
+        x_avg = 0.5 * (lat_rows[-1][j][1] + lat_rows[-1][j2][1])
+        mat = "MAT_WhiteTrim" if abs(x_avg) < 0.042 else "MAT_TeamFabric"
+        g.face((lat_rows[-1][j][0], lat_rows[-1][j2][0], pole_n), mat)
+
+    # Dark sculpted racing vents along crown sides
+    for sx in (-1.0, 1.0):
+        for vy, vz in ((-0.06, 0.20), (0.04, 0.205)):
+            _add_weighted_sphere(g, hc + Vector((sx * 0.095, vy, vz)), 0.026, 0.046, 0.012, "MAT_DarkMetal", bone_w, segs=8, rings=5)
+
+    # Pushed-up chunky racing goggles sitting across helmet brow!
+    goggle_y = -ry * 0.87
+    goggle_z = 0.095
+    # Thick rubber strap wrapping helmet sides
+    strap_pts = []
+    for k in range(17):
+        a = math.radians(-165 + k * (330 / 16.0))
+        strap_pts.append(hc + Vector((math.sin(a) * (rx + 0.012), -math.cos(a) * (ry + 0.012), goggle_z + 0.010 * math.cos(a))))
+    _add_weighted_tube(g, strap_pts, [0.022] * len(strap_pts), 8, "MAT_Rubber", [bone_w] * len(strap_pts))
+    # Big chunky dual-lens frame & glossy reflective cyan lenses!
+    for sx in (-1.0, 1.0):
+        gc = hc + Vector((sx * 0.072, goggle_y - 0.028, goggle_z + 0.008))
+        _add_weighted_sphere(g, gc, 0.068, 0.036, 0.056, "MAT_Rubber", bone_w, segs=14, rings=8)
+        _add_weighted_sphere(g, gc + Vector((0, -0.020, 0)), 0.054, 0.022, 0.044, "MAT_GoggleLens", bone_w, segs=14, rings=8)
+    _add_weighted_sphere(g, hc + Vector((0, goggle_y - 0.030, goggle_z + 0.006)), 0.026, 0.024, 0.022, "MAT_Rubber", bone_w, segs=8, rings=6)
+
+    # Glowing rear safety LED on back of helmet
+    led_c = hc + Vector((0, ry * 1.05, 0.055))
+    _add_weighted_sphere(g, led_c, 0.026, 0.016, 0.018, "MAT_Taillight", bone_w, segs=8, rings=6)
+
+
+def build_rider(layout: dict) -> pk.PbrGeo:
+    g = pk.PbrGeo(default_box_uv=1.8)
+    pe = layout["pelvis_end"]
+    se = layout["spine_end"]
+    ce = layout["chest_end"]
+    ne = layout["neck_end"]
+    hc = layout["head_center"]
+    td = layout["torso_dir"]
+
+    # --- Chubby smooth rounded pelvis & shorts ---
+    _add_weighted_sphere(g, Vector((0, 0.01, 0.01)), 0.145, 0.132, 0.118, "MAT_Shorts", {"Pelvis": 1.0}, segs=16, rings=10)
+    # Continuous smooth torso (shorts rim -> jersey -> white stripe -> collar)
+    _add_weighted_tube(
+        g,
+        [Vector((0, 0, 0.03)), pe, lerp_vec(pe, se, 0.5), se, lerp_vec(se, ce, 0.55), ce],
+        [0.132, 0.144, 0.150, 0.156, 0.146, 0.120],
+        18,
+        "MAT_TeamFabric",
+        [
+            {"Pelvis": 1.0},
+            {"Pelvis": 0.75, "Spine": 0.25},
             {"Spine": 1.0},
             {"Spine": 0.5, "Chest": 0.5},
             {"Chest": 1.0},
-            {"Chest": 1.0},
-            {"Chest": 1.0},
+            {"Chest": 0.9, "Neck": 0.1},
         ],
+        sx=1.08,
+        sy=0.92,
     )
-    # chest stripe + collar + back pockets
-    g.tube(
-        [ring_at(0.335), ring_at(0.375)],
-        [(0.142, 0.103), (0.149, 0.104)],
-        segments=12,
-        material=PAL,
-        color="line_white",
-        up_hint=(1.0, 0.0, 0.0),
-        weights=[{"Chest": 0.7, "Spine": 0.3}, {"Chest": 1.0}],
+    # Crisp white chest racing band + back pocket badge
+    band0 = lerp_vec(se, ce, 0.22)
+    band1 = lerp_vec(se, ce, 0.44)
+    _add_weighted_tube(
+        g,
+        [band0, band1],
+        [0.160, 0.155],
+        18,
+        "MAT_WhiteTrim",
+        [{"Chest": 1.0}, {"Chest": 1.0}],
+        cap_start=False,
+        cap_end=False,
+        sx=1.08,
+        sy=0.92,
     )
-    g.tube(
-        [ring_at(0.485), ring_at(0.515)],
-        [(0.105, 0.078), (0.07, 0.06)],
-        segments=12,
-        material=PAL,
-        color="line_white",
-        up_hint=(1.0, 0.0, 0.0),
-        weights=[{"Chest": 1.0}, {"Chest": 0.6, "Neck": 0.4}],
-    )
-    back = lean.cross(Vector((1.0, 0.0, 0.0))).normalized()  # points to the rider's back
-    g.blend({"Spine": 0.6, "Pelvis": 0.4})
-    for sx in (-0.06, 0.0, 0.06):
-        pocket = ring_at(0.16, offset=back * 0.088 + Vector((sx, 0.0, 0.0)))
-        g.oriented_box(pocket, (Vector((1, 0, 0)), back, lean), (0.026, 0.012, 0.045), PAL, "asphalt_dark")
-    g.group("Spine")
+    # Back jersey pocket pill
+    _add_weighted_sphere(g, pe + Vector((0, 0.135, 0.03)), 0.088, 0.034, 0.044, "MAT_Shorts", {"Pelvis": 0.4, "Spine": 0.6}, segs=10, rings=6)
 
-    # --- neck + head ---
-    neck_base = layout["neck_base"]
-    neck_top = layout["neck_top"]
-    g.tube([neck_base + lean * 0.02, neck_top], [0.05, 0.043], segments=10, material=PAL, color="skin_light", weights=[{"Chest": 0.5, "Neck": 0.5}, {"Neck": 0.5, "Head": 0.5}])
-    head_c = layout["head_center"]
-    g.group("Head")
-    g.ellipsoid(head_c, (0.098, 0.108, 0.118), 12, 8, PAL, "skin_light", axis=(0, 0, 1), hint=(1, 0, 0))
-    # helmet shell (upper band) + tucked aero tail + vents + visor
-    helmet_c = head_c + Vector((0.0, 0.016, 0.024))
-    hx, hy, hz = 0.114, 0.142, 0.120
-    g.ellipsoid(helmet_c, (hx, hy, hz), 14, 5, TEAM, axis=(0, 0, 1), hint=(1, 0, 0), v_start=0.06, v_end=0.5)
-    g.ellipsoid(helmet_c + Vector((0.0, 0.10, -0.012)), (0.07, 0.09, 0.045), 10, 6, TEAM, axis=(0, 0.2, 1), hint=(1, 0, 0))
-    for sx in (-0.05, 0.0, 0.05):
-        y = -0.02
-        z = hz * math.sqrt(max(1.0 - (sx / hx) ** 2 - (y / hy) ** 2, 0.0))
-        g.ellipsoid(helmet_c + Vector((sx, y, z - 0.003)), (0.012, 0.055, 0.008), 8, 4, PAL, "rubber_black")
-    g.ellipsoid(head_c + Vector((0.0, -0.098, 0.03)), (0.085, 0.03, 0.032), 10, 4, PAL, "rubber_black", axis=(0, 0, 1), hint=(1, 0, 0))
-    # sunglasses + nose + ears
-    g.ellipsoid(head_c + Vector((0.0, -0.094, 0.012)), (0.08, 0.028, 0.026), 10, 4, PAL, "rubber_black", axis=(0, 0, 1), hint=(1, 0, 0))
-    g.ellipsoid(head_c + Vector((0.0, -0.108, -0.022)), (0.016, 0.022, 0.022), 6, 4, PAL, "skin_light")
+    # Neck
+    _add_weighted_tube(
+        g,
+        [ce - td * 0.02, ne + Vector((0, 0, 0.025))],
+        [0.068, 0.062],
+        12,
+        "MAT_Skin",
+        [{"Chest": 0.4, "Neck": 0.6}, {"Neck": 0.6, "Head": 0.4}],
+    )
+    # Cute white jersey collar ring
+    _add_weighted_tube(g, [ce - td * 0.015, ce + td * 0.028], [0.092, 0.078], 14, "MAT_WhiteTrim", [{"Chest": 0.8, "Neck": 0.2}, {"Chest": 0.5, "Neck": 0.5}], cap_start=False, cap_end=False)
+
+    # --- BIG ADORABLE CHIBI HEAD + FACE UV + EARS + HAIR + HELMET ---
+    _add_weighted_sphere(g, hc, HEAD_RX, HEAD_RY, HEAD_RZ, "MAT_Skin", {"Head": 1.0}, segs=28, rings=18, face_uv_front=True)
+    # Cute round ears
     for sx in (-1.0, 1.0):
-        g.ellipsoid(head_c + Vector((sx * 0.098, 0.01, -0.005)), (0.014, 0.024, 0.03), 6, 4, PAL, "skin_light")
+        _add_weighted_sphere(g, hc + Vector((sx * (HEAD_RX - 0.008), 0.01, -0.02)), 0.036, 0.032, 0.044, "MAT_Skin", {"Head": 1.0}, segs=10, rings=8)
+    # Playful chunky hair bangs peeking above eyes & fluffy ponytail puff at back
+    for bx, bz, br in ((-0.08, 0.115, 0.046), (0.0, 0.125, 0.052), (0.08, 0.115, 0.046)):
+        _add_weighted_sphere(g, hc + Vector((bx, -HEAD_RY * 0.82, bz)), br, 0.040, 0.040, "MAT_Hair", {"Head": 1.0}, segs=10, rings=6)
+    _add_weighted_sphere(g, hc + Vector((0, HEAD_RY * 0.94, -0.06)), 0.068, 0.064, 0.062, "MAT_Hair", {"Head": 1.0}, segs=12, rings=8)
+    _add_chibi_helmet(g, hc)
 
-    # --- arms ---
+    # --- Smooth continuous arms (blended into torso — ZERO floating ball joints!) ---
     for side, sign in (("L", 1.0), ("R", -1.0)):
         key = "left" if sign > 0 else "right"
-        shoulder = layout[f"shoulder_{key}"]
-        elbow = layout[f"elbow_{key}"]
-        wrist = layout[f"wrist_{key}"]
-        hand_dir = layout[f"hand_dir_{key}"]
-        upper_mid = lerp_vec(shoulder, elbow, 0.55)
-        fore_mid = lerp_vec(elbow, wrist, 0.45)
-        g.blend({f"UpperArm_{side}": 0.6, f"Clavicle_{side}": 0.4})
-        g.ellipsoid(shoulder, (0.062, 0.062, 0.06), 10, 6, TEAM)
-        arm_dir = (elbow - shoulder).normalized()
-        g.tube(
-            [shoulder - arm_dir * 0.03, lerp_vec(shoulder, elbow, 0.28), upper_mid],
-            [0.05, 0.054, 0.049],
-            segments=10,
-            material=TEAM,
-            weights=[{f"UpperArm_{side}": 0.6, f"Clavicle_{side}": 0.4}, {f"UpperArm_{side}": 1.0}, {f"UpperArm_{side}": 1.0}],
+        sh = layout[f"shoulder_{key}"]
+        el = layout[f"elbow_{key}"]
+        wr = layout[f"wrist_{key}"]
+        hd = layout[f"hand_dir_{key}"]
+        # Short puffy jersey sleeve
+        sleeve_end = lerp_vec(sh, el, 0.56)
+        _add_weighted_tube(
+            g,
+            [sh + Vector((-sign * 0.035, 0, 0)), sh, sleeve_end],
+            [0.068, 0.066, 0.058],
+            12,
+            "MAT_TeamFabric",
+            [{"Chest": 0.75, f"UpperArm_{side}": 0.25}, {"Chest": 0.35, f"UpperArm_{side}": 0.65}, {f"UpperArm_{side}": 1.0}],
         )
-        g.tube(
-            [lerp_vec(shoulder, elbow, 0.5), upper_mid + (elbow - shoulder).normalized() * 0.012],
-            [0.051, 0.051],
-            segments=10,
-            material=PAL,
-            color="line_white",
-            weights=[{f"UpperArm_{side}": 1.0}, {f"UpperArm_{side}": 1.0}],
+        # Sleeve cuff stripe
+        _add_weighted_tube(g, [sleeve_end - (el - sh).normalized() * 0.015, sleeve_end + (el - sh).normalized() * 0.012], [0.060, 0.058], 12, "MAT_WhiteTrim", [{f"UpperArm_{side}": 1.0}, {f"UpperArm_{side}": 1.0}], cap_start=False, cap_end=False)
+        # Smooth plump arm (upper arm -> elbow -> wrist)
+        _add_weighted_tube(
+            g,
+            [sleeve_end, el, lerp_vec(el, wr, 0.5), wr],
+            [0.050, 0.048, 0.046, 0.042],
+            12,
+            "MAT_Skin",
+            [{f"UpperArm_{side}": 1.0}, {f"UpperArm_{side}": 0.5, f"Forearm_{side}": 0.5}, {f"Forearm_{side}": 1.0}, {f"Forearm_{side}": 0.55, f"Hand_{side}": 0.45}],
         )
-        g.tube(
-            [upper_mid, elbow, fore_mid, wrist],
-            [0.044, 0.041, 0.04, 0.03],
-            segments=10,
-            material=PAL,
-            color="skin_light",
-            weights=[
-                {f"UpperArm_{side}": 1.0},
-                {f"UpperArm_{side}": 0.5, f"Forearm_{side}": 0.5},
-                {f"Forearm_{side}": 1.0},
-                {f"Forearm_{side}": 0.6, f"Hand_{side}": 0.4},
-            ],
-        )
-        g.tube(
-            [lerp_vec(elbow, wrist, 0.72), lerp_vec(elbow, wrist, 0.95)],
-            [0.036, 0.033],
-            segments=10,
-            material=PAL,
-            color="line_white",
-            weights=[{f"Forearm_{side}": 1.0}, {f"Forearm_{side}": 1.0}],
-        )
-        # glove
-        hand_c = wrist + hand_dir * 0.05
-        g.group(f"Hand_{side}")
-        g.ellipsoid(hand_c, (0.034, 0.03, 0.05), 8, 5, PAL, "rubber_black", axis=hand_dir, hint=(1, 0, 0))
+        # Cute plump padded cycling glove/mitten
+        _add_weighted_sphere(g, wr + hd * 0.048, 0.046, 0.046, 0.044, "MAT_Shorts", {f"Hand_{side}": 1.0}, segs=12, rings=8)
+        _add_weighted_tube(g, [wr - hd * 0.015, wr + hd * 0.016], [0.046, 0.046], 10, "MAT_WhiteTrim", [{f"Forearm_{side}": 0.4, f"Hand_{side}": 0.6}, {f"Hand_{side}": 1.0}], cap_start=False, cap_end=False)
 
-    # --- legs ---
+    # --- Chubby smooth legs + sporty socks + chunky sneakers ---
     for side, sign in (("L", 1.0), ("R", -1.0)):
         key = "left" if sign > 0 else "right"
-        hip_joint = layout[f"hip_joint_{key}"]
-        knee = layout[f"knee_{key}"]
-        ankle = layout[f"ankle_{key}"]
-        foot_dir = layout[f"foot_dir_{key}"]
-        thigh_dir = (knee - hip_joint).normalized()
-        shin_dir = (ankle - knee).normalized()
-        shorts_end = hip_joint + thigh_dir * (THIGH * 0.56)
-        g.tube(
-            [hip_joint + Vector((0.0, 0.0, 0.02)), lerp_vec(hip_joint, knee, 0.3), shorts_end],
-            [0.09, 0.086, 0.074],
-            segments=10,
-            material=PAL,
-            color="asphalt_dark",
-            weights=[{f"Thigh_{side}": 0.6, "Pelvis": 0.4}, {f"Thigh_{side}": 1.0}, {f"Thigh_{side}": 1.0}],
+        hj = layout[f"hip_joint_{key}"]
+        kn = layout[f"knee_{key}"]
+        ak = layout[f"ankle_{key}"]
+        fd = layout[f"foot_dir_{key}"]
+        th_dir = (kn - hj).normalized()
+        sh_end = hj + th_dir * (THIGH * 0.58)
+        _add_weighted_tube(
+            g,
+            [hj + Vector((0, 0, 0.03)), lerp_vec(hj, kn, 0.3), sh_end],
+            [0.088, 0.082, 0.072],
+            12,
+            "MAT_Shorts",
+            [{"Pelvis": 0.55, f"Thigh_{side}": 0.45}, {f"Thigh_{side}": 1.0}, {f"Thigh_{side}": 1.0}],
         )
-        g.tube(
-            [shorts_end - thigh_dir * 0.012, shorts_end + thigh_dir * 0.012],
-            [0.076, 0.076],
-            segments=10,
-            material=PAL,
-            color="team_sun_yellow",
-            weights=[{f"Thigh_{side}": 1.0}, {f"Thigh_{side}": 1.0}],
+        _add_weighted_tube(
+            g,
+            [sh_end - th_dir * 0.014, sh_end + th_dir * 0.012],
+            [0.074, 0.073],
+            12,
+            "MAT_YellowTrim",
+            [{f"Thigh_{side}": 1.0}, {f"Thigh_{side}": 1.0}],
+            cap_start=False,
+            cap_end=False,
         )
-        g.tube(
-            [shorts_end, knee, lerp_vec(knee, ankle, 0.35), lerp_vec(knee, ankle, 0.8), ankle],
-            [0.07, 0.058, 0.06, 0.044, 0.038],
-            segments=10,
-            material=PAL,
-            color="skin_light",
-            weights=[
-                {f"Thigh_{side}": 1.0},
-                {f"Thigh_{side}": 0.5, f"Shin_{side}": 0.5},
-                {f"Shin_{side}": 1.0},
-                {f"Shin_{side}": 1.0},
-                {f"Shin_{side}": 0.6, f"Foot_{side}": 0.4},
-            ],
+        _add_weighted_tube(
+            g,
+            [sh_end, kn, lerp_vec(kn, ak, 0.45), ak],
+            [0.064, 0.060, 0.056, 0.048],
+            12,
+            "MAT_Skin",
+            [{f"Thigh_{side}": 1.0}, {f"Thigh_{side}": 0.5, f"Shin_{side}": 0.5}, {f"Shin_{side}": 1.0}, {f"Shin_{side}": 0.65, f"Foot_{side}": 0.35}],
         )
-        # sock
-        g.tube(
-            [lerp_vec(knee, ankle, 0.74), ankle],
-            [0.046, 0.041],
-            segments=10,
-            material=PAL,
-            color="line_white",
-            weights=[{f"Shin_{side}": 1.0}, {f"Shin_{side}": 0.6, f"Foot_{side}": 0.4}],
+        # Cute white crew sock
+        _add_weighted_tube(
+            g,
+            [lerp_vec(kn, ak, 0.66), ak],
+            [0.056, 0.050],
+            12,
+            "MAT_WhiteTrim",
+            [{f"Shin_{side}": 1.0}, {f"Shin_{side}": 0.5, f"Foot_{side}": 0.5}],
         )
-        # shoe: lofted upper + sole
-        up = Vector((0.0, 0.0, 1.0))
-        sole_n = (up - foot_dir * up.dot(foot_dir)).normalized()
-        g.group(f"Foot_{side}")
-        sole_down = Vector((1.0, 0.0, 0.0)).cross(foot_dir)
-        heel = ankle - foot_dir * 0.055 - sole_n * 0.01
-        toe = ankle + foot_dir * (FOOT + 0.012) - sole_n * 0.012
-        g.tube(
-            [heel, lerp_vec(heel, toe, 0.3), lerp_vec(heel, toe, 0.7), toe],
-            [(0.036, 0.036), (0.04, 0.042), (0.042, 0.034), (0.028, 0.02)],
-            segments=8,
-            material=PAL,
-            color="rubber_black",
-            up_hint=(1.0, 0.0, 0.0),
-        )
-        sole_c = lerp_vec(heel, toe, 0.5) - sole_n * (SOLE_DROP + 0.006)
-        g.oriented_box(sole_c, (Vector((1, 0, 0)), foot_dir, sole_down), (0.04, (toe - heel).length * 0.5, 0.008), PAL, "line_white")
-        g.oriented_box(lerp_vec(heel, toe, 0.55) + sole_n * 0.03, (Vector((1, 0, 0)), foot_dir, sole_down), (0.02, 0.03, 0.008), PAL, "team_sun_yellow")
+        # Plump cartoon sneaker!
+        shoe_c = ak + fd * (FOOT * 0.46) - Vector((0, 0, 0.004))
+        _add_weighted_sphere(g, shoe_c, 0.056, 0.095, 0.044, "MAT_Shorts", {f"Foot_{side}": 1.0}, segs=12, rings=8)
+        _add_weighted_sphere(g, shoe_c + Vector((0, 0, -0.025)), 0.058, 0.098, 0.016, "MAT_WhiteTrim", {f"Foot_{side}": 1.0}, segs=12, rings=6)
+        _add_weighted_sphere(g, shoe_c + fd * 0.045 + Vector((0, 0, 0.010)), 0.046, 0.044, 0.026, "MAT_YellowTrim", {f"Foot_{side}": 1.0}, segs=10, rings=6)
+
     return g
 
 
 # ---------------------------------------------------------------------------
-# Pose solver (FK + IK) and clip authoring
+# Pose solver (FK + IK) & Blender 5.3 layered Action writer
 # ---------------------------------------------------------------------------
 
 
 class RiderRig:
-    """Solve bone basis transforms so limbs hit their targets every frame."""
-
     def __init__(self, arm, layout: dict) -> None:
         self.layout = layout
         self.rest = {b.name: b.matrix_local.copy() for b in arm.data.bones}
         self.parent = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
         depth: dict[str, int] = {}
-        for bone in arm.data.bones:
+        for b in arm.data.bones:
             d = 0
-            p = bone.parent
+            p = b.parent
             while p is not None:
                 d += 1
                 p = p.parent
-            depth[bone.name] = d
-        self.order = [name for name, _ in sorted(depth.items(), key=lambda kv: kv[1])]
+            depth[b.name] = d
+        self.order = [k for k, _ in sorted(depth.items(), key=lambda kv: kv[1])]
 
     def solve(self, pose: dict) -> dict[str, Matrix]:
         basis: dict[str, Matrix] = {}
@@ -824,59 +1085,54 @@ class RiderRig:
             rest = self.rest[name]
             parent = self.parent[name]
             carried = rest.copy() if parent is None else posed[parent] @ self.rest[parent].inverted() @ rest
-            carried_rot = carried.to_3x3()
+            cr = carried.to_3x3()
             local = Matrix.Identity(4)
             if name in rot:
-                delta = rot[name].to_3x3()
-                local = (carried_rot.inverted() @ delta @ carried_rot).to_4x4()
+                local = (cr.inverted() @ rot[name].to_3x3() @ cr).to_4x4()
             elif name in ("Thigh_L", "Thigh_R"):
                 side = "left" if name.endswith("_L") else "right"
-                ankle, _foot_dir = legs[side]
+                ankle, _fd = legs[side]
                 head = carried.translation
                 knee, end = two_bone_ik(head, ankle, THIGH, SHIN, Vector((0.0, -1.0, 0.25)))
                 ends[name] = end
-                local = self._aim(carried_rot, knee - head)
+                local = self._aim(cr, knee - head)
             elif name in ("Shin_L", "Shin_R"):
-                thigh = name.replace("Shin", "Thigh")
-                target = ends.get(thigh, carried.translation)
-                local = self._aim(carried_rot, target - carried.translation)
+                target = ends.get(name.replace("Shin", "Thigh"), carried.translation)
+                local = self._aim(cr, target - carried.translation)
             elif name in ("Foot_L", "Foot_R"):
                 side = "left" if name.endswith("_L") else "right"
-                local = self._aim(carried_rot, legs[side][1])
+                local = self._aim(cr, legs[side][1])
             elif name in ("UpperArm_L", "UpperArm_R"):
                 side = "left" if name.endswith("_L") else "right"
-                wrist, _hand_dir, pole = arms[side]
+                wrist, _hd, pole = arms[side]
                 head = carried.translation
                 elbow, end = two_bone_ik(head, wrist, UPPER_ARM, FOREARM, pole)
                 ends[name] = end
-                local = self._aim(carried_rot, elbow - head)
+                local = self._aim(cr, elbow - head)
             elif name in ("Forearm_L", "Forearm_R"):
-                upper = name.replace("Forearm", "UpperArm")
-                target = ends.get(upper, carried.translation)
-                local = self._aim(carried_rot, target - carried.translation)
+                target = ends.get(name.replace("Forearm", "UpperArm"), carried.translation)
+                local = self._aim(cr, target - carried.translation)
             elif name in ("Hand_L", "Hand_R"):
                 side = "left" if name.endswith("_L") else "right"
-                local = self._aim(carried_rot, arms[side][1])
+                local = self._aim(cr, arms[side][1])
             if name in move:
-                local = Matrix.Translation(carried_rot.inverted() @ Vector(move[name])) @ local
+                local = Matrix.Translation(cr.inverted() @ Vector(move[name])) @ local
             basis[name] = local
             posed[name] = carried @ local
         return basis
 
     @staticmethod
-    def _aim(carried_rot: Matrix, direction: Vector) -> Matrix:
-        current = carried_rot.col[1].normalized()
-        delta = current.rotation_difference(Vector(direction).normalized()).to_matrix()
-        return (carried_rot.inverted() @ delta @ carried_rot).to_4x4()
+    def _aim(cr: Matrix, direction: Vector) -> Matrix:
+        cur = cr.col[1].normalized()
+        delta = cur.rotation_difference(Vector(direction).normalized()).to_matrix()
+        return (cr.inverted() @ delta @ cr).to_4x4()
 
 
 def _wrist_for(grip: Vector, approach: Vector) -> Vector:
-    """Wrist position that puts the palm of the hand on ``grip``."""
-    return grip + approach.normalized() * (HAND * 0.6)
+    return grip + approach.normalized() * (HAND * 0.55)
 
 
 def clip_pose(layout: dict, clip: str, frame: int, frames: int) -> dict:
-    """Pose description for one frame of one of the six standard clips."""
     spec = layout["spec"]
     hip = layout["hip"]
     bb = layout["bb"]
@@ -884,8 +1140,8 @@ def clip_pose(layout: dict, clip: str, frame: int, frames: int) -> dict:
     angle = 2.0 * math.pi * frame / frames if pedalling else NEUTRAL_CRANK_ANGLE
     phase = 2.0 * math.pi * frame / frames
 
-    def local(point: Vector) -> Vector:
-        return point - hip
+    def local(pt: Vector) -> Vector:
+        return pt - hip
 
     pose: dict = {"rot": {}, "move": {}, "leg": {}, "arm": {}}
     for side in ("left", "right"):
@@ -894,102 +1150,71 @@ def clip_pose(layout: dict, clip: str, frame: int, frames: int) -> dict:
 
     grips = layout["grip"]
     approach = Vector((0.0, 0.05, 0.025))
-    pole_base = layout["arm_pole"]
+    pb = layout["arm_pole"]
 
-    def set_arms(grip_map: dict, approach_vec: Vector = approach, pole_scale: float = 1.0) -> None:
+    def set_arms(gmap: dict, ap: Vector = approach, ps: float = 1.0) -> None:
         for side, sign in (("left", 1.0), ("right", -1.0)):
-            grip = grip_map[side]
-            wrist = _wrist_for(grip, approach_vec)
-            hand_dir = (grip - wrist).normalized()
-            pole = Vector((sign * pole_base.x * pole_scale, pole_base.y, pole_base.z))
-            pose["arm"][side] = (local(wrist), hand_dir, pole)
+            gr = gmap[side]
+            wr = _wrist_for(gr, ap)
+            pose["arm"][side] = (local(wr), (gr - wr).normalized(), Vector((sign * pb.x * ps, pb.y, pb.z)))
 
     lean = math.radians(spec["lean"])
-    lean_sprint = math.radians(spec["lean_sprint"])
-    lean_tuck = math.radians(spec["lean_tuck"])
+    ls = math.radians(spec["lean_sprint"])
+    lt = math.radians(spec["lean_tuck"])
 
     if clip == "Pedal_Sit":
         set_arms(grips)
         rock = math.sin(phase)
-        pose["rot"]["Pelvis"] = rot_y(0.035 * rock) @ rot_z(0.02 * rock)
+        pose["rot"]["Pelvis"] = rot_y(0.04 * rock) @ rot_z(0.025 * rock)
         pose["rot"]["Spine"] = rot_y(-0.03 * rock)
-        pose["rot"]["Chest"] = rot_y(-0.035 * rock) @ rot_x(0.02 * math.sin(2.0 * phase))
-        pose["rot"]["Neck"] = rot_x(-0.03)
-        pose["rot"]["Head"] = rot_y(0.03 * rock) @ rot_x(-0.02)
+        pose["rot"]["Chest"] = rot_y(-0.03 * rock) @ rot_x(0.025 * math.sin(2 * phase))
+        pose["rot"]["Head"] = rot_y(0.05 * rock) @ rot_x(-0.02)
     elif clip == "Pedal_Sprint":
-        set_arms(grips, Vector((0.0, 0.045, 0.04)), pole_scale=1.25)
+        set_arms(grips, Vector((0, 0.045, 0.04)), ps=1.2)
         rock = math.sin(phase)
-        pose["move"]["Pelvis"] = Vector((0.0, -0.075, 0.045))
-        pose["rot"]["Pelvis"] = rot_x((lean_sprint - lean) * 0.55) @ rot_y(0.10 * rock) @ rot_z(0.05 * rock)
-        pose["rot"]["Spine"] = rot_x((lean_sprint - lean) * 0.25) @ rot_y(-0.08 * rock)
-        pose["rot"]["Chest"] = rot_x((lean_sprint - lean) * 0.2) @ rot_y(-0.10 * rock)
-        pose["rot"]["Neck"] = rot_x(-0.12)
-        pose["rot"]["Head"] = rot_x(-0.10) @ rot_y(0.06 * rock)
+        pose["move"]["Pelvis"] = Vector((0.0, -0.05, 0.035))
+        pose["rot"]["Pelvis"] = rot_x((ls - lean) * 0.5) @ rot_y(0.11 * rock) @ rot_z(0.06 * rock)
+        pose["rot"]["Chest"] = rot_x((ls - lean) * 0.3) @ rot_y(-0.10 * rock)
+        pose["rot"]["Head"] = rot_x(-0.10) @ rot_y(0.08 * rock)
     elif clip == "Aero_Tuck":
-        set_arms(layout["grip_tuck"], Vector((0.0, 0.05, 0.03)), pole_scale=0.7)
-        breath = math.sin(phase)
-        pose["move"]["Pelvis"] = Vector((0.0, 0.02, -0.01))
-        pose["rot"]["Pelvis"] = rot_x((lean_tuck - lean) * 0.55)
-        pose["rot"]["Spine"] = rot_x((lean_tuck - lean) * 0.25)
-        pose["rot"]["Chest"] = rot_x((lean_tuck - lean) * 0.2 + 0.01 * breath)
-        pose["rot"]["Neck"] = rot_x(-0.30)
-        pose["rot"]["Head"] = rot_x(-0.28)
+        set_arms(layout["grip_tuck"], Vector((0, 0.05, 0.03)), ps=0.7)
+        pose["move"]["Pelvis"] = Vector((0.0, 0.015, -0.01))
+        pose["rot"]["Pelvis"] = rot_x((lt - lean) * 0.55)
+        pose["rot"]["Chest"] = rot_x((lt - lean) * 0.3)
+        pose["rot"]["Head"] = rot_x(-0.22)
     elif clip == "Jump_Air":
-        t = math.sin(math.pi * frame / frames)
-        p = smooth(t)
+        p = smooth(math.sin(math.pi * frame / frames))
         set_arms(grips)
-        shoulder_l = layout["shoulder_left"]
-        raised = shoulder_l + Vector((0.16, -0.02, 0.46))
-        grip_l = local(_wrist_for(grips["left"], approach))
-        wrist_l = lerp_vec(grip_l, raised, p)
-        hand_dir_l = lerp_vec((local(grips["left"]) - grip_l).normalized(), Vector((0.0, -0.2, 1.0)).normalized(), p)
-        pose["arm"]["left"] = (wrist_l, hand_dir_l, Vector((pole_base.x, pole_base.y + 0.4, pole_base.z + 0.3)))
-        pose["move"]["Pelvis"] = Vector((0.0, -0.02 * p, 0.05 * p))
-        pose["rot"]["Chest"] = rot_x(-0.10 * p)
-        pose["rot"]["Neck"] = rot_x(-0.10 * p)
-        pose["rot"]["Head"] = rot_x(-0.12 * p) @ rot_z(0.18 * p)
+        sh_l = layout["shoulder_left"]
+        raised = sh_l + Vector((0.14, -0.04, 0.34))
+        gl = local(_wrist_for(grips["left"], approach))
+        wl = lerp_vec(gl, raised, p)
+        pose["arm"]["left"] = (wl, Vector((0.1, -0.2, 1.0)).normalized(), Vector((pb.x, pb.y + 0.3, pb.z + 0.3)))
+        pose["move"]["Pelvis"] = Vector((0, -0.015 * p, 0.04 * p))
+        pose["rot"]["Head"] = rot_x(-0.14 * p) @ rot_z(0.16 * p)
     elif clip == "Hit_Spin":
-        t = math.sin(math.pi * frame / frames)
-        p = smooth(t)
-        wob = math.sin(2.0 * phase)
-        wob2 = math.sin(2.0 * phase + 1.3)
+        p = smooth(math.sin(math.pi * frame / frames))
+        w1 = math.sin(2.0 * phase)
+        w2 = math.sin(2.0 * phase + 1.4)
         set_arms(grips)
-        for side, sign, w in (("left", 1.0, wob), ("right", -1.0, wob2)):
+        for side, sign, w in (("left", 1.0, w1), ("right", -1.0, w2)):
             base = _wrist_for(grips[side], approach)
-            flung = base + Vector((sign * 0.20, 0.06, 0.30)) * (0.55 + 0.45 * w) * p
-            wrist = lerp_vec(base, flung, p)
-            hand_dir = lerp_vec((grips[side] - base).normalized(), Vector((sign * 0.4, -0.3, 0.86)).normalized(), p)
-            pose["arm"][side] = (local(wrist), hand_dir, Vector((sign * pole_base.x, pole_base.y + 0.3, pole_base.z + 0.5)))
-        pose["rot"]["Pelvis"] = rot_z(0.30 * p * wob)
-        pose["rot"]["Spine"] = rot_y(0.10 * p * wob2)
-        pose["rot"]["Chest"] = rot_z(-0.26 * p * wob) @ rot_y(-0.12 * p * wob2)
-        pose["rot"]["Head"] = rot_z(0.22 * p * wob2) @ rot_x(-0.10 * p)
+            flung = base + Vector((sign * 0.16, 0.05, 0.24)) * (0.55 + 0.45 * w) * p
+            pose["arm"][side] = (local(lerp_vec(base, flung, p)), Vector((sign * 0.4, -0.3, 0.86)).normalized(), Vector((sign * pb.x, pb.y + 0.3, pb.z + 0.4)))
+        pose["rot"]["Pelvis"] = rot_z(0.28 * p * w1)
+        pose["rot"]["Chest"] = rot_z(-0.24 * p * w1) @ rot_y(-0.12 * p * w2)
+        pose["rot"]["Head"] = rot_z(0.22 * p * w2)
     elif clip == "Celebrate":
         wave = math.sin(phase)
         bob = 0.5 - 0.5 * math.cos(phase)
         for side, sign in (("left", 1.0), ("right", -1.0)):
-            shoulder = layout[f"shoulder_{side}"]
-            raised = shoulder + Vector((sign * (0.16 + 0.07 * wave), -0.03, 0.50 + 0.03 * bob))
-            pose["arm"][side] = (raised, Vector((sign * 0.15, -0.1, 1.0)).normalized(), Vector((sign * 0.9, 0.2, -0.2)))
-        pose["move"]["Pelvis"] = Vector((0.0, 0.0, 0.02 * bob))
-        pose["rot"]["Pelvis"] = rot_x(-0.10)
-        pose["rot"]["Spine"] = rot_x(-0.08)
-        pose["rot"]["Chest"] = rot_x(-0.08) @ rot_y(0.05 * wave)
-        pose["rot"]["Neck"] = rot_x(-0.08)
-        pose["rot"]["Head"] = rot_x(-0.10) @ rot_y(-0.08 * wave)
-    else:
-        raise KeyError(clip)
+            sh = layout[f"shoulder_{side}"]
+            raised = sh + Vector((sign * (0.14 + 0.08 * wave), -0.03, 0.36 + 0.04 * bob))
+            pose["arm"][side] = (raised, Vector((sign * 0.2, -0.1, 1.0)).normalized(), Vector((sign * 0.9, 0.2, -0.2)))
+        pose["move"]["Pelvis"] = Vector((0.0, 0.0, 0.025 * bob))
+        pose["rot"]["Chest"] = rot_x(-0.08) @ rot_y(0.06 * wave)
+        pose["rot"]["Head"] = rot_x(-0.12) @ rot_y(-0.10 * wave)
     return pose
-
-
-CLIP_FRAMES = {
-    "Pedal_Sit": 30,
-    "Pedal_Sprint": 20,
-    "Aero_Tuck": 15,
-    "Jump_Air": 24,
-    "Hit_Spin": 30,
-    "Celebrate": 45,
-}
 
 
 def write_clips(arm, layout: dict) -> None:
@@ -1003,51 +1228,46 @@ def write_clips(arm, layout: dict) -> None:
         for frame in range(frames + 1):
             basis = rig.solve(clip_pose(layout, name, frame, frames))
             for bone in bone_names:
-                matrix = basis[bone]
-                quat = matrix.to_quaternion()
-                previous = tracks[bone][-1][0] if tracks[bone] else None
-                if previous is not None and previous.dot(quat) < 0.0:
-                    quat.negate()
-                tracks[bone].append((quat.copy(), matrix.translation.copy()))
+                m = basis[bone]
+                q = m.to_quaternion()
+                prev = tracks[bone][-1][0] if tracks[bone] else None
+                if prev is not None and prev.dot(q) < 0.0:
+                    q.negate()
+                tracks[bone].append((q.copy(), m.translation.copy()))
         for bone in bone_names:
-            pose_bone = arm.pose.bones[bone]
-            pose_bone.rotation_mode = "QUATERNION"
+            pb = arm.pose.bones[bone]
+            pb.rotation_mode = "QUATERNION"
             has_move = any(abs(loc.length) > 1e-6 for _q, loc in tracks[bone])
-            for index in range(4):
-                fc = action.fcurve_ensure_for_datablock(
-                    arm, f'pose.bones["{bone}"].rotation_quaternion', index=index, group_name=bone
-                )
-                for frame, (quat, _loc) in enumerate(tracks[bone]):
-                    kp = fc.keyframe_points.insert(frame, float(quat[index]))
+            for idx in range(4):
+                fc = action.fcurve_ensure_for_datablock(arm, f'pose.bones["{bone}"].rotation_quaternion', index=idx, group_name=bone)
+                for frame, (q, _l) in enumerate(tracks[bone]):
+                    kp = fc.keyframe_points.insert(frame, float(q[idx]))
                     kp.interpolation = "LINEAR"
                 fc.update()
             if has_move:
-                for index in range(3):
-                    fc = action.fcurve_ensure_for_datablock(
-                        arm, f'pose.bones["{bone}"].location', index=index, group_name=bone
-                    )
-                    for frame, (_quat, loc) in enumerate(tracks[bone]):
-                        kp = fc.keyframe_points.insert(frame, float(loc[index]))
+                for idx in range(3):
+                    fc = action.fcurve_ensure_for_datablock(arm, f'pose.bones["{bone}"].location', index=idx, group_name=bone)
+                    for frame, (_q, l) in enumerate(tracks[bone]):
+                        kp = fc.keyframe_points.insert(frame, float(l[idx]))
                         kp.interpolation = "LINEAR"
                     fc.update()
         ad.action = None
-        track = ad.nla_tracks.new()
-        track.name = name
-        strip = track.strips.new(name, 0, action)
-        strip.action_frame_start = 0.0
-        strip.action_frame_end = float(frames)
-        strip.frame_start = 0.0
-        strip.frame_end = float(frames)
+        tr = ad.nla_tracks.new()
+        tr.name = name
+        st = tr.strips.new(name, 0, action)
+        st.action_frame_start = 0.0
+        st.action_frame_end = float(frames)
+        st.frame_start = 0.0
+        st.frame_end = float(frames)
     ad.action = None
-    for pose_bone in arm.pose.bones:
-        pose_bone.location = (0.0, 0.0, 0.0)
-        pose_bone.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
-        pose_bone.scale = (1.0, 1.0, 1.0)
+    for pb in arm.pose.bones:
+        pb.location = (0, 0, 0)
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.scale = (1, 1, 1)
 
 
-# ---------------------------------------------------------------------------
-# Assembly
-# ---------------------------------------------------------------------------
+def _attach(obj, parent) -> None:
+    obj.parent = parent
 
 
 def build_vehicle(spec: dict, path: Path) -> None:
@@ -1055,20 +1275,33 @@ def build_vehicle(spec: dict, path: Path) -> None:
     scene["display_name"] = spec["display"]
     scene["vehicle_style"] = spec["style"]
     scene.render.fps = FPS
-    mats = {"MAT_Palette": gray.make_palette_material(), "MAT_TeamColor": gray.make_team_color_material()}
+    mats = make_vehicle_materials(spec["style"])
     layout = compute_layout(spec)
 
     root = gray.add_empty("Bike_Root", (0, 0, 0), display_size=0.35)
     root["display_name"] = spec["display"]
 
-    build_frame(layout).to_object("Frame_Body", mats, parent=root)
-    build_wheel_with_cassette(layout).to_object("Wheel_Rear", mats, parent=root, location=layout["rear_axle"])
-    build_crankset(layout).to_object("Crankset", mats, parent=root, location=layout["bb"])
-    fork = build_fork(layout).to_object("Fork_Handlebar", mats, parent=root, location=layout["fork_origin"])
-    build_wheel(layout).to_object("Wheel_Front", mats, parent=fork, location=layout["front_axle"] - layout["fork_origin"])
-    gray.add_empty("Mount_FX_Boost", (0.0, 0.72, 0.55), parent=root, display_size=0.15)
+    frame_obj = _add_frame(layout).to_object("Frame_Body", mats)
+    _attach(frame_obj, root)
 
-    # --- armature ---
+    wr_geo = pk.PbrGeo(default_box_uv=2.0)
+    _add_wheel_geo(wr_geo, spec, with_cassette=True)
+    wr_obj = wr_geo.to_object("Wheel_Rear", mats, location=layout["rear_axle"])
+    _attach(wr_obj, root)
+
+    crank_obj = _add_crankset(layout).to_object("Crankset", mats, location=layout["bb"])
+    _attach(crank_obj, root)
+
+    fork_obj = _add_fork(layout).to_object("Fork_Handlebar", mats, location=layout["fork_origin"])
+    _attach(fork_obj, root)
+
+    wf_geo = pk.PbrGeo(default_box_uv=2.0)
+    _add_wheel_geo(wf_geo, spec, with_cassette=False)
+    wf_obj = wf_geo.to_object("Wheel_Front", mats, location=layout["front_axle"] - layout["fork_origin"])
+    _attach(wf_obj, fork_obj)
+
+    gray.add_empty("Mount_FX_Boost", (0.0, 0.72, 0.50), parent=root, display_size=0.15)
+
     arm_data = bpy.data.armatures.new("Rider_Armature")
     arm = bpy.data.objects.new("Rider_Armature", arm_data)
     scene.collection.objects.link(arm)
@@ -1077,32 +1310,27 @@ def build_vehicle(spec: dict, path: Path) -> None:
     bpy.context.view_layer.objects.active = arm
     arm.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
-    edit_bones = {}
-    for bone_name, head, tail, parent_name, use_deform in layout["bones"]:
-        eb = arm_data.edit_bones.new(bone_name)
+    ebs = {}
+    for bname, head, tail, pname, udef in layout["bones"]:
+        eb = arm_data.edit_bones.new(bname)
         eb.head = Vector(head)
         eb.tail = Vector(tail)
-        eb.use_deform = use_deform
-        if parent_name is not None:
-            eb.parent = edit_bones[parent_name]
+        eb.use_deform = udef
+        if pname:
+            eb.parent = ebs[pname]
             eb.use_connect = False
-        edit_bones[bone_name] = eb
+        ebs[bname] = eb
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    rider = build_rider(layout).to_object("Rider_Mesh", mats, parent=arm, location=(0, 0, 0))
-    mod = rider.modifiers.new("Armature", "ARMATURE")
-    mod.object = arm
-    mod.use_vertex_groups = True
+    rider = build_rider(layout).to_object("Rider_Mesh", mats, armature_obj=arm)
 
-    # --- hat mount on top of the helmet, bone-parented to Head ---
     mount_hat = gray.add_empty("Mount_Hat", (0, 0, 0), display_size=0.14)
     mount_hat.parent = arm
     mount_hat.parent_type = "BONE"
     mount_hat.parent_bone = "Head"
     bpy.context.view_layer.update()
-    # Hats are modelled with their rim at Z=0, so the mount sits a little BELOW the
-    # helmet apex: the rim then touches the shell instead of hovering above it.
-    helmet_top = layout["hip"] + layout["head_center"] + Vector((0.0, 0.016, 0.024 + 0.120 - 0.050))
+    # Seat hats snug on the big adorable chibi helmet crown!
+    helmet_top = layout["hip"] + layout["head_center"] + Vector((0.0, 0.015, HEAD_RZ * 1.05 + 0.025 - 0.055))
     mount_hat.matrix_world = Matrix.Translation(helmet_top)
     bpy.context.view_layer.update()
 
@@ -1110,3 +1338,4 @@ def build_vehicle(spec: dict, path: Path) -> None:
     scene.frame_set(0)
     bpy.context.view_layer.update()
     gray.save_blend(path)
+    print(f"[formal_vehicle] saved chibi PBR {spec['id']} -> {path}")

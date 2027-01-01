@@ -113,6 +113,14 @@ interface PlayerRecord {
 
 const SNAPSHOT_INTERVAL_MS_DEFAULT = 50;
 const DEFAULT_HAT_ID = 'hat_crown';
+const AI_HAT_POOL: readonly string[] = [
+  'hat_crown',
+  'hat_cap',
+  'hat_helmet',
+  'hat_bunny',
+  '',
+  '',
+];
 
 function defaultInput(seq = 0, itemUseSeq = 0): PlayerInput {
   return { seq, steer: 0, throttle: 1, brake: 0, boost: 0, itemUseSeq };
@@ -1436,16 +1444,22 @@ export class RoomManager {
     const aiCount = Math.max(0, desiredTotal - participants.length);
     const allParticipants = [...participants];
     const defaultVehicle = pickDefaultVehicleId();
+    const availableVehicles = getCatalog()
+      .vehicles.filter((v) => v.hidden !== true)
+      .map((v) => v.id);
+    const vehiclePool = availableVehicles.length > 0 ? availableVehicles : [defaultVehicle];
     for (let i = 0; i < aiCount; i++) {
       const id = `ai_${++this.aiSeq}`;
       const color =
         TEAM_COLORS[(participants.length + i) % TEAM_COLORS.length] ?? TEAM_COLORS[0];
+      const aiHat = AI_HAT_POOL[Math.floor(this.rng() * AI_HAT_POOL.length)] ?? '';
+      const aiVehicle = vehiclePool[(i + participants.length) % vehiclePool.length] ?? defaultVehicle;
       const player: RoomPlayer = {
         id,
         name: `AI ${this.aiSeq}`,
         color,
-        hatId: DEFAULT_HAT_ID,
-        vehicleId: defaultVehicle,
+        hatId: aiHat,
+        vehicleId: aiVehicle,
         device: 'pc',
         role: 'racer',
         isHost: false,

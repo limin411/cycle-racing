@@ -113,6 +113,7 @@ export class AssetManager {
   private readonly tracks = new Map<string, TrackAsset>();
   private readonly props = new Map<string, PropAsset>();
   private readonly loading = new Map<string, Promise<unknown>>();
+  private maxAnisotropy = 1;
   private disposed = false;
 
   constructor(options: AssetManagerOptions = {}) {
@@ -120,6 +121,11 @@ export class AssetManager {
     this.loader = new GLTFLoader();
     // Local bundled WASM decoder — never loaded from an external CDN.
     this.loader.setMeshoptDecoder(MeshoptDecoder);
+  }
+
+  /** Set renderer max texture anisotropy so PBR road/facade maps stay crisp at grazing angles. */
+  setMaxAnisotropy(anisotropy: number): void {
+    this.maxAnisotropy = Math.max(1, Math.min(16, Math.floor(anisotropy) || 1));
   }
 
   private url(assetPath: string): string {
@@ -298,6 +304,15 @@ export class AssetManager {
   }
 
   private processMaterial(material: THREE.Material): THREE.Material {
+    const std = material as THREE.MeshStandardMaterial;
+    if (std.isMeshStandardMaterial && !materialNameIncludes(material, 'MAT_Palette')) {
+      for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap]) {
+        if (tex) {
+          tex.anisotropy = this.maxAnisotropy;
+          tex.needsUpdate = true;
+        }
+      }
+    }
     if (materialNameIncludes(material, 'MAT_Palette')) {
       const singleton = this.ensurePaletteMaterial(material);
       if (material !== singleton) material.dispose();
@@ -466,9 +481,18 @@ export class AssetManager {
       if (disposedMaterials.has(material)) return;
       disposedMaterials.add(material);
       const standard = material as THREE.MeshStandardMaterial;
-      standard.map?.dispose();
-      if (standard.emissiveMap && standard.emissiveMap !== standard.map) {
-        standard.emissiveMap.dispose();
+      const seenTex = new Set<THREE.Texture>();
+      for (const tex of [
+        standard.map,
+        standard.normalMap,
+        standard.roughnessMap,
+        standard.metalnessMap,
+        standard.emissiveMap,
+      ]) {
+        if (tex && !seenTex.has(tex)) {
+          seenTex.add(tex);
+          tex.dispose();
+        }
       }
       material.dispose();
     };

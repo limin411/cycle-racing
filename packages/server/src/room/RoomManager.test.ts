@@ -356,7 +356,7 @@ describe('RoomManager lobby & round lifecycle', () => {
     expect(racers).toHaveLength(4);
     const ai = racers.filter((racer) => racer.isAi);
     expect(ai).toHaveLength(3);
-    expect(ai.every((racer) => h.room.getRoomState().players.find((p) => p.id === racer.id)?.vehicleId === 'road_bike')).toBe(true);
+    expect(ai.every((racer) => ['road_bike', 'mountain_bike'].includes(h.room.getRoomState().players.find((p) => p.id === racer.id)?.vehicleId ?? ''))).toBe(true);
     expect(h.room.getItemBoxes()).toHaveLength(12);
     expect(h.room.getRoomState().activeTrackId).toBe('neon_city');
     expect(h.room.getRoomState().players.find((p) => p.id === 'p1')?.vehicleId).toBe('road_bike');

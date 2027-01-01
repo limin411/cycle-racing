@@ -4,20 +4,20 @@
   "displayName": "山野山地车",
   "modelFile": "vehicle.glb",
   "stats": {
-    "triangles": 8154,
-    "bones": 19
+    "triangles": 20260,
+    "bones": 17
   },
   "metrics": {
-    "wheelRadiusFront": 0.36,
-    "wheelRadiusRear": 0.36,
-    "wheelbase": 1.12,
+    "wheelRadiusFront": 0.366,
+    "wheelRadiusRear": 0.366,
+    "wheelbase": 1.1,
     "crankCenter": [
       0.0,
-      0.31,
-      -0.09
+      0.325,
+      -0.07
     ],
-    "length": 1.84,
-    "height": 1.6597
+    "length": 1.8911,
+    "height": 1.511
   },
   "nodes": {
     "root": "Bike_Root",

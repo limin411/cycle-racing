@@ -57,6 +57,7 @@ export interface AppUIHandlers {
   onReturnToLobby(): void;
   onCycleSpectator(): void;
   onSettingsChange(settings: UiSettings): void;
+  onPreviewChange?(preview: { vehicleId: string; color: string; hatId: string | null }): void;
 }
 
 export interface AppUIOptions {
@@ -1552,6 +1553,18 @@ export class AppUI {
       swatch.classList.toggle('selected', active);
       swatch.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
+    this.emitPreviewChange();
+  }
+
+  private emitPreviewChange(): void {
+    if (!this.handlers.onPreviewChange) return;
+    const vehicleId = this.vehicleSelect?.value || this.vehicles[0]?.id || 'road_bike';
+    const hatId = this.selectedHatId || null;
+    this.handlers.onPreviewChange({
+      vehicleId,
+      color: this.selectedColor || '#e63946',
+      hatId,
+    });
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1603,6 +1616,7 @@ export class AppUI {
 
     this.hatSelect.addEventListener('change', () => {
       this.selectedHatId = this.hatSelect.value;
+      this.emitPreviewChange();
     });
 
     this.joinBtn.addEventListener('click', () => {
@@ -1612,6 +1626,7 @@ export class AppUI {
     this.vehicleSelect.addEventListener('change', () => {
       const vehicleId = this.vehicleSelect.value;
       if (vehicleId) this.handlers.onSelectVehicle(vehicleId);
+      this.emitPreviewChange();
     });
 
     const onConfigControlChange = (): void => this.emitConfigChange();

@@ -1,25 +1,13 @@
 #!/usr/bin/env python3
-"""Formal themed tracks: sunny seaside circuit (day) + neon city overpass (night).
+"""Stylized-PBR formal themed tracks: sunny seaside resort & rain-slick neon city.
 
-Both tracks are generated procedurally from a hand-designed control polygon
-(``TRACK_SPECS[*]["ctrl"]``):
-
-1. the polygon is uniformly scaled in XY until the closed Bezier centreline
-   hits the target lap length (950-1050 m),
-2. the curve is resampled every ~2 m into banked road frames (the same
-   ``build_frames`` maths the exporter uses, so visuals and gameplay samples
-   match to the millimetre),
-3. the road cross-section, theme scenery, gameplay triggers and instanced
-   decor are laid out in "control-point units" (``k = 3.5`` is halfway
-   between control points 3 and 4) or in metres along the lap.
-
-Conventions
------------
-* Blender Z-up, clockwise travel direction => right-hand turns are positive.
-* A strip face ``[a_i, b_i, b_j, a_j]`` has normal ``(b - a) x tangent``;
-  ``add_side`` takes care of the mirror for the left-hand side of the road.
-* Every static mesh lives in ``TRACK_VISUAL`` with identity transforms and
-  only palette / emissive materials.
+Preserves the exact exporter/validator spline contract (``TRACK_SPLINE``,
+``TRACK_VISUAL``, ``TRACK_INSTANCES``, ``TRACK_TRIGGERS``, ``Track_Centerline``)
+while upgrading every single surface, building, landmark, and horizon with real
+CC0 PBR maps, bespoke AI-illustrated facades/banners/billboards, and sculpted
+hero architecture (Mediterranean village, boardwalk pier + Ferris wheel,
+lighthouse island, distant coastal mountains; 56+ layered glass skyscrapers,
+skybridges, holographic checkpoint rings, wet rain-slick highway viaduct).
 """
 
 from __future__ import annotations
@@ -43,12 +31,7 @@ from mathutils import Vector  # noqa: E402
 from mathutils.geometry import interpolate_bezier  # noqa: E402
 
 import create_graybox_samples as gray  # noqa: E402
-from formal_props import (  # noqa: E402
-    PALETTE_UV,
-    MeshBuilder,
-    make_emissive_material,
-)
-from lowpoly import Geo  # noqa: E402
+import pbr_kit as pk  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TRACKS_DIR = REPO_ROOT / "blender" / "tracks"
@@ -58,14 +41,6 @@ TRACK_TARGET_STEP = 2.0
 CURVE_RESOLUTION_U = 12
 SEA_LEVEL = 0.80
 
-# ===========================================================================
-# Track specs
-# ===========================================================================
-# ctrl entries: (x, y, z, width factor, bank in radians)
-#   * x / y are design units (scaled to hit ``target_length``)
-#   * width factor multiplies ``base_width`` (road width stays inside 9-14 m)
-#   * bank > 0 leans the road into a right-hand turn
-
 TRACK_SPECS = [
     {
         "id": "sunny_seaside",
@@ -74,28 +49,28 @@ TRACK_SPECS = [
         "sky_preset": "sunny_day",
         "hidden_in_lobby": False,
         "theme": "seaside",
-        "base_width": 11.6,
+        "base_width": 12.2,
         "shoulder": 2.6,
         "target_length": 1000.0,
         "checkpoints": 5,
         "ctrl": [
-            (60, -110, 3.0, 1.00, 0.00),   # 0 start / finish (beach straight)
+            (60, -110, 3.0, 1.00, 0.00),
             (0, -110, 3.0, 1.02, 0.00),
             (-60, -110, 3.2, 1.05, 0.01),
-            (-115, -95, 3.8, 1.08, 0.05),  # 3 right-hander, start of the climb
-            (-145, -50, 6.5, 1.10, 0.09),
-            (-140, 10, 10.5, 1.06, 0.07),
-            (-110, 65, 13.0, 1.00, 0.05),  # 6 headland summit
-            (-65, 95, 12.5, 0.97, 0.04),
-            (-20, 78, 10.0, 1.02, -0.03),  # 8 S-bend (left)
-            (25, 102, 7.5, 1.06, 0.05),    # 9 S-bend (right)
-            (70, 108, 5.5, 1.08, 0.06),
-            (105, 85, 4.2, 1.10, 0.09),    # 11 rocky-point chicane
+            (-115, -95, 4.0, 1.08, 0.05),
+            (-145, -50, 7.0, 1.10, 0.09),
+            (-140, 10, 11.4, 1.06, 0.07),
+            (-110, 65, 14.0, 1.00, 0.05),
+            (-65, 95, 13.4, 0.98, 0.04),
+            (-20, 78, 10.6, 1.02, -0.03),
+            (25, 102, 7.8, 1.06, 0.05),
+            (70, 108, 5.6, 1.08, 0.06),
+            (105, 85, 4.4, 1.10, 0.09),
             (100, 45, 3.2, 1.05, 0.08),
-            (125, 10, 2.4, 1.00, -0.04),   # 13 causeway start
-            (140, -35, 3.3, 0.98, 0.02),   # 14 bridge hump
-            (135, -80, 2.5, 1.00, 0.03),
-            (105, -105, 2.6, 1.02, 0.06),  # 16 back onto the beach
+            (125, 10, 2.5, 1.00, -0.04),
+            (140, -35, 3.8, 0.98, 0.02),
+            (135, -80, 2.6, 1.00, 0.03),
+            (105, -105, 2.7, 1.02, 0.06),
         ],
         "zones": {
             "boardwalk": (-1.6, 2.6),
@@ -114,40 +89,37 @@ TRACK_SPECS = [
         "sky_preset": "neon_night",
         "hidden_in_lobby": False,
         "theme": "neon",
-        "base_width": 11.0,
+        "base_width": 11.6,
         "shoulder": 1.9,
         "target_length": 1000.0,
         "checkpoints": 5,
         "ctrl": [
-            (-110, -102, 12.0, 1.00, 0.00),  # 0 start / finish on the high deck
-            (-160, -100, 12.0, 1.03, 0.01),
-            (-197, -76, 11.3, 1.06, 0.06),
-            (-212, -30, 10.2, 1.09, 0.09),
-            (-200, 25, 8.8, 1.08, 0.09),
+            (-110, -102, 12.6, 1.00, 0.00),
+            (-160, -100, 12.6, 1.03, 0.01),
+            (-197, -76, 11.8, 1.06, 0.06),
+            (-212, -30, 10.6, 1.09, 0.09),
+            (-200, 25, 9.0, 1.08, 0.09),
             (-168, 70, 7.2, 1.04, 0.07),
             (-118, 94, 5.9, 1.00, 0.05),
-            (-66, 88, 4.8, 0.97, 0.03),
-            (-28, 55, 4.2, 0.96, 0.01),
-            (0, 0, 4.0, 1.00, 0.00),         # 9 low pass (under the flyover)
-            (28, -50, 4.4, 1.02, -0.02),
-            (62, -88, 5.5, 1.05, -0.06),
-            (110, -98, 7.0, 1.08, -0.08),
-            (155, -75, 8.5, 1.10, -0.09),
-            (176, -30, 10.0, 1.10, -0.09),
-            (166, 25, 11.5, 1.06, -0.08),
-            (130, 72, 12.4, 1.02, -0.06),
-            (85, 90, 12.5, 1.00, -0.04),
-            (38, 58, 12.2, 0.98, -0.02),
-            (0, 0, 12.0, 1.00, 0.00),        # 19 high pass (flyover)
-            (-22, -42, 12.0, 1.02, 0.01),
-            (-48, -78, 12.0, 1.04, 0.04),
-            (-72, -97, 12.0, 1.02, 0.03),
+            (-66, 88, 4.8, 0.98, 0.03),
+            (-28, 55, 4.2, 0.97, 0.01),
+            (0, 0, 4.0, 1.00, 0.00),
+            (28, -50, 4.5, 1.02, -0.02),
+            (62, -88, 5.6, 1.05, -0.06),
+            (110, -98, 7.2, 1.08, -0.08),
+            (155, -75, 8.8, 1.10, -0.09),
+            (176, -30, 10.4, 1.10, -0.09),
+            (166, 25, 12.0, 1.06, -0.08),
+            (130, 72, 13.0, 1.02, -0.06),
+            (85, 90, 13.2, 1.00, -0.04),
+            (38, 58, 12.8, 0.99, -0.02),
+            (0, 0, 12.6, 1.00, 0.00),
+            (-22, -42, 12.6, 1.02, 0.01),
+            (-48, -78, 12.6, 1.04, 0.04),
+            (-72, -97, 12.6, 1.02, 0.03),
         ],
-        "zones": {
-            "flyover": (19.0, 19.0),
-            "underpass": (9.0, 9.0),
-        },
-        "boost_pads": [(1.5, 2.7), (3.5, -2.7), (6.5, 2.7), (11.5, -2.7), (14.5, 2.7), (21.0, -2.7)],
+        "zones": {"flyover": (19.0, 19.0), "underpass": (9.0, 9.0)},
+        "boost_pads": [(1.5, 2.8), (3.5, -2.8), (6.5, 2.8), (11.5, -2.8), (14.5, 2.8), (21.0, -2.8)],
         "ramps": [(2.6, 0.0), (12.5, -1.6), (17.5, 1.6)],
         "crosswinds": [(5.5, 36.0, 4.2), (10.5, 36.0, -4.0), (16.5, 36.0, 4.4)],
         "box_groups": [(4.5, [-3.0, 0.0, 3.0]), (7.4, [-3.0, 0.0, 3.0]), (13.5, [-3.0, 0.0, 3.0]), (20.3, [-3.0, 0.0, 3.0])],
@@ -156,7 +128,7 @@ TRACK_SPECS = [
 
 
 # ===========================================================================
-# Small maths helpers
+# Maths & spline sampling
 # ===========================================================================
 
 
@@ -169,24 +141,20 @@ def _smooth(t: float) -> float:
     return t * t * (3.0 - 2.0 * t)
 
 
-def _lerp(a, b, t):
-    return a + (b - a) * t
-
-
 def _zone(s: float, s0: float, s1: float, ramp: float, total: float) -> float:
-    """Smooth 0..1 membership of ``s`` in the cyclic interval ``[s0, s1]``."""
-    span = (s1 - s0) % total
-    d = (s - s0) % total
-    if d <= span:
-        inside = min(d, span - d)
-    else:
-        inside = -min(d - span, total - d)
-    return _smooth((inside + 0.5 * ramp) / ramp)
+    if s0 <= s1:
+        if s < s0 - ramp or s > s1 + ramp:
+            return 0.0
+        if s < s0:
+            return _smooth((s - (s0 - ramp)) / ramp)
+        if s > s1:
+            return _smooth((s1 + ramp - s) / ramp)
+        return 1.0
+    return max(_zone(s, s0, total, ramp, total), _zone(s, 0.0, s1, ramp, total))
 
 
 def _face_dir(dx: float, dy: float) -> float:
-    """Rotation about Z that turns a prop's ``-Y`` front towards ``(dx, dy)``."""
-    return math.atan2(dy, dx) + math.pi * 0.5
+    return math.atan2(dx, -dy)
 
 
 def _pt(st: dict, d: float, lift: float = 0.0) -> Vector:
@@ -194,45 +162,34 @@ def _pt(st: dict, d: float, lift: float = 0.0) -> Vector:
 
 
 def _flat_right(st: dict) -> Vector:
-    r = Vector((st["right_b"].x, st["right_b"].y, 0.0))
-    if r.length_squared < 1e-9:
-        return Vector((1.0, 0.0, 0.0))
-    return r.normalized()
+    v = Vector((st["right_b"].x, st["right_b"].y, 0.0))
+    return v.normalized() if v.length > 1e-6 else Vector((1.0, 0.0, 0.0))
 
 
 def _flat_tangent(st: dict) -> Vector:
-    t = Vector((st["tangent_b"].x, st["tangent_b"].y, 0.0))
-    if t.length_squared < 1e-9:
-        return Vector((0.0, -1.0, 0.0))
-    return t.normalized()
-
-
-# ===========================================================================
-# Centreline: fit the control polygon to the target length, then sample
-# ===========================================================================
+    v = Vector((st["tangent_b"].x, st["tangent_b"].y, 0.0))
+    return v.normalized() if v.length > 1e-6 else Vector((0.0, -1.0, 0.0))
 
 
 class _Track:
-    """Sampled centreline with helpers to address it by arc length / ctrl index."""
-
     def __init__(self, stations, step, total, ctrl_s, n_ctrl):
-        self.st = stations
+        self.stations = stations
         self.n = len(stations)
         self.step = step
         self.total = total
         self.ctrl_s = ctrl_s
         self.n_ctrl = n_ctrl
 
-    # -- addressing --------------------------------------------------------
     def s_ctrl(self, k: float) -> float:
-        k = k % self.n_ctrl
+        m = self.n_ctrl
+        k = k % m
         i = int(math.floor(k))
         f = k - i
-        s0 = self.ctrl_s[i]
-        s1 = self.ctrl_s[(i + 1) % self.n_ctrl]
-        if i + 1 >= self.n_ctrl:
-            s1 += self.total
-        return (s0 + (s1 - s0) * f) % self.total
+        a = self.ctrl_s[i]
+        b = self.ctrl_s[(i + 1) % m]
+        if b < a:
+            b += self.total
+        return (a + (b - a) * f) % self.total
 
     def at(self, s: float) -> dict:
         s = s % self.total
@@ -240,889 +197,792 @@ class _Track:
         i = int(math.floor(f)) % self.n
         j = (i + 1) % self.n
         t = f - math.floor(f)
-        a, b = self.st[i], self.st[j]
-        out = dict(a)
-        out["s"] = s
-        out["index"] = i
-        out["pos_b"] = a["pos_b"].lerp(b["pos_b"], t)
-        out["tangent_b"] = a["tangent_b"].lerp(b["tangent_b"], t).normalized()
-        out["right_b"] = a["right_b"].lerp(b["right_b"], t).normalized()
-        out["up_b"] = a["up_b"].lerp(b["up_b"], t).normalized()
-        out["road_width"] = a["road_width"] + (b["road_width"] - a["road_width"]) * t
-        out["curvature"] = a["curvature"] + (b["curvature"] - a["curvature"]) * t
-        for key in ("cw", "bw", "hill", "apron", "drop"):
-            if key in a and key in b:
+        a, b = self.stations[i], self.stations[j]
+        out = {
+            "s": s,
+            "pos_b": a["pos_b"].lerp(b["pos_b"], t),
+            "tangent_b": a["tangent_b"].lerp(b["tangent_b"], t).normalized(),
+            "right_b": a["right_b"].lerp(b["right_b"], t).normalized(),
+            "up_b": a["up_b"].lerp(b["up_b"], t).normalized(),
+            "road_width": a["road_width"] + (b["road_width"] - a["road_width"]) * t,
+            "shoulder_width": a["shoulder_width"] + (b["shoulder_width"] - a["shoulder_width"]) * t,
+            "curvature": a["curvature"] + (b["curvature"] - a["curvature"]) * t,
+        }
+        for key in ("bw", "hill", "cw"):
+            if key in a:
                 out[key] = a[key] + (b[key] - a[key]) * t
         return out
 
     def at_ctrl(self, k: float) -> dict:
         return self.at(self.s_ctrl(k))
 
-    # -- spatial queries ---------------------------------------------------
-    def min_xy_dist(self, p: Vector, z_gap: float = 0.0, s_ref=None, ds_min: float = 0.0, ds_max=None) -> float:
-        """Smallest horizontal distance from ``p`` to the centreline.
-
-        With ``z_gap > 0`` only samples whose height differs from ``p.z`` by
-        more than ``z_gap`` are considered (the other deck of the flyover).
-        With ``s_ref`` only samples at least ``ds_min`` (and at most
-        ``ds_max``) metres of arc length away from ``s_ref`` are considered.
-        """
-        best = math.inf
-        for st in self.st:
-            if z_gap > 0.0 and abs(st["pos_b"].z - p.z) < z_gap:
-                continue
-            if s_ref is not None:
-                ds = abs(st["s"] - s_ref)
-                ds = min(ds, self.total - ds)
-                if ds < ds_min or (ds_max is not None and ds > ds_max):
-                    continue
-            d = math.hypot(st["pos_b"].x - p.x, st["pos_b"].y - p.y)
-            if d < best:
-                best = d
-        return best
-
-    def max_abs_curvature(self) -> float:
-        return max(abs(st["curvature"]) for st in self.st)
-
 
 def _ctrl_points(spec: dict, scale: float) -> list:
-    return [Vector((c[0] * scale, c[1] * scale, c[2])) for c in spec["ctrl"]]
+    return [Vector((x * scale, y * scale, z)) for x, y, z, _w, _b in spec["ctrl"]]
 
 
 def _ctrl_tangents(pts: list) -> list:
     n = len(pts)
     out = []
     for i in range(n):
-        t = pts[(i + 1) % n] - pts[(i - 1) % n]
-        out.append(t.normalized() if t.length > 1e-6 else Vector((0.0, -1.0, 0.0)))
+        d = pts[(i + 1) % n] - pts[(i - 1) % n]
+        out.append(d.normalized() if d.length > 1e-6 else Vector((0.0, -1.0, 0.0)))
     return out
 
 
 def _dense_polyline(spec: dict, scale: float, subdiv: int) -> list:
-    """Same Bezier evaluation as ``common.spline.sample_curve_control_points``."""
     pts = _ctrl_points(spec, scale)
-    tangents = _ctrl_tangents(pts)
+    tans = _ctrl_tangents(pts)
     n = len(pts)
-    dense = []
+    out = []
     for i in range(n):
-        p0 = pts[i]
-        p3 = pts[(i + 1) % n]
-        d = (p3 - p0).length / 3.0
-        bez = interpolate_bezier(p0, p0 + tangents[i] * d, p3 - tangents[(i + 1) % n] * d, p3, subdiv + 1)
-        dense.extend(bez[:subdiv])
-    return dense
+        a, b = pts[i], pts[(i + 1) % n]
+        h = (b - a).length / 3.0
+        seg = interpolate_bezier(a, a + tans[i] * h, b - tans[(i + 1) % n] * h, b, subdiv + 1)
+        out.extend(seg[:-1])
+    return out
 
 
 def _fit_scale(spec: dict) -> float:
     scale = 1.0
-    for _ in range(12):
-        dense = _dense_polyline(spec, scale, CURVE_RESOLUTION_U * 2)
-        total = 0.0
-        for i in range(len(dense)):
-            total += (dense[(i + 1) % len(dense)] - dense[i]).length
-        if abs(total - spec["target_length"]) < 0.02:
-            break
-        scale *= spec["target_length"] / total
+    for _ in range(5):
+        poly = _dense_polyline(spec, scale, 16)
+        length = sum((poly[(i + 1) % len(poly)] - poly[i]).length for i in range(len(poly)))
+        scale *= spec["target_length"] / length
     return scale
 
 
 def _make_curve(coll, spec: dict, scale: float):
     pts = _ctrl_points(spec, scale)
-    tangents = _ctrl_tangents(pts)
+    tans = _ctrl_tangents(pts)
+    data = bpy.data.curves.new("Track_Centerline", type="CURVE")
+    data.dimensions = "3D"
+    data.resolution_u = CURVE_RESOLUTION_U
+    data.twist_mode = "Z_UP"
+    sp = data.splines.new("BEZIER")
+    sp.use_cyclic_u = True
+    sp.bezier_points.add(len(pts) - 1)
     n = len(pts)
-    cu = bpy.data.curves.new("Track_Centerline", "CURVE")
-    cu.dimensions = "3D"
-    cu.twist_mode = "Z_UP"
-    cu.resolution_u = CURVE_RESOLUTION_U
-    sp = cu.splines.new("BEZIER")
-    sp.bezier_points.add(n - 1)
-    for i in range(n):
+    for i, (_x, _y, _z, w_mul, bank) in enumerate(spec["ctrl"]):
         bp = sp.bezier_points[i]
-        pos = pts[i]
-        d_prev = (pos - pts[(i - 1) % n]).length
-        d_next = (pts[(i + 1) % n] - pos).length
-        bp.co = pos
+        bp.co = pts[i]
+        h_prev = (pts[i] - pts[(i - 1) % n]).length / 3.0
+        h_next = (pts[(i + 1) % n] - pts[i]).length / 3.0
         bp.handle_left_type = "FREE"
         bp.handle_right_type = "FREE"
-        bp.handle_left = pos - tangents[i] * (d_prev / 3.0)
-        bp.handle_right = pos + tangents[i] * (d_next / 3.0)
-        bp.radius = spec["ctrl"][i][3]
-        bp.tilt = spec["ctrl"][i][4]
-    sp.use_cyclic_u = True
-    curve_obj = bpy.data.objects.new("Track_Centerline", cu)
-    coll.objects.link(curve_obj)
-    curve_obj["default_width"] = spec["base_width"]
-    curve_obj["shoulder_width"] = spec["shoulder"]
-    curve_obj["default_laps"] = spec["default_laps"]
-    curve_obj["sky_preset"] = spec["sky_preset"]
-    curve_obj["display_name"] = spec["display"]
-    curve_obj["hidden_in_lobby"] = bool(spec.get("hidden_in_lobby", False))
-    return curve_obj
+        bp.handle_left = pts[i] - tans[i] * h_prev
+        bp.handle_right = pts[i] + tans[i] * h_next
+        bp.radius = w_mul
+        bp.tilt = bank
+    obj = bpy.data.objects.new("Track_Centerline", data)
+    coll.objects.link(obj)
+    obj["default_width"] = float(spec["base_width"])
+    obj["shoulder_width"] = float(spec["shoulder"])
+    obj["default_laps"] = int(spec["default_laps"])
+    obj["sky_preset"] = spec["sky_preset"]
+    obj["hidden_in_lobby"] = bool(spec["hidden_in_lobby"])
+    obj["display_name"] = spec["display"]
+    return obj
 
 
 def _sample_track(curve_obj, spec: dict) -> _Track:
     dense, cyclic = sample_curve_control_points(curve_obj)
     cum = build_cumulative_lengths(dense, cyclic)
     total = cum[-1]
-    n_ctrl = len(spec["ctrl"])
-    sub = len(dense) // n_ctrl
-    ctrl_s = [cum[i * sub] for i in range(n_ctrl)]
     count = max(16, int(round(total / TRACK_TARGET_STEP)))
     step = total / count
     raw = []
     for i in range(count):
-        p, r, t = sample_at_arclength(dense, cum, cyclic, i * step)
+        p, r, t = sample_at_arclength(dense, cum, cyclic, (i * step) % total)
         raw.append({"pos_b": p, "radius": r, "tilt": t})
     stations = build_frames(raw, step, spec["base_width"], spec["shoulder"])
-    return _Track(stations, step, total, ctrl_s, n_ctrl)
+    ctrl_s = [round((i * total) / len(spec["ctrl"]), 3) for i in range(len(spec["ctrl"]))]
+    # Match exact curve parameter arclengths for control points
+    pts_scaled = [bp.co.copy() for bp in curve_obj.data.splines[0].bezier_points]
+    from common.spline import nearest_arclength
+    ctrl_s = [nearest_arclength(dense, cum, cyclic, p) for p in pts_scaled]
+    s0 = ctrl_s[0]
+    ctrl_s = [(s - s0) % total for s in ctrl_s]
+    raw = []
+    for i in range(count):
+        p, r, t = sample_at_arclength(dense, cum, cyclic, (s0 + i * step) % total)
+        raw.append({"pos_b": p, "radius": r, "tilt": t})
+    stations = build_frames(raw, step, spec["base_width"], spec["shoulder"])
+    return _Track(stations, step, total, ctrl_s, len(spec["ctrl"]))
 
 
 # ===========================================================================
-# Strip / primitive helpers
+# Materials
 # ===========================================================================
 
 
-def add_strip(mb: MeshBuilder, trk: _Track, a_fn, b_fn, material: str = "MAT_Palette", color=None, color_fn=None, mask=None) -> None:
-    """Quad strip along the lap; face normal = ``(b - a) x tangent``."""
-    sts = trk.st
+def _seaside_materials() -> dict:
+    return {
+        "MAT_Road": pk.make_pbr_mat("MAT_Road_Seaside", albedo="asphalt_sunny_albedo.png", normal="asphalt_normal.png", roughness_map="asphalt_rough.png", normal_strength=0.65),
+        "MAT_LineWhite": pk.make_pbr_mat("MAT_LineWhite", color=(0.98, 0.98, 0.98), roughness=0.45),
+        "MAT_CurbRed": pk.make_pbr_mat("MAT_CurbRed", color=(0.96, 0.30, 0.24), roughness=0.52),
+        "MAT_CurbCream": pk.make_pbr_mat("MAT_CurbCream", color=(0.99, 0.96, 0.88), roughness=0.52),
+        "MAT_Sand": pk.make_pbr_mat("MAT_Sand", albedo="sand_albedo.png", normal="sand_normal.png", roughness_map="sand_rough.png", normal_strength=0.6),
+        "MAT_Grass": pk.make_pbr_mat("MAT_Grass", albedo="grass_albedo.png", normal="grass_normal.png", roughness_map="grass_rough.png", normal_strength=0.65),
+        "MAT_Wood": pk.make_pbr_mat("MAT_Wood", albedo="wood_albedo.png", normal="wood_normal.png", roughness_map="wood_rough.png", normal_strength=0.7),
+        "MAT_Concrete": pk.make_pbr_mat("MAT_Concrete", albedo="concrete_albedo.png", normal="concrete_normal.png", roughness_map="concrete_rough.png", normal_strength=0.65),
+        "MAT_Rock": pk.make_pbr_mat("MAT_Rock", albedo="rock_albedo.png", normal="rock_normal.png", roughness_map="rock_rough.png", normal_strength=0.85),
+        "MAT_Roof": pk.make_pbr_mat("MAT_Roof", albedo="roof_albedo.png", normal="roof_normal.png", roughness_map="roof_rough.png", normal_strength=0.8),
+        "MAT_VillaFacade": pk.make_pbr_mat("MAT_VillaFacade", albedo="seaside_facade.png", normal="plaster_normal.png", normal_strength=0.3, roughness=0.66),
+        "MAT_PlasterCream": pk.make_pbr_mat("MAT_PlasterCream", albedo="plaster_cream_albedo.png", normal="plaster_normal.png", roughness=0.72),
+        "MAT_AwningTeal": pk.make_pbr_mat("MAT_AwningTeal", albedo="awning_teal.png", roughness=0.68, double_sided=True),
+        "MAT_AwningCoral": pk.make_pbr_mat("MAT_AwningCoral", albedo="awning_coral.png", roughness=0.68, double_sided=True),
+        "MAT_Lighthouse": pk.make_pbr_mat("MAT_Lighthouse", albedo="lighthouse_stripes.png", roughness=0.45),
+        "MAT_StartBanner": pk.make_pbr_mat("MAT_StartBanner_Seaside", albedo="start_banner_seaside.png", roughness=0.42, double_sided=True),
+        "MAT_BbResort": pk.make_pbr_mat("MAT_BbResort", albedo="billboard_seaside_resort.png", roughness=0.36, coat=0.4),
+        "MAT_BbSurf": pk.make_pbr_mat("MAT_BbSurf", albedo="billboard_seaside_surf.png", roughness=0.36, coat=0.4),
+        "MAT_Steel": pk.make_pbr_mat("MAT_Steel_White", color=(0.96, 0.97, 1.0), roughness=0.24, metallic=0.45, coat=0.6),
+        "MAT_Coral": pk.make_pbr_mat("MAT_CoralAccent", color=(1.0, 0.36, 0.28), roughness=0.32, coat=0.5),
+        "MAT_Yellow": pk.make_pbr_mat("MAT_YellowAccent", color=(1.0, 0.80, 0.16), roughness=0.30, coat=0.5),
+        "MAT_Teal": pk.make_pbr_mat("MAT_TealAccent", color=(0.12, 0.78, 0.88), roughness=0.30, coat=0.5),
+        "MAT_Pink": pk.make_pbr_mat("MAT_PinkAccent", color=(1.0, 0.42, 0.68), roughness=0.30, coat=0.5),
+        "MAT_WarmBulb": pk.make_pbr_mat("MAT_WarmBulb", color=(1.0, 0.96, 0.76), emission=(1.0, 0.88, 0.50), emission_strength=3.0, roughness=0.12),
+        "MAT_BoostPad": pk.make_boost_pad_mat(),
+        "MAT_Ramp": pk.make_pbr_mat("MAT_Ramp", color=(1.0, 0.74, 0.14), emission=(1.0, 0.62, 0.10), emission_strength=0.65, roughness=0.28, coat=0.5),
+        "MAT_Water": pk.make_water_surface_mat("MAT_Water_Seaside"),
+    }
+
+
+def _neon_materials() -> dict:
+    return {
+        "MAT_Road": pk.make_pbr_mat(
+            "MAT_Road_Neon",
+            albedo="asphalt_wet_albedo.png",
+            normal="asphalt_wet_normal.png",
+            roughness_map="asphalt_wet_rough.png",
+            normal_strength=0.72,
+            specular=0.85,
+            coat=0.35,
+            coat_roughness=0.06,
+        ),
+        "MAT_LineWhite": pk.make_pbr_mat("MAT_LineWhite_Neon", color=(0.90, 0.96, 1.0), emission=(0.55, 0.78, 1.0), emission_strength=0.6, roughness=0.28),
+        "MAT_NeonCyan": pk.make_pbr_mat("MAT_NeonCyan", color=(0.12, 0.95, 1.0), emission=(0.06, 0.92, 1.0), emission_strength=4.2, roughness=0.12),
+        "MAT_NeonPink": pk.make_pbr_mat("MAT_NeonPink", color=(1.0, 0.24, 0.78), emission=(1.0, 0.20, 0.74), emission_strength=4.2, roughness=0.12),
+        "MAT_NeonAmber": pk.make_pbr_mat("MAT_NeonAmber", color=(1.0, 0.76, 0.18), emission=(1.0, 0.70, 0.12), emission_strength=3.6, roughness=0.12),
+        "MAT_Concrete": pk.make_pbr_mat("MAT_Concrete_Neon", albedo="concrete_albedo.png", normal="concrete_normal.png", roughness_map="concrete_rough.png", color=(0.35, 0.38, 0.48), roughness=0.45),
+        "MAT_Steel": pk.make_pbr_mat("MAT_Steel_Neon", color=(0.13, 0.16, 0.24), roughness_map="metal_rough.png", metallic=0.85),
+        "MAT_Ground": pk.make_pbr_mat(
+            "MAT_CityGround",
+            albedo="neon_city_ground.png",
+            emission_map="neon_city_ground_emissive.png",
+            emission_strength=2.4,
+            roughness=0.28,
+            metallic=0.2,
+            coat=0.45,
+            coat_roughness=0.08,
+        ),
+        "MAT_FacadeA": pk.make_pbr_mat(
+            "MAT_Skyscraper_A",
+            albedo="neon_facade_a.png",
+            roughness_map="neon_facade_a_rough.png",
+            emission_map="neon_facade_a_emissive.png",
+            emission_strength=2.6,
+            metallic=0.45,
+            coat=0.65,
+            coat_roughness=0.08,
+        ),
+        "MAT_FacadeB": pk.make_pbr_mat(
+            "MAT_Skyscraper_B",
+            albedo="neon_facade_b.png",
+            roughness_map="neon_facade_b_rough.png",
+            emission_map="neon_facade_b_emissive.png",
+            emission_strength=2.6,
+            metallic=0.45,
+            coat=0.65,
+            coat_roughness=0.08,
+        ),
+        "MAT_NeonSign": pk.make_pbr_mat(
+            "MAT_TowerNeonSign",
+            albedo="neon_sign_panel.png",
+            emission_map="neon_sign_panel_emissive.png",
+            emission_strength=3.0,
+            roughness=0.14,
+            coat=0.8,
+        ),
+        "MAT_BbCyber": pk.make_pbr_mat(
+            "MAT_TowerBbCyber",
+            albedo="billboard_neon_cyber.png",
+            emission_map="billboard_neon_cyber_emissive.png",
+            emission_strength=2.4,
+            roughness=0.14,
+            coat=0.75,
+        ),
+        "MAT_StartBanner": pk.make_pbr_mat(
+            "MAT_StartBanner_Neon",
+            albedo="start_banner_neon.png",
+            emission_map="start_banner_neon_emissive.png",
+            emission_strength=3.0,
+            roughness=0.14,
+            coat=0.7,
+            double_sided=True,
+        ),
+        "MAT_BoostPad": pk.make_boost_pad_mat(),
+        "MAT_Ramp": pk.make_pbr_mat("MAT_Ramp_Neon", color=(1.0, 0.72, 0.14), emission=(1.0, 0.56, 0.08), emission_strength=2.6, roughness=0.20, coat=0.7),
+        "MAT_Beacon": pk.make_pbr_mat("MAT_Beacon", color=(1.0, 0.14, 0.22), emission=(1.0, 0.10, 0.18), emission_strength=4.5, roughness=0.1),
+    }
+
+
+# ===========================================================================
+# Ribbon helpers (with clean arc-length UVs!)
+# ===========================================================================
+
+
+def _add_strip(
+    g: pk.PbrGeo,
+    trk: _Track,
+    a_fn,
+    b_fn,
+    mat: str,
+    *,
+    mat_fn=None,
+    u_scale: float = 0.12,
+    v_scale: float = 0.12,
+    flip: bool = False,
+    ensure_up: bool = True,
+) -> None:
+    sts = trk.stations
     n = len(sts)
-    a_ids: dict[int, int] = {}
-    b_ids: dict[int, int] = {}
-
-    def va(i: int) -> int:
-        if i not in a_ids:
-            a_ids[i] = mb.vert(a_fn(sts[i]))
-        return a_ids[i]
-
-    def vb(i: int) -> int:
-        if i not in b_ids:
-            b_ids[i] = mb.vert(b_fn(sts[i]))
-        return b_ids[i]
-
+    va = [g.vert(a_fn(st)) for st in sts]
+    vb = [g.vert(b_fn(st)) for st in sts]
     for i in range(n):
-        if mask is not None and not mask(sts[i]):
-            continue
         j = (i + 1) % n
-        col = color_fn(sts[i]) if color_fn is not None else color
-        uv = PALETTE_UV[col] if col else None
-        mb.add_face([va(i), vb(i), vb(j), va(j)], material, uv)
+        s0 = sts[i]["s"]
+        s1 = sts[j]["s"] if j > 0 else trk.total
+        v0, v1 = s0 * v_scale, s1 * v_scale
+        pa, pb = Vector(g.verts[va[i]]), Vector(g.verts[vb[i]])
+        pa2 = Vector(g.verts[va[j]])
+        w = (pb - pa).length * u_scale
+        m = mat_fn(i, sts[i]) if mat_fn is not None else mat
+        use_flip = flip
+        if ensure_up:
+            nz = (pb - pa).cross(pa2 - pa).z
+            if abs(nz) > 1e-5:
+                use_flip = nz < 0.0
+        if not use_flip:
+            g.face((va[i], vb[i], vb[j], va[j]), m, [(0.0, v0), (w, v0), (w, v1), (0.0, v1)])
+        else:
+            g.face((va[i], va[j], vb[j], vb[i]), m, [(0.0, v0), (0.0, v1), (w, v1), (w, v0)])
 
 
-def add_side(mb: MeshBuilder, trk: _Track, side: float, pa, pb, **kw) -> None:
-    """Strip on one side of the road; ``pa``/``pb`` are ordered inner -> outer
-    (or top -> bottom) so that the face normal points up / outwards on the
-    right-hand side; the mirror is swapped for the left-hand side."""
-    if side > 0:
-        add_strip(mb, trk, pa, pb, **kw)
-    else:
-        add_strip(mb, trk, pb, pa, **kw)
-
-
-def add_flat(mb: MeshBuilder, trk: _Track, side: float, d0_fn, d1_fn, lift0=0.0, lift1=0.0, **kw) -> None:
-    """Horizontal strip between two lateral offsets (magnitudes, d0 < d1)."""
-    def pa(st):
-        return _pt(st, side * d0_fn(st), lift0(st) if callable(lift0) else lift0)
-
-    def pb(st):
-        return _pt(st, side * d1_fn(st), lift1(st) if callable(lift1) else lift1)
-
-    add_side(mb, trk, side, pa, pb, **kw)
-
-
-def add_wall(mb: MeshBuilder, trk: _Track, side: float, d_fn, lo, hi, face_out: bool, **kw) -> None:
-    """Vertical strip at lateral offset ``side * d_fn`` between lifts lo/hi."""
-
-    def pa(st):
-        return _pt(st, side * d_fn(st), lo(st) if callable(lo) else lo)
-
-    def pb(st):
-        return _pt(st, side * d_fn(st), hi(st) if callable(hi) else hi)
-
-    if (side > 0) == face_out:
-        add_strip(mb, trk, pb, pa, **kw)
-    else:
-        add_strip(mb, trk, pa, pb, **kw)
-
-
-def add_disc(mb: MeshBuilder, pts, z: float, material: str, color: str, flip: bool = False) -> None:
-    ids = [mb.vert((x, y, z)) for x, y in pts]
-    if flip:
-        ids.reverse()
-    mb.add_face(ids, material, PALETTE_UV[color])
-
-
-def add_band(mb: MeshBuilder, outer, inner, z: float, color: str) -> None:
-    """Flat annulus between two outlines (normal up)."""
-    n = len(outer)
-    o = [mb.vert((x, y, z)) for x, y in outer]
-    i = [mb.vert((x, y, z)) for x, y in inner]
-    uv = PALETTE_UV[color]
-    for k in range(n):
-        j = (k + 1) % n
-        mb.add_face([o[k], o[j], i[j], i[k]], "MAT_Palette", uv)
-
-
-def _blob(cx: float, cy: float, rx: float, ry: float, n: int, wob: float, seed: float, rot: float = 0.0):
-    pts = []
-    for i in range(n):
-        a = 2.0 * math.pi * i / n
-        k = 1.0 + wob * math.sin(3.0 * a + seed) + wob * 0.6 * math.sin(5.0 * a + 2.1 * seed)
-        x = rx * k * math.cos(a)
-        y = ry * k * math.sin(a)
-        pts.append((cx + x * math.cos(rot) - y * math.sin(rot), cy + x * math.sin(rot) + y * math.cos(rot)))
-    return pts
-
-
-def add_roof(mb: MeshBuilder, center, e1, e2, e3, hx: float, hy: float, height: float, material: str, color: str) -> None:
-    """Gable roof on top of a box.
-
-    ``e1`` is the slope axis, ``e2`` the ridge axis and ``e3`` the up axis of a
-    right-handed basis; ``center`` is the middle of the roof's base rectangle.
-    (Local copy: ``formal_props.add_gable_roof`` cannot be used because it
-    references an unimported ``Vector``.)
-    """
-    c = Vector(center)
-    a = c - e1 * hx - e2 * hy
-    b = c + e1 * hx - e2 * hy
-    cc = c + e1 * hx + e2 * hy
-    d = c - e1 * hx + e2 * hy
-    r0 = c - e2 * hy + e3 * height
-    r1 = c + e2 * hy + e3 * height
-    uv = PALETTE_UV[color]
-    mb.add_quad([a, b, r0], material, uv)
-    mb.add_quad([a, r0, r1, d], material, uv)
-    mb.add_quad([b, cc, r1, r0], material, uv)
-    mb.add_quad([cc, d, r1], material, uv)
-
-
-def _island(mb: MeshBuilder, cx: float, cy: float, rx: float, ry: float, top_z: float, seed: float, n: int = 14, rock: bool = False) -> None:
-    """Small sand (or rock) islet rising out of the lagoon, with a foam ring."""
-    shore = _blob(cx, cy, rx, ry, n, 0.10, seed)
-    top = _blob(cx, cy, rx * 0.72, ry * 0.72, n, 0.10, seed)
-    foam = _blob(cx, cy, rx * 1.18, ry * 1.18, n, 0.10, seed)
-    add_disc(mb, foam, SEA_LEVEL + 0.03, "MAT_Palette", "ocean_foam")
-    add_disc(mb, shore, top_z, "MAT_Palette", "shadow_slate" if rock else "sand")
-    uv = PALETTE_UV["shadow_slate" if rock else "sand"]
-    o = [mb.vert((x, y, top_z)) for x, y in shore]
-    t = [mb.vert((x, y, top_z + 0.25)) for x, y in top]
-    for k in range(n):
-        j = (k + 1) % n
-        mb.add_face([o[k], o[j], t[j], t[k]], "MAT_Palette", uv)
-    add_disc(mb, top, top_z + 0.25, "MAT_Palette", "building_mid" if rock else "sand")
-
-
-# ===========================================================================
-# Shared gameplay visuals (start arch, boost pads, jump ramps)
-# ===========================================================================
-
-
-def build_start_arch(mb: MeshBuilder, st: dict, theme: str) -> None:
-    pos = st["pos_b"]
+def _add_start_arch(g: pk.PbrGeo, st: dict, theme: str) -> None:
+    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 0.5
     rh = _flat_right(st)
-    th = _flat_tangent(st)
-    up = Vector((0.0, 0.0, 1.0))
-    half_span = st["road_width"] * 0.5 + 1.25
-    floor = Vector((pos.x, pos.y, pos.z))
-    if theme == "seaside":
-        post_col, beam_col, banner_col = "sail_white", "roof_coral", "ocean_foam"
-        accent_mat = "MAT_Emissive_Trim"
-    else:
-        post_col, beam_col, banner_col = "building_dark", "neon_purple_glow", "building_mid"
-        accent_mat = "MAT_Emissive_Pink"
+    tf = _flat_tangent(st)
+    p = st["pos_b"]
+    rz = _face_dir(tf.x, tf.y)
+    # Two chunky sculpted gantry towers
     for side in (-1.0, 1.0):
-        foot = floor + rh * (side * half_span)
-        mb.add_bar(foot - up * 0.5, foot + up * 5.3, 0.30, "MAT_Palette", post_col)
-        mb.add_bar(foot + rh * (-side * 0.38) + up * 0.9, foot + rh * (-side * 0.38) + up * 5.0, 0.055, accent_mat)
-        # footing block + finial
-        mb.add_box((foot.x, foot.y, floor.z + 0.2), (0.45, 0.45, 0.35), "MAT_Palette", "metal_dark_steel" if theme == "neon" else "boardwalk_wood")
-        mb.add_box((foot.x, foot.y, floor.z + 5.62), (0.16, 0.16, 0.16), "MAT_Palette", "team_sun_yellow" if theme == "seaside" else "neon_cyan_glow")
-    beam_z = floor + up * 5.3
-    mb.add_bar(beam_z - rh * half_span, beam_z + rh * half_span, 0.30, "MAT_Palette", beam_col)
-    basis = (rh, th, up)
-    mb.add_oriented_box(floor + up * 4.65, basis, (half_span - 0.5, 0.09, 0.33), "MAT_Palette", banner_col)
-    mb.add_oriented_box(floor + up * 4.23, basis, (half_span - 0.5, 0.055, 0.05), accent_mat)
-    # chequered banner blocks (readable from the grandstand side)
-    for k in range(-4, 5):
-        c = floor + rh * (k * (half_span - 1.2) / 4.5) + up * 4.65 - th * 0.1
-        mb.add_oriented_box(c, basis, (0.32, 0.02, 0.2), "MAT_Palette", "curb_white" if k % 2 == 0 else "rubber_black")
-    if theme == "neon":
-        mb.add_oriented_box(floor + up * 5.72, basis, (half_span + 0.15, 0.12, 0.055), "MAT_Emissive_Amber")
-        mb.add_oriented_box(floor + up * 5.95, basis, (half_span * 0.55, 0.10, 0.16), "MAT_Emissive_Trim")
-    else:
-        for k in range(-3, 4):
-            x = k * (half_span / 4.0)
-            flag = floor + rh * x + up * 5.75
-            mb.add_box((flag.x, flag.y, flag.z), (0.055, 0.055, 0.18), "MAT_Palette", "team_sun_yellow" if k % 2 == 0 else "team_cyan")
-    # chequered start line on the road (uses the banked road basis)
-    road_basis = (st["right_b"], st["tangent_b"], st["up_b"])
-    cols = 12
-    for row in (-1, 1):
-        for i in range(cols):
-            d = (-0.5 + (i + 0.5) / cols) * st["road_width"]
-            c = st["pos_b"] + st["right_b"] * d + st["up_b"] * 0.04 + st["tangent_b"] * (row * 0.32)
-            dark = (i + (0 if row < 0 else 1)) % 2 == 0
-            mb.add_oriented_box(c, road_basis, (st["road_width"] / cols * 0.46, 0.30, 0.012), "MAT_Palette", "rubber_black" if dark else "curb_white")
+        base = p + rh * (side * hw)
+        if theme == "seaside":
+            g.tube([base + Vector((0, 0, -0.5)), base + Vector((0, 0, 8.8))], [0.68, 0.52], 12, "MAT_Steel")
+            g.sphere(base + Vector((0, 0, 9.1)), 0.65, 0.65, 0.65, "MAT_Coral", segs=12, rings=8)
+            g.tube([base + Vector((0, 0, 1.0)), base + Vector((0, 0, 1.5))], 0.70, 12, "MAT_Teal")
+        else:
+            g.beveled_box(base + Vector((0, 0, 4.4)), (0.68, 0.85, 4.8), "MAT_Steel", bevel=0.14, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 4.5)) - rh * (side * 0.65), (0.12, 0.14, 4.4), "MAT_NeonCyan", bevel=0.04, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 9.3)), (0.85, 0.95, 0.35), "MAT_NeonPink", bevel=0.08, rot_z=rz)
+
+    # Overhead banner beam displaying our bespoke AI checkered/neon arch texture!
+    c = p + Vector((0, 0, 7.6))
+    half_h = 2.0
+    th = 0.42
+    L = p + rh * (-hw)
+    R = p + rh * hw
+    g.quad(L + Vector((0, 0, 7.6 - half_h)) + tf * th, R + Vector((0, 0, 7.6 - half_h)) + tf * th,
+           R + Vector((0, 0, 7.6 + half_h)) + tf * th, L + Vector((0, 0, 7.6 + half_h)) + tf * th,
+           "MAT_StartBanner", [(0, 0), (1, 0), (1, 1), (0, 1)])
+    g.quad(R + Vector((0, 0, 7.6 - half_h)) - tf * th, L + Vector((0, 0, 7.6 - half_h)) - tf * th,
+           L + Vector((0, 0, 7.6 + half_h)) - tf * th, R + Vector((0, 0, 7.6 + half_h)) - tf * th,
+           "MAT_StartBanner", [(0, 0), (1, 0), (1, 1), (0, 1)])
+    # Top/bottom frame trim
+    for z in (7.6 - half_h - 0.16, 7.6 + half_h + 0.16):
+        g.tube([L + Vector((0, 0, z)), R + Vector((0, 0, z))], 0.24, 10, "MAT_Yellow" if theme == "seaside" else "MAT_NeonCyan")
+    # Crisp checkered finish stripe painted flat on the road surface (lift 0.045 m)
+    for col_i in range(10):
+        d0 = -st["road_width"] * 0.5 + (st["road_width"] * col_i / 10.0)
+        d1 = -st["road_width"] * 0.5 + (st["road_width"] * (col_i + 1) / 10.0)
+        for row_i in range(2):
+            f0 = (row_i - 1) * 1.1
+            f1 = f0 + 1.1
+            m = "MAT_LineWhite" if (col_i + row_i) % 2 == 0 else ("MAT_Steel" if theme == "neon" else "MAT_Coral")
+            p0 = _pt(st, d0, 0.045) + st["tangent_b"] * f0
+            p1 = _pt(st, d1, 0.045) + st["tangent_b"] * f0
+            p2 = _pt(st, d1, 0.045) + st["tangent_b"] * f1
+            p3 = _pt(st, d0, 0.045) + st["tangent_b"] * f1
+            g.quad(p0, p1, p2, p3, m)
 
 
-def add_boost_pad_visual(mb: MeshBuilder, st: dict, length: float, width: float, d_off: float) -> None:
-    T, R, U = st["tangent_b"], st["right_b"], st["up_b"]
-    c = st["pos_b"] + R * d_off + U * 0.045
-    hl, hw = length * 0.5, width * 0.5
-    pts = [c - T * hl - R * hw, c - T * hl + R * hw, c + T * hl + R * hw, c + T * hl - R * hw]
-    mb.add_face([mb.vert(p) for p in pts], "MAT_BoostPad", [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])
-    # glowing frame so the pad reads from far away
-    for sign in (-1.0, 1.0):
-        e0 = c + R * (sign * (hw + 0.12)) - T * hl
-        e1 = c + R * (sign * (hw + 0.12)) + T * hl
-        mb.add_bar(e0 + U * 0.02, e1 + U * 0.02, 0.05, "MAT_Emissive_Trim")
+def _add_boost_and_ramps(g: pk.PbrGeo, plan: dict) -> None:
+    for st, d_off, length, width in plan["pads"]:
+        hl, hw = length * 0.5, width * 0.5
+        t = st["tangent_b"]
+        p0 = _pt(st, d_off - hw, 0.055) - t * hl
+        p1 = _pt(st, d_off + hw, 0.055) - t * hl
+        p2 = _pt(st, d_off + hw, 0.055) + t * hl
+        p3 = _pt(st, d_off - hw, 0.055) + t * hl
+        g.quad(p0, p1, p2, p3, "MAT_BoostPad", [(0, 0), (1, 0), (1, 1.5), (0, 1.5)])
 
-
-def add_ramp_visual(mb: MeshBuilder, st: dict, length: float, width: float, height: float, d_off: float) -> None:
-    T, R, U = st["tangent_b"], st["right_b"], st["up_b"]
-    base = st["pos_b"] + R * d_off + U * 0.02
-    hl, hw = length * 0.5, width * 0.5
-    tl = base - T * hl - R * hw
-    tr = base - T * hl + R * hw
-    bl = base + T * hl - R * hw
-    br = base + T * hl + R * hw
-    top_l = bl + U * height
-    top_r = br + U * height
-    uv_y = PALETTE_UV["warning_stripe_yellow"]
-    uv_d = PALETTE_UV["metal_dark_steel"]
-    mb.add_face([mb.vert(tl), mb.vert(tr), mb.vert(top_r), mb.vert(top_l)], "MAT_Palette", uv_y)
-    mb.add_face([mb.vert(tl), mb.vert(top_l), mb.vert(bl)], "MAT_Palette", uv_d)
-    mb.add_face([mb.vert(tr), mb.vert(br), mb.vert(top_r)], "MAT_Palette", uv_d)
-    mb.add_face([mb.vert(top_l), mb.vert(top_r), mb.vert(br), mb.vert(bl)], "MAT_Palette", uv_d)
-    mb.add_face([mb.vert(tl), mb.vert(bl), mb.vert(br), mb.vert(tr)], "MAT_Palette", uv_d)
-    mb.add_bar(top_l + U * 0.05, top_r + U * 0.05, 0.045, "MAT_Emissive_Trim")
-    # hazard chevrons on the ramp face
-    for k in (-0.6, 0.0, 0.6):
-        c = base + R * (k * hw) + T * (hl * 0.1) + U * (height * 0.55)
-        mb.add_bar(c - R * 0.22 - U * 0.16, c + R * 0.22 + U * 0.16, 0.03, "MAT_Palette", "warning_stripe_black")
-
-
-def add_box_group_mark(mb: MeshBuilder, st: dict, material: str, color) -> None:
-    """Painted line across the road where a group of item boxes floats."""
-    T, R, U = st["tangent_b"], st["right_b"], st["up_b"]
-    hw = st["road_width"] * 0.5 - 0.5
-    c = st["pos_b"] + U * 0.04
-    pts = [c - R * hw - T * 0.22, c + R * hw - T * 0.22, c + R * hw + T * 0.22, c - R * hw + T * 0.22]
-    mb.add_face([mb.vert(p) for p in pts], material, PALETTE_UV[color] if color else None)
+    for st, d_off, length, width, height in plan["ramps"]:
+        hl, hw = length * 0.5, width * 0.5
+        t = st["tangent_b"]
+        b0 = _pt(st, d_off - hw, 0.02) - t * hl
+        b1 = _pt(st, d_off + hw, 0.02) - t * hl
+        b2 = _pt(st, d_off + hw, 0.02) + t * hl
+        b3 = _pt(st, d_off - hw, 0.02) + t * hl
+        t2 = _pt(st, d_off + hw, height) + t * hl
+        t3 = _pt(st, d_off - hw, height) + t * hl
+        g.quad(b0, b1, t2, t3, "MAT_Ramp")
+        g.quad(b2, b3, t3, t2, "MAT_LineWhite")
+        g.tri(b0, t3, b3, "MAT_Steel")
+        g.tri(b1, b2, t2, "MAT_Steel")
 
 
 # ===========================================================================
-# Theme: sunny seaside
+# SEASIDE scenery builders
 # ===========================================================================
+
+
+def _add_villa(g: pk.PbrGeo, pos: Vector, rot_z: float, w: float, d: float, h: float, awning_mat: str) -> None:
+    """Mediterranean resort villa using AI arched-window/flowerbox facade texture."""
+    # Stone plinth + textured stucco walls + terracotta hip roof + shop awning!
+    g.beveled_box(pos + Vector((0, 0, 0.35)), (w * 0.53, d * 0.53, 0.35), "MAT_Concrete", bevel=0.06, rot_z=rot_z)
+    g.box(pos + Vector((0, 0, 0.7 + h * 0.5)), (w * 0.5, d * 0.5, h * 0.5), "MAT_PlasterCream",
+          side_mat="MAT_VillaFacade", top_mat="MAT_PlasterCream", side_uvs_fit=True, rot_z=rot_z)
+    # Terracotta hip roof overhang
+    rx = w * 0.58
+    ry = d * 0.58
+    z0 = 0.7 + h
+    czr, szr = math.cos(rot_z), math.sin(rot_z)
+
+    def _p(x, y, z):
+        return pos + Vector((x * czr - y * szr, x * szr + y * czr, z))
+
+    g.quad(_p(-rx, -ry, z0), _p(rx, -ry, z0), _p(rx * 0.25, -ry * 0.15, z0 + 2.4), _p(-rx * 0.25, -ry * 0.15, z0 + 2.4), "MAT_Roof", [(0, 0), (2, 0), (1.3, 1.4), (0.7, 1.4)])
+    g.quad(_p(rx, -ry, z0), _p(rx, ry, z0), _p(rx * 0.25, ry * 0.15, z0 + 2.4), _p(rx * 0.25, -ry * 0.15, z0 + 2.4), "MAT_Roof", [(0, 0), (2, 0), (1.3, 1.4), (0.7, 1.4)])
+    g.quad(_p(rx, ry, z0), _p(-rx, ry, z0), _p(-rx * 0.25, ry * 0.15, z0 + 2.4), _p(rx * 0.25, ry * 0.15, z0 + 2.4), "MAT_Roof", [(0, 0), (2, 0), (1.3, 1.4), (0.7, 1.4)])
+    g.quad(_p(-rx, ry, z0), _p(-rx, -ry, z0), _p(-rx * 0.25, -ry * 0.15, z0 + 2.4), _p(-rx * 0.25, ry * 0.15, z0 + 2.4), "MAT_Roof", [(0, 0), (2, 0), (1.3, 1.4), (0.7, 1.4)])
+    # Charming striped front cafe awning
+    g.quad(_p(-w * 0.48, -d * 0.50, 3.2), _p(w * 0.48, -d * 0.50, 3.2),
+           _p(w * 0.48, -d * 0.50 - 2.1, 2.35), _p(-w * 0.48, -d * 0.50 - 2.1, 2.35), awning_mat, [(0, 0), (1.5, 0), (1.5, 1), (0, 1)])
+    # Porch timber deck + leaning surfboards
+    g.beveled_box(_p(0, -d * 0.5 - 1.2, 0.25), (w * 0.5, 1.3, 0.25), "MAT_Wood", bevel=0.05, rot_z=rot_z)
+
+
+def _add_ferris_wheel(g: pk.PbrGeo, center: Vector, rot_z: float) -> None:
+    """Iconic colorful coastal Ferris wheel towering behind the boardwalk bay!"""
+    R = 18.0
+    czr, szr = math.cos(rot_z), math.sin(rot_z)
+
+    def _p(x, y, z):
+        return center + Vector((x * czr - y * szr, x * szr + y * czr, z))
+
+    hub_z = R + 5.5
+    # Twin white A-frame support legs
+    for sx in (-3.2, 3.2):
+        g.tube([_p(sx, -11.5, 0.0), _p(sx, 0.0, hub_z)], 0.72, 10, "MAT_Steel")
+        g.tube([_p(sx, 11.5, 0.0), _p(sx, 0.0, hub_z)], 0.72, 10, "MAT_Steel")
+    g.tube([_p(-4.2, 0, hub_z), _p(4.2, 0, hub_z)], 1.25, 14, "MAT_Coral")
+    # Dual outer glowing wheel rims
+    n_gond = 14
+    for sx in (-1.8, 1.8):
+        rim = [_p(sx, math.cos(2 * math.pi * i / 28) * R, hub_z + math.sin(2 * math.pi * i / 28) * R) for i in range(28)]
+        g.tube(rim, 0.42, 8, "MAT_Steel", closed=True)
+    gond_mats = ("MAT_Coral", "MAT_Yellow", "MAT_Teal", "MAT_Pink")
+    for i in range(n_gond):
+        a = 2.0 * math.pi * i / n_gond
+        ry, rz = math.cos(a) * R, hub_z + math.sin(a) * R
+        g.tube([_p(-1.8, 0, hub_z), _p(-1.8, ry, rz)], 0.16, 6, "MAT_Steel")
+        g.tube([_p(1.8, 0, hub_z), _p(1.8, ry, rz)], 0.16, 6, "MAT_Steel")
+        g.tube([_p(-1.8, ry, rz), _p(1.8, ry, rz)], 0.18, 6, "MAT_WarmBulb")
+        gm = gond_mats[i % len(gond_mats)]
+        g.sphere(_p(0.0, ry, rz - 1.55), 1.35, 1.25, 1.35, gm, segs=10, rings=8)
+        g.sphere(_p(0.0, ry, rz - 0.55), 0.75, 0.75, 0.35, "MAT_Steel", segs=8, rings=5)
+
+
+def _add_pier_and_gazebo(g: pk.PbrGeo, base: Vector, dir_xy: Vector) -> None:
+    """Real timber boardwalk pier + charming striped coastal gazebo pavilion."""
+    fwd = Vector((dir_xy.x, dir_xy.y, 0.0)).normalized()
+    right = Vector((-fwd.y, fwd.x, 0.0))
+    rz = _face_dir(fwd.x, fwd.y)
+    # Pier timber planks extending over the bay
+    length = 30.0
+    center = base + fwd * (length * 0.5)
+    g.beveled_box(center + Vector((0, 0, 2.0)), (4.8, length * 0.5, 0.35), "MAT_Wood", bevel=0.06, rot_z=rz)
+    for k in range(0, 32, 6):
+        p = base + fwd * k
+        for s in (-4.0, 4.0):
+            g.tube([p + right * s + Vector((0, 0, -2.0)), p + right * s + Vector((0, 0, 3.2))], 0.28, 8, "MAT_Wood")
+    # Side railings
+    for s in (-4.3, 4.3):
+        g.tube([base + right * s + Vector((0, 0, 3.1)), base + fwd * length + right * s + Vector((0, 0, 3.1))], 0.10, 6, "MAT_Steel")
+    # Open octagonal gazebo pavilion at pier head!
+    end = base + fwd * (length + 2.5)
+    g.revolve_z([(7.8, -1.5), (8.2, 2.35)], 8, "MAT_Wood", center=(end.x, end.y, 0), cap_top=True)
+    for i in range(8):
+        a = 2 * math.pi * i / 8
+        px, py = end.x + math.cos(a) * 6.5, end.y + math.sin(a) * 6.5
+        g.tube([(px, py, 2.3), (px, py, 6.8)], 0.22, 8, "MAT_Steel")
+    g.revolve_z([(8.4, 6.7), (4.5, 8.8), (0.3, 10.6)], 8, "MAT_AwningCoral", center=(end.x, end.y, 0), cap_bottom=True, explicit_uv=True, u_repeat=2.0)
+    g.sphere((end.x, end.y, 10.9), 0.55, 0.55, 0.65, "MAT_Yellow", segs=10, rings=8)
+    g.sphere((end.x, end.y, 5.8), 0.65, 0.65, 0.65, "MAT_WarmBulb", segs=10, rings=8)
+
+
+def _add_seaside_billboard(g: pk.PbrGeo, pos: Vector, rot_z: float, mat_name: str) -> None:
+    czr, szr = math.cos(rot_z), math.sin(rot_z)
+
+    def _p(x, y, z):
+        return pos + Vector((x * czr - y * szr, x * szr + y * czr, z))
+
+    for sx in (-4.2, 4.2):
+        g.tube([_p(sx, 0, -0.5), _p(sx, 0, 8.8)], 0.34, 10, "MAT_Wood")
+    g.beveled_box(_p(0, 0, 6.2), (5.5, 0.35, 3.15), "MAT_Wood", bevel=0.14, rot_z=rot_z)
+    fit = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    g.quad(_p(-5.1, -0.38, 3.35), _p(5.1, -0.38, 3.35), _p(5.1, -0.38, 9.05), _p(-5.1, -0.38, 9.05), mat_name, fit)
+    g.quad(_p(5.1, 0.38, 3.35), _p(-5.1, 0.38, 3.35), _p(-5.1, 0.38, 9.05), _p(5.1, 0.38, 9.05), mat_name, fit)
+
+
+def _add_coastal_island(g: pk.PbrGeo, cx: float, cy: float, rx: float, ry: float, h: float, seed: float) -> None:
+    segs = 20
+    rings = []
+    for lvl, (sc, z) in enumerate(((1.22, -1.5), (1.0, SEA_LEVEL + 0.15), (0.72, h * 0.55), (0.42, h * 0.90), (0.14, h))):
+        row = []
+        for s in range(segs):
+            a = 2 * math.pi * s / segs
+            wob = 1.0 + 0.16 * math.sin(3 * a + seed) + 0.10 * math.cos(5 * a - seed * 1.4)
+            row.append((cx + math.cos(a) * rx * sc * wob, cy + math.sin(a) * ry * sc * wob, z))
+        rings.append(row)
+    g.loft_rings(rings, "MAT_Grass", mats_per_band=["MAT_Sand", "MAT_Rock", "MAT_Grass", "MAT_Grass"], cap_end=True, uv_scale=0.05)
 
 
 def build_seaside(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> None:
-    hw = spec["shoulder"]
+    g = pk.PbrGeo(default_box_uv=0.14)
     total = trk.total
     zones = spec["zones"]
+    bw0, bw1 = trk.s_ctrl(zones["boardwalk"][0]), trk.s_ctrl(zones["boardwalk"][1])
+    h0, h1 = trk.s_ctrl(zones["hill"][0]), trk.s_ctrl(zones["hill"][1])
+    c0, c1 = trk.s_ctrl(zones["causeway"][0]), trk.s_ctrl(zones["causeway"][1])
+    for st in trk.stations:
+        st["bw"] = _zone(st["s"], bw0, bw1, 20.0, total)
+        st["hill"] = _zone(st["s"], h0, h1, 30.0, total)
+        st["cw"] = _zone(st["s"], c0, c1, 22.0, total)
 
-    def zone_fn(name: str, ramp: float):
-        s0, s1 = trk.s_ctrl(zones[name][0]), trk.s_ctrl(zones[name][1])
-        return lambda s: _zone(s, s0, s1, ramp, total)
+    # 1. Asphalt track road + crisp dashed center & solid edge lines + sculpted curbs
+    _add_strip(g, trk, lambda st: _pt(st, -st["road_width"] * 0.5), lambda st: _pt(st, st["road_width"] * 0.5), "MAT_Road", u_scale=0.18, v_scale=0.18)
+    _add_strip(g, trk, lambda st: _pt(st, -0.14, 0.036), lambda st: _pt(st, 0.14, 0.036), "MAT_LineWhite",
+               mat_fn=lambda i, _st: "MAT_LineWhite" if (i % 6) < 3 else "MAT_Road")
+    for sd in (-1.0, 1.0):
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 - 0.36), 0.035),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 - 0.08), 0.035),
+                   "MAT_LineWhite", flip=(sd < 0))
+        # Raised colorful coastal curbs
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5), 0.08),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.55), 0.08),
+                   "MAT_CurbRed",
+                   mat_fn=lambda i, _st: "MAT_CurbRed" if (i % 4) < 2 else "MAT_CurbCream",
+                   flip=(sd < 0))
+        # Wood boardwalk / sandy coastal shoulder
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.55), 0.02),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"]), 0.0),
+                   "MAT_Sand",
+                   mat_fn=lambda _i, st: "MAT_Wood" if st["bw"] > 0.4 or st["cw"] > 0.4 else "MAT_Sand",
+                   u_scale=0.22, v_scale=0.22, flip=(sd < 0))
+        # Wide sweeping coastal embankments into beach / grassy hills / seawall
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"]), 0.0),
+                   lambda st, s=sd: Vector((st["pos_b"].x + _flat_right(st).x * s * (st["road_width"] * 0.5 + st["shoulder_width"] + (18.0 if st["cw"] < 0.4 else 1.2)),
+                                            st["pos_b"].y + _flat_right(st).y * s * (st["road_width"] * 0.5 + st["shoulder_width"] + (18.0 if st["cw"] < 0.4 else 1.2)),
+                                            SEA_LEVEL - 0.6 if st["cw"] > 0.4 else SEA_LEVEL + 0.05)),
+                   "MAT_Sand",
+                   mat_fn=lambda _i, st: "MAT_Concrete" if st["cw"] > 0.4 else ("MAT_Grass" if st["hill"] > 0.4 else "MAT_Sand"),
+                   u_scale=0.06, v_scale=0.06, flip=(sd < 0))
 
-    causeway = zone_fn("causeway", 16.0)
-    boardwalk = zone_fn("boardwalk", 12.0)
-    hill = zone_fn("hill", 24.0)
+    # 2. Vast clean ocean surface disc (`MAT_Water_Seaside` replaced by custom GLSL shader in client!)
+    R_SEA = 720.0
+    segs_sea = 64
+    c_sea = g.vert((0.0, 0.0, SEA_LEVEL))
+    ring = [g.vert((math.cos(2 * math.pi * i / segs_sea) * R_SEA, math.sin(2 * math.pi * i / segs_sea) * R_SEA, SEA_LEVEL)) for i in range(segs_sea)]
+    for i in range(segs_sea):
+        g.face((c_sea, ring[i], ring[(i + 1) % segs_sea]), "MAT_Water", [(0.5, 0.5), (0, 0), (1, 0)])
 
-    def h(st):
-        return st["road_width"] * 0.5
+    # 3. Gorgeous Lighthouse Island inside the turquoise bay!
+    _add_coastal_island(g, -48.0, -8.0, 26.0, 21.0, 5.2, 1.2)
+    lh = Vector((-50.0, -6.0, 5.0))
+    g.revolve_z([(4.8, 0.0), (4.0, 3.0), (3.1, 14.0), (2.4, 22.0), (2.9, 22.8), (2.9, 23.8)], 20, "MAT_Lighthouse", center=(lh.x, lh.y, lh.z), explicit_uv=True, v_repeat=1.5)
+    g.revolve_z([(2.1, 23.8), (2.1, 27.0)], 16, "MAT_WarmBulb", center=(lh.x, lh.y, lh.z))
+    g.revolve_z([(3.2, 27.0), (1.8, 29.2), (0.15, 30.8)], 16, "MAT_Coral", center=(lh.x, lh.y, lh.z), cap_bottom=True)
+    _add_villa(g, Vector((-39.0, -12.0, 4.4)), 0.8, 8.5, 6.2, 4.6, "MAT_AwningTeal")
 
-    for st in trk.st:
-        s = st["s"]
-        cw = causeway(s)
-        st["cw"] = cw
-        st["bw"] = boardwalk(s)
-        st["hill"] = hill(s)
-        st["apron"] = (8.2 + 2.4 * math.sin(s * 0.019) + 1.5 * math.sin(s * 0.043 + 1.3)) * (1.0 - cw) + 0.95 * cw
-        st["drop"] = 1.25 * (1.0 - cw)
+    # Extra scenic sandy cays & distant horizon mountain islands (NO flat empty horizon!)
+    _add_coastal_island(g, 38.0, 18.0, 18.0, 14.0, 3.2, 2.7)
+    _add_coastal_island(g, 15.0, 56.0, 12.0, 9.0, 2.4, 4.1)
+    for cx, cy, rx, ry, h, sd in (
+        (-360.0, 180.0, 115.0, 82.0, 58.0, 0.5),
+        (-140.0, 360.0, 130.0, 86.0, 68.0, 1.3),
+        (180.0, 340.0, 140.0, 95.0, 62.0, 2.4),
+        (370.0, 90.0, 120.0, 78.0, 54.0, 3.7),
+        (310.0, -290.0, 135.0, 92.0, 48.0, 4.5),
+        (-280.0, -320.0, 125.0, 88.0, 50.0, 5.2),
+        (-420.0, -40.0, 96.0, 76.0, 42.0, 6.1),
+    ):
+        _add_coastal_island(g, cx, cy, rx, ry, h, sd)
 
-    # ---- water ------------------------------------------------------------
-    ground = MeshBuilder()
-    add_disc(ground, _blob(0.0, 0.0, 680.0, 680.0, 40, 0.0, 0.0), SEA_LEVEL - 0.03, "MAT_Palette", "water_deep")
-    lagoon = _blob(0.0, 0.0, 300.0, 252.0, 44, 0.035, 0.7)
-    add_disc(ground, lagoon, SEA_LEVEL + 0.02, "MAT_Palette", "water_shallow")
-    add_band(ground, _blob(0.0, 0.0, 304.0, 256.0, 44, 0.035, 0.7), lagoon, SEA_LEVEL + 0.035, "ocean_foam")
-    add_band(ground, _blob(0.0, 0.0, 288.0, 240.0, 44, 0.030, 1.9), _blob(0.0, 0.0, 284.0, 236.0, 44, 0.030, 1.9), SEA_LEVEL + 0.03, "water_deep")
-    # sand bars with foam
-    for (bx, by, brx, bry, seed) in [(60.0, -20.0, 22.0, 13.0, 0.4), (-45.0, 30.0, 12.0, 8.0, 2.2), (95.0, 20.0, 10.0, 7.0, 4.1)]:
-        _island(ground, bx, by, brx, bry, SEA_LEVEL + 0.25, seed)
-    ground.to_object("Ground_Or_Water", mats, collection=c_visual, recalc_normals=False)
-
-    # ---- road cross-section ----------------------------------------------
-    road = MeshBuilder()
-    add_strip(road, trk, lambda st: _pt(st, -h(st)), lambda st: _pt(st, h(st)), color="asphalt_mid")
-    for side in (-1.0, 1.0):
-        add_flat(road, trk, side, lambda st: h(st) - 0.38, lambda st: h(st) - 0.16, 0.035, 0.035, color="line_white")
-        add_flat(
-            road, trk, side, lambda st: h(st) + 0.02, lambda st: h(st) + 0.58, 0.03, 0.03,
-            color_fn=lambda st: "curb_red" if (st["index"] // 2) % 2 == 0 else "curb_white",
-            mask=lambda st: abs(st["curvature"]) > 0.0105,
-        )
-        add_flat(
-            road, trk, side, lambda st: h(st), lambda st: h(st) + hw, -0.02, -0.02,
-            color_fn=lambda st: "boardwalk_wood" if (st["bw"] > 0.5 or st["cw"] > 0.5) else "sand",
-        )
-        add_flat(
-            road, trk, side, lambda st: h(st) + hw, lambda st: h(st) + hw + st["apron"],
-            -0.02, lambda st: -0.02 - st["drop"],
-            color_fn=lambda st: "boardwalk_wood" if st["cw"] > 0.5 else ("seaside_grass" if st["hill"] > 0.5 else "sand"),
-        )
-
-        def e_outer(st, sd=side):
-            return _pt(st, sd * (h(st) + hw + st["apron"]), -0.02 - st["drop"])
-
-        def bank_mid(st, sd=side):
-            e = e_outer(st, sd)
-            z = _lerp(max(SEA_LEVEL, e.z - 2.6), e.z - 0.5, st["cw"])
-            return Vector((e.x, e.y, z)) + _flat_right(st) * (sd * 1.4 * (1.0 - st["cw"]))
-
-        def bank_bot(st, sd=side):
-            e = e_outer(st, sd)
-            z = _lerp(SEA_LEVEL, e.z - 0.5, st["cw"])
-            return Vector((e.x, e.y, z)) + _flat_right(st) * (sd * 3.2 * (1.0 - st["cw"]))
-
-        add_side(
-            road, trk, side, e_outer, bank_mid,
-            color_fn=lambda st: "wood_dark" if st["cw"] > 0.5 else ("grass_dark" if st["hill"] > 0.5 else "sand"),
-        )
-        add_side(
-            road, trk, side, bank_mid, bank_bot,
-            color_fn=lambda st: "asphalt_light" if st["pos_b"].z - SEA_LEVEL > 4.6 else "shoulder_sand",
-            mask=lambda st: st["cw"] < 0.97,
-        )
-        # foam line where the beach meets the lagoon
-        add_side(
-            road, trk, side, bank_bot,
-            lambda st, sd=side: Vector((bank_bot(st, sd).x, bank_bot(st, sd).y, SEA_LEVEL + 0.03)) + _flat_right(st) * (sd * 1.4),
-            color="ocean_foam",
-            mask=lambda st: st["cw"] < 0.9,
-        )
-    # dashed centre line
-    add_strip(
-        road, trk, lambda st: _pt(st, -0.09, 0.035), lambda st: _pt(st, 0.09, 0.035),
-        color="line_white", mask=lambda st: (st["index"] // 2) % 2 == 0,
-    )
-    # causeway deck underside
-    add_strip(
-        road, trk,
-        lambda st: _pt(st, h(st) + hw + st["apron"], -0.52),
-        lambda st: _pt(st, -(h(st) + hw + st["apron"]), -0.52),
-        color="wood_dark", mask=lambda st: st["cw"] > 0.5,
-    )
-    for st in plan["box_marks"]:
-        add_box_group_mark(road, st, "MAT_Palette", "line_white")
-    road.to_object("Road_Surface", mats, collection=c_visual, recalc_normals=False)
-
-    # ---- causeway rails + piers ------------------------------------------
-    lm = MeshBuilder()
-    rail_posts = []
-    for st in trk.st:
-        if st["cw"] < 0.6:
-            rail_posts = []
-            continue
-        edge = h(st) + hw + st["apron"] - 0.12
-        rail_posts.append((st, edge))
-        if st["index"] % 2 == 0:
-            for side in (-1.0, 1.0):
-                foot = _pt(st, side * edge, 0.0)
-                lm.add_bar(foot, foot + st["up_b"] * 1.05, 0.06, "MAT_Palette", "sail_white")
-                lm.add_box((foot.x, foot.y, foot.z + 1.12), (0.09, 0.09, 0.07), "MAT_Palette", "roof_coral")
-        if len(rail_posts) >= 2 and st["index"] % 2 == 0:
-            (st0, e0), (st1, e1) = rail_posts[-2], rail_posts[-1]
-            for side in (-1.0, 1.0):
-                a0 = _pt(st0, side * e0, 1.0)
-                a1 = _pt(st1, side * e1, 1.0)
-                lm.add_bar(a0, a1, 0.045, "MAT_Emissive_Trim")
-                b0 = _pt(st0, side * e0, 0.55)
-                b1 = _pt(st1, side * e1, 0.55)
-                lm.add_bar(b0, b1, 0.035, "MAT_Palette", "sail_white")
-    # piers under the deck
-    for st in trk.st:
-        if st["cw"] < 0.85 or st["index"] % 6 != 0:
-            continue
-        edge = h(st) + hw + st["apron"] - 1.6
-        top = st["pos_b"].z - 0.5
-        rh = _flat_right(st)
-        for side in (-1.0, 1.0):
-            p = st["pos_b"] + rh * (side * edge)
-            lm.add_bar((p.x, p.y, SEA_LEVEL - 0.2), (p.x, p.y, top), 0.32, "MAT_Palette", "wood_dark")
-            lm.add_box((p.x, p.y, SEA_LEVEL + 0.12), (0.62, 0.62, 0.12), "MAT_Palette", "ocean_foam")
-        lm.add_bar(
-            (st["pos_b"] - rh * (edge + 0.5)).to_tuple()[:2] + (top - 0.15,),
-            (st["pos_b"] + rh * (edge + 0.5)).to_tuple()[:2] + (top - 0.15,),
-            0.20, "MAT_Palette", "wood_brown",
-        )
-    lm.to_object("Causeway_Structure", mats, collection=c_visual, recalc_normals=False)
-
-    # ---- landmarks --------------------------------------------------------
-    g = Geo()
-    # lighthouse on its own islet in the lagoon
-    lx, ly = -70.0, 12.0
-    isle = MeshBuilder()
-    _island(isle, lx, ly, 19.0, 16.0, SEA_LEVEL + 0.55, 1.1, n=16)
-    isle.to_object("Lighthouse_Islet", mats, collection=c_visual, recalc_normals=False)
-    base_z = SEA_LEVEL + 0.8
-    g.ellipsoid((lx, ly, base_z + 0.2), (6.2, 5.4, 1.5), 10, 4, "MAT_Palette", "shadow_slate")
-    g.ellipsoid((lx + 4.2, ly - 2.0, base_z + 0.1), (2.6, 2.2, 1.0), 8, 3, "MAT_Palette", "building_mid")
-    bands = [("sail_white", 2.7, 2.45), ("roof_coral", 2.45, 2.2), ("sail_white", 2.2, 1.98), ("roof_coral", 1.98, 1.78), ("sail_white", 1.78, 1.62)]
-    z = base_z + 1.0
-    for col, r0, r1 in bands:
-        g.tube([(lx, ly, z), (lx, ly, z + 2.6)], [r0, r1], segments=10, color=col)
-        z += 2.6
-    g.disc((lx, ly, z + 0.12), (0, 0, 1), 2.35, 0.24, 12, "MAT_Palette", "metal_dark_steel")
-    g.torus((lx, ly, z + 0.75), (0, 0, 1), 2.2, 0.05, 12, 4, "MAT_Palette", "sail_white")
-    for k in range(6):
-        a = 2.0 * math.pi * k / 6
-        g.bar((lx + 2.2 * math.cos(a), ly + 2.2 * math.sin(a), z + 0.2), (lx + 2.2 * math.cos(a), ly + 2.2 * math.sin(a), z + 0.78), 0.04, "MAT_Palette", "sail_white")
-    g.tube([(lx, ly, z + 0.25), (lx, ly, z + 2.0)], 1.32, segments=8, material="MAT_Emissive_Trim")
-    g.disc((lx, ly, z + 2.55), (0, 0, 1), 1.75, 1.15, 10, "MAT_Palette", "roof_coral", radius_top=0.12)
-    g.bar((lx, ly, z + 3.1), (lx, ly, z + 4.0), 0.05, "MAT_Palette", "metal_dark_steel")
-    # keeper's cottage next to the tower (gable roof added onto deco below)
-    g.box((lx + 7.5, ly + 1.5, base_z + 1.5), (2.6, 2.0, 1.5), "MAT_Palette", "sail_white")
-    g.box((lx + 7.5, ly - 0.52, base_z + 1.1), (0.45, 0.05, 0.9), "MAT_Palette", "wood_dark")
-
-    # jetty from the start straight towards the lighthouse
-    st_j = trk.at_ctrl(1.0)
-    rh = _flat_right(st_j)
-    th = _flat_tangent(st_j)
-    start = st_j["pos_b"] + rh * (h(st_j) + hw + st_j["apron"] - 1.5)
-    deck_z = start.z - 1.25
-    basis = (rh, th, Vector((0, 0, 1)))
-    for k in range(5):
-        c = start + rh * (2.0 + k * 4.0)
-        g.oriented_box(Vector((c.x, c.y, deck_z)), basis, (2.05, 1.6, 0.12), "MAT_Palette", "boardwalk_wood" if k % 2 == 0 else "wood_brown")
-        for sgn in (-1.0, 1.0):
-            p = c + th * (sgn * 1.45)
-            g.bar((p.x, p.y, SEA_LEVEL - 0.3), (p.x, p.y, deck_z + 0.55), 0.11, "MAT_Palette", "wood_dark")
-    end = start + rh * 22.0
-    g.oriented_box(Vector((end.x, end.y, deck_z)), basis, (2.6, 3.4, 0.12), "MAT_Palette", "boardwalk_wood")
-    for sx in (-2.2, 2.2):
-        for sy in (-3.0, 3.0):
-            p = end + rh * sx + th * sy
-            g.bar((p.x, p.y, SEA_LEVEL - 0.3), (p.x, p.y, deck_z + 0.6), 0.12, "MAT_Palette", "wood_dark")
-    # small pavilion at the end of the jetty (gable roof added onto deco below)
-    for sx in (-1.8, 1.8):
-        for sy in (-2.4, 2.4):
-            p = end + rh * sx + th * sy
-            g.bar((p.x, p.y, deck_z), (p.x, p.y, deck_z + 2.6), 0.09, "MAT_Palette", "sail_white")
-    g.to_object("Theme_Landmarks", mats, collection=c_visual)
-
-    # ---- beach huts, flags, umbrella rows (static, merged scenery) --------
-    deco = MeshBuilder()
-    # proper flat-based gable roofs for the keeper's cottage & jetty pavilion
-    add_roof(
-        deco, (lx + 7.5, ly + 1.5, base_z + 3.0),
-        Vector((0, 1, 0)), Vector((-1, 0, 0)), Vector((0, 0, 1)),
-        2.35, 2.95, 1.35, "MAT_Palette", "roof_coral",
-    )
-    add_roof(
-        deco, (end.x, end.y, deck_z + 2.6),
-        rh, th, Vector((0, 0, 1)),
-        2.45, 3.15, 1.35, "MAT_Palette", "roof_coral",
-    )
-    hut_colors = ["roof_coral", "team_sky", "team_sun_yellow", "team_mint_green", "sail_white", "team_pink"]
-    for row_idx, (k0, k1, side, count) in enumerate([(-0.9, 1.9, -1.0, 5), (0.6, 2.4, 1.0, 3)]):
-        for i in range(count):
-            st = trk.at_ctrl(_lerp(k0, k1, i / max(1, count - 1)))
-            d = side * (h(st) + hw + 5.6 + 0.9 * ((i + row_idx) % 2))
-            c = _pt(st, d, -0.75)
-            rh = _flat_right(st)
-            th = _flat_tangent(st)
-            up = Vector((0, 0, 1))
-            b = (rh, th, up)
-            col = hut_colors[(i + row_idx * 2) % len(hut_colors)]
-            deco.add_oriented_box(c + up * 1.15, b, (1.25, 1.35, 1.15), "MAT_Palette", col)
-            add_roof(deco, c + up * 2.3, -th, rh, up, 1.55, 1.45, 0.85, "MAT_Palette", "sail_white" if i % 2 == 0 else "roof_coral")
-            deco.add_oriented_box(c + up * 0.95 - rh * (side * 1.27), b, (0.04, 0.42, 0.85), "MAT_Palette", "wood_dark")
-            deco.add_oriented_box(c + up * 1.55 - rh * (side * 1.27) + th * 0.75, b, (0.04, 0.22, 0.22), "MAT_Palette", "ocean_foam")
-    # pennant strings over the start straight
-    for k in (-0.8, 0.2, 1.2, 2.2):
+    # 4. Mediterranean Boardwalk Village lining start/finish & beach straights!
+    village_spots = [
+        (-1.2, -1.0, 14.5, 9.5, 7.2, 7.5, "MAT_AwningCoral"),
+        (-0.5, -1.0, 15.0, 10.5, 7.8, 9.2, "MAT_AwningTeal"),
+        (0.25, -1.0, 14.0, 9.0, 7.0, 6.8, "MAT_AwningCoral"),
+        (0.95, -1.0, 14.8, 11.0, 8.0, 10.0, "MAT_AwningTeal"),
+        (1.65, -1.0, 14.2, 8.8, 6.8, 7.0, "MAT_AwningCoral"),
+        (2.4, -1.0, 14.6, 10.0, 7.5, 8.4, "MAT_AwningTeal"),
+        (3.1, -1.0, 15.2, 9.5, 7.2, 7.2, "MAT_AwningCoral"),
+        (4.8, -1.0, 16.0, 9.0, 7.0, 7.8, "MAT_AwningTeal"),
+        (6.4, -1.0, 16.5, 10.0, 7.6, 8.5, "MAT_AwningCoral"),
+        (8.2, -1.0, 16.0, 9.5, 7.2, 7.2, "MAT_AwningTeal"),
+        (10.0, -1.0, 15.5, 10.2, 7.5, 8.2, "MAT_AwningCoral"),
+        (11.8, -1.0, 15.5, 9.0, 7.0, 6.8, "MAT_AwningTeal"),
+    ]
+    for k, side, extra, w, d, h, am in village_spots:
         st = trk.at_ctrl(k)
-        a = _pt(st, -(h(st) + hw - 0.3), 0.0)
-        b = _pt(st, (h(st) + hw - 0.3), 0.0)
-        for side_pt in (a, b):
-            deco.add_bar(side_pt, side_pt + Vector((0, 0, 5.2)), 0.07, "MAT_Palette", "sail_white")
-        n_flags = 13
-        prev = None
-        for i in range(n_flags + 1):
-            t = i / n_flags
-            p = a.lerp(b, t) + Vector((0, 0, 5.1 - 1.1 * math.sin(math.pi * t)))
-            if prev is not None:
-                deco.add_bar(prev, p, 0.02, "MAT_Palette", "sail_white")
-            if 0 < i < n_flags:
-                col = ["team_red", "team_sun_yellow", "team_cyan", "team_mint_green", "team_vivid_orange"][i % 5]
-                deco.add_bar(p, p + Vector((0, 0, -0.55)), 0.11, "MAT_Palette", col)
-            prev = p
-    # windsocks at the crosswind zones
-    for (k, zone_len, force) in spec["crosswinds"]:
-        s_c = trk.s_ctrl(k)
-        for ds in (-zone_len * 0.42, 0.0, zone_len * 0.42):
-            st = trk.at(s_c + ds)
-            side = -1.0 if force > 0 else 1.0
-            foot = _pt(st, side * (h(st) + hw - 0.5), 0.0)
-            deco.add_bar(foot, foot + Vector((0, 0, 4.2)), 0.07, "MAT_Palette", "sail_white")
-            top = foot + Vector((0, 0, 4.1))
-            wdir = _flat_right(st) * (1.0 if force > 0 else -1.0)
-            deco.add_bar(top, top + wdir * 1.6 + Vector((0, 0, -0.25)), 0.20, "MAT_Palette", "team_vivid_orange")
-            deco.add_bar(top + wdir * 1.6 + Vector((0, 0, -0.25)), top + wdir * 2.4 + Vector((0, 0, -0.45)), 0.13, "MAT_Palette", "sail_white")
-    # buoys + channel markers in the lagoon
-    for (bx, by) in [(150.0, -20.0), (-190.0, 40.0), (20.0, 175.0), (-20.0, -178.0), (150.0, 150.0), (-150.0, -150.0)]:
-        deco.add_bar((bx, by, SEA_LEVEL - 0.2), (bx, by, SEA_LEVEL + 1.3), 0.22, "MAT_Palette", "team_red" if (int(bx) % 2 == 0) else "team_sun_yellow")
-        deco.add_box((bx, by, SEA_LEVEL + 1.45), (0.3, 0.3, 0.2), "MAT_Palette", "sail_white")
-    deco.to_object("Beach_Scenery", mats, collection=c_visual, recalc_normals=False)
+        rh = _flat_right(st)
+        dist = st["road_width"] * 0.5 + st["shoulder_width"] + extra
+        pos = Vector((st["pos_b"].x + rh.x * side * dist, st["pos_b"].y + rh.y * side * dist, max(SEA_LEVEL + 0.1, st["pos_b"].z - 0.8)))
+        rot = _face_dir(-rh.x * side, -rh.y * side)
+        _add_villa(g, pos, rot, w, d, h, am)
+
+    # 5. Boardwalk Pier + Striped Open Gazebo Pavilion + GIANT FERRIS WHEEL!
+    st_pier = trk.at_ctrl(0.8)
+    rh_p = _flat_right(st_pier)
+    pier_base = Vector((st_pier["pos_b"].x + rh_p.x * 10.5, st_pier["pos_b"].y + rh_p.y * 10.5, SEA_LEVEL))
+    _add_pier_and_gazebo(g, pier_base, rh_p)
+    st_fw = trk.at_ctrl(1.9)
+    rh_fw = _flat_right(st_fw)
+    _add_ferris_wheel(g, Vector((st_fw["pos_b"].x - rh_fw.x * 36.0, st_fw["pos_b"].y - rh_fw.y * 36.0, SEA_LEVEL + 0.6)), _face_dir(rh_fw.x, rh_fw.y))
+
+    # 6. Seaside Custom AI Billboards!
+    for k, side, mat in ((0.45, 1.0, "MAT_BbResort"), (2.8, 1.0, "MAT_BbSurf"), (9.4, -1.0, "MAT_BbResort"), (15.8, -1.0, "MAT_BbSurf")):
+        st = trk.at_ctrl(k)
+        rh = _flat_right(st)
+        pos = st["pos_b"] + rh * (side * (st["road_width"] * 0.5 + st["shoulder_width"] + 5.8))
+        _add_seaside_billboard(g, pos, _face_dir(-rh.x * side, -rh.y * side), mat)
+
+    # 7. Festive overhead string-lights & colorful bunting across the boardwalk straight!
+    for k in (-0.5, 0.7, 1.8, 3.0):
+        st = trk.at_ctrl(k)
+        hw = st["road_width"] * 0.5 + st["shoulder_width"] + 1.4
+        rh = _flat_right(st)
+        for sd in (-1.0, 1.0):
+            g.tube([st["pos_b"] + rh * (sd * hw) + Vector((0, 0, -0.2)), st["pos_b"] + rh * (sd * hw) + Vector((0, 0, 7.6))], 0.14, 6, "MAT_Wood")
+        for s_i in range(9):
+            t0 = s_i / 9.0
+            t1 = (s_i + 1) / 9.0
+            d0, d1 = -hw + 2 * hw * t0, -hw + 2 * hw * t1
+            z0 = 7.4 - 1.15 * math.sin(t0 * math.pi)
+            z1 = 7.4 - 1.15 * math.sin(t1 * math.pi)
+            p0 = st["pos_b"] + rh * d0 + Vector((0, 0, z0))
+            p1 = st["pos_b"] + rh * d1 + Vector((0, 0, z1))
+            g.tube([p0, p1], 0.04, 4, "MAT_Steel")
+            fm = ("MAT_Coral", "MAT_Yellow", "MAT_Teal", "MAT_Pink")[s_i % 4]
+            pm = (p0 + p1) * 0.5
+            g.tri(p0, p1, pm + Vector((0, 0, -0.68)), fm)
+            if s_i % 2 == 0:
+                g.sphere(pm + Vector((0, 0, -0.10)), 0.14, 0.14, 0.14, "MAT_WarmBulb", segs=8, rings=6)
+
+    # 8. Start/Finish Grand Arch + Boost Pads + Ramps
+    _add_start_arch(g, trk.at(0.0), "seaside")
+    _add_boost_and_ramps(g, plan)
+
+    g.to_object("Track_Seaside_Visual", mats, collection=c_visual, recalc_normals=False)
 
 
 # ===========================================================================
-# Theme: neon city
+# NEON CITY scenery builders
 # ===========================================================================
+
+
+def _add_skyscraper(
+    g: pk.PbrGeo,
+    cx: float,
+    cy: float,
+    w: float,
+    d: float,
+    h: float,
+    rot_z: float,
+    facade_mat: str,
+    trim_mat: str,
+    *,
+    has_spire: bool = False,
+    has_billboard: bool = False,
+    has_blade_sign: bool = False,
+) -> None:
+    """Multi-tiered stylized rain-slick glass skyscraper with glowing setbacks & crowns."""
+    # Main tower shaft with crisp mapped window facade
+    g.box((cx, cy, h * 0.5), (w * 0.5, d * 0.5, h * 0.5), "MAT_Steel", side_mat=facade_mat, top_mat="MAT_Steel", rot_z=rot_z, uv_scale=0.055)
+    # Glowing crown parapet halo band
+    g.beveled_box((cx, cy, h - 0.6), (w * 0.52, d * 0.52, 0.45), trim_mat, bevel=0.08, rot_z=rot_z)
+    # Setback upper penthouse tier
+    uw, ud, uh = w * 0.68, d * 0.68, max(8.0, h * 0.24)
+    g.box((cx, cy, h + uh * 0.5), (uw * 0.5, ud * 0.5, uh * 0.5), "MAT_Steel", side_mat=facade_mat, top_mat="MAT_Steel", rot_z=rot_z, uv_scale=0.065)
+    g.beveled_box((cx, cy, h + uh + 0.3), (uw * 0.52, ud * 0.52, 0.38), trim_mat, bevel=0.08, rot_z=rot_z)
+    if has_spire:
+        g.tube([(cx, cy, h + uh), (cx, cy, h + uh + 16.0)], [0.85, 0.22], 8, "MAT_Steel")
+        g.sphere((cx, cy, h + uh + 16.5), 0.72, 0.72, 0.72, "MAT_Beacon", segs=8, rings=6)
+    czr, szr = math.cos(rot_z), math.sin(rot_z)
+
+    def _p(x, y, z):
+        return Vector((cx + x * czr - y * szr, cy + x * szr + y * czr, z))
+
+    if has_billboard:
+        z_bb = h * 0.62
+        g.quad(_p(-w * 0.42, -d * 0.52, z_bb - 5.2), _p(w * 0.42, -d * 0.52, z_bb - 5.2),
+               _p(w * 0.42, -d * 0.52, z_bb + 5.2), _p(-w * 0.42, -d * 0.52, z_bb + 5.2), "MAT_BbCyber", [(0, 0), (1, 0), (1, 1), (0, 1)])
+    if has_blade_sign:
+        z_bs = h * 0.48
+        g.quad(_p(w * 0.5 + 0.8, -0.35, z_bs - 6.0), _p(w * 0.5 + 4.8, -0.35, z_bs - 6.0),
+               _p(w * 0.5 + 4.8, -0.35, z_bs + 6.0), _p(w * 0.5 + 0.8, -0.35, z_bs + 6.0), "MAT_NeonSign", [(0, 0), (1, 0), (1, 1), (0, 1)])
+        g.quad(_p(w * 0.5 + 4.8, 0.35, z_bs - 6.0), _p(w * 0.5 + 0.8, 0.35, z_bs - 6.0),
+               _p(w * 0.5 + 0.8, 0.35, z_bs + 6.0), _p(w * 0.5 + 4.8, 0.35, z_bs + 6.0), "MAT_NeonSign", [(0, 0), (1, 0), (1, 1), (0, 1)])
+
+
+def _add_neon_arch_ring(g: pk.PbrGeo, st: dict, mat_ring: str) -> None:
+    """Glowing arched holographic checkpoint ring framing the overpass!"""
+    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 0.8
+    rh = _flat_right(st)
+    pts = []
+    for k in range(13):
+        a = math.pi * k / 12.0
+        d = math.cos(a) * hw
+        z = math.sin(a) * (hw * 0.92) + 0.4
+        pts.append(st["pos_b"] + rh * d + Vector((0, 0, z)))
+    g.tube(pts, 0.34, 8, mat_ring)
 
 
 def build_neon(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> None:
-    hw = spec["shoulder"]
-    total = trk.total
+    g = pk.PbrGeo(default_box_uv=0.08)
     LANE = 5.4
-    DECK_DROP = 0.62
-    BARRIER = 0.92
-    BARRIER_W = 0.30
 
-    def h(st):
-        return st["road_width"] * 0.5
-
-    def d_out(st):
-        return h(st) + hw + LANE
-
-    def deck_half(st):
-        return d_out(st) + BARRIER_W
-
-    # ---- ground: night asphalt, glowing street grid, dark city blocks -----
-    ground = MeshBuilder()
-    add_disc(ground, _blob(0.0, 0.0, 700.0, 700.0, 40, 0.0, 0.0), -0.02, "MAT_Palette", "night_asphalt")
-    block = 46.0
-    pitch = 62.0
-    for ix in range(-5, 6):
-        for iy in range(-4, 5):
-            cx, cy = ix * pitch + 8.0, iy * pitch + 4.0
-            if math.hypot(cx, cy) > 380.0:
-                continue
-            ground.add_box((cx, cy, 0.12), (block * 0.5, block * 0.5, 0.12), "MAT_Palette", "building_dark" if (ix + iy) % 2 == 0 else "shadow_slate")
-    for ix in range(-5, 7):
-        gx = ix * pitch - 23.0
-        ground.add_box((gx, 0.0, 0.05), (0.30, 300.0, 0.05), "MAT_Emissive_Trim" if ix % 2 == 0 else "MAT_Emissive_Pink")
-    for iy in range(-4, 6):
-        gy = iy * pitch - 27.0
-        ground.add_box((0.0, gy, 0.05), (340.0, 0.30, 0.05), "MAT_Emissive_Amber" if iy % 2 == 0 else "MAT_Emissive_Trim")
-    ground.to_object("Ground_Or_Water", mats, collection=c_visual, recalc_normals=False)
-
-    # ---- deck cross-section ----------------------------------------------
-    road = MeshBuilder()
-    add_strip(road, trk, lambda st: _pt(st, -h(st)), lambda st: _pt(st, h(st)), color="night_asphalt")
-    for side in (-1.0, 1.0):
-        add_flat(road, trk, side, lambda st: h(st) - 0.32, lambda st: h(st) - 0.12, 0.035, 0.035, color="line_white")
-        add_flat(road, trk, side, lambda st: h(st) - 0.60, lambda st: h(st) - 0.42, 0.04, 0.04, material="MAT_Emissive_Trim")
-        add_flat(road, trk, side, lambda st: h(st) - 0.78, lambda st: h(st) - 0.70, 0.04, 0.04, material="MAT_Emissive_Amber")
-        add_flat(
-            road, trk, side, lambda st: h(st) + 0.02, lambda st: h(st) + 0.52, 0.03, 0.03,
-            color_fn=lambda st: "curb_red" if (st["index"] // 2) % 2 == 0 else "curb_white",
-            mask=lambda st: abs(st["curvature"]) > 0.0105,
-        )
-        add_flat(road, trk, side, lambda st: h(st), lambda st: h(st) + hw, -0.02, -0.02, color="building_mid")
-        add_flat(road, trk, side, lambda st: h(st) + hw, d_out, -0.02, -0.02, color="asphalt_dark")
-        add_flat(road, trk, side, lambda st: h(st) + hw + 0.06, lambda st: h(st) + hw + 0.24, 0.02, 0.02, material="MAT_Emissive_Amber")
-        add_flat(
-            road, trk, side, lambda st: h(st) + hw + LANE * 0.5 - 0.08, lambda st: h(st) + hw + LANE * 0.5 + 0.08, 0.03, 0.03,
-            color="line_white", mask=lambda st: (st["index"] // 2) % 2 == 0,
-        )
-        # barrier: inner face, glowing top, outer face
-        add_wall(road, trk, side, d_out, -0.02, BARRIER, False, color="building_dark")
-        add_flat(road, trk, side, d_out, lambda st: d_out(st) + BARRIER_W, BARRIER, BARRIER, color="metal_dark_steel")
-        add_flat(
-            road, trk, side, lambda st: d_out(st) + 0.06, lambda st: d_out(st) + BARRIER_W - 0.06, BARRIER + 0.02, BARRIER + 0.02,
-            material="MAT_Emissive_Trim" if side > 0 else "MAT_Emissive_Pink",
-        )
-        add_wall(road, trk, side, lambda st: d_out(st) + BARRIER_W, -DECK_DROP, BARRIER, True, color="building_dark")
-    add_strip(
-        road, trk, lambda st: _pt(st, -0.09, 0.035), lambda st: _pt(st, 0.09, 0.035),
-        color="line_white", mask=lambda st: (st["index"] // 2) % 2 == 0,
-    )
-    add_strip(
-        road, trk,
-        lambda st: _pt(st, deck_half(st), -DECK_DROP),
-        lambda st: _pt(st, -deck_half(st), -DECK_DROP),
-        color="building_dark",
-    )
-    for st in plan["box_marks"]:
-        add_box_group_mark(road, st, "MAT_Emissive_Trim", None)
-    road.to_object("Road_Surface", mats, collection=c_visual, recalc_normals=False)
-
-    # ---- pillars, crossbeams, flyover arch --------------------------------
-    lm = MeshBuilder()
-    g = Geo()
-    neon_mats = ["MAT_Emissive_Trim", "MAT_Emissive_Pink", "MAT_Emissive_Amber"]
-    pillar_step = 12
-    for st in trk.st:
-        if st["index"] % pillar_step != 0:
-            continue
-        pos = st["pos_b"]
-        top_z = pos.z - DECK_DROP
-        if top_z <= 0.6:
+    # 1. Wet rain-slick asphalt road + glowing lane edges + steel guardrails + viaduct slab!
+    _add_strip(g, trk, lambda st: _pt(st, -st["road_width"] * 0.5), lambda st: _pt(st, st["road_width"] * 0.5), "MAT_Road", u_scale=0.22, v_scale=0.22)
+    _add_strip(g, trk, lambda st: _pt(st, -0.14, 0.036), lambda st: _pt(st, 0.14, 0.036), "MAT_LineWhite",
+               mat_fn=lambda i, _st: "MAT_LineWhite" if (i % 6) < 3 else "MAT_Road")
+    for sd, nmat in ((-1.0, "MAT_NeonCyan"), (1.0, "MAT_NeonPink")):
+        # Glowing curb light strip
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5), 0.05),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.38), 0.05),
+                   nmat, flip=(sd < 0))
+        # Parallel service lane shoulder deck (used by cruising traffic cars!)
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.38), 0.01),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), 0.0),
+                   "MAT_Concrete", u_scale=0.14, v_scale=0.14, flip=(sd < 0))
+        # Steel outer barrier wall + glowing neon top rail
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), 0.0),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), 1.15),
+                   "MAT_Steel", flip=(sd > 0), ensure_up=False)
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE - 0.18), 1.22),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE + 0.18), 1.22),
+                   "MAT_NeonAmber" if sd < 0 else "MAT_NeonCyan", flip=(sd < 0))
+        # Underside viaduct thickness slab skirt
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), -1.65),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), 0.0),
+                   "MAT_Concrete", flip=(sd > 0), ensure_up=False)
+    # Underside soffit + glowing underside trim stripe
+    _add_strip(g, trk,
+               lambda st: _pt(st, -(st["road_width"] * 0.5 + st["shoulder_width"] + LANE), -1.65),
+               lambda st: _pt(st, (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), -1.65),
+               "MAT_Concrete", flip=True, ensure_up=False)
+    # Chunky concrete support piers every ~30 m down to city floor Z=0
+    for i in range(0, len(trk.stations), 15):
+        st = trk.stations[i]
+        p = st["pos_b"]
+        if p.z < 2.2:
             continue
         rh = _flat_right(st)
-        th = _flat_tangent(st)
-        off = deck_half(st) - 2.6
-        skip = False
-        for side in (-1.0, 1.0):
-            p = pos + rh * (side * off)
-            if trk.min_xy_dist(Vector((p.x, p.y, pos.z)), z_gap=2.5) < deck_half(st) + 2.5:
-                skip = True
-        if skip or trk.min_xy_dist(Vector((pos.x, pos.y, pos.z)), z_gap=2.5) < deck_half(st) + 2.5:
-            continue
-        for side in (-1.0, 1.0):
-            p = pos + rh * (side * off)
-            g.tube([(p.x, p.y, 0.0), (p.x, p.y, top_z)], 0.62, segments=8, color="building_mid")
-            g.tube([(p.x, p.y, 1.2), (p.x, p.y, 1.5)], 0.70, segments=8, material=neon_mats[(st["index"] // pillar_step) % 3])
-        b = (rh, th, Vector((0, 0, 1)))
-        lm.add_oriented_box(Vector((pos.x, pos.y, top_z - 0.28)), b, (deck_half(st) - 0.4, 0.55, 0.28), "MAT_Palette", "building_dark")
-    # flyover arch over the low pass
-    s_hp = trk.s_ctrl(spec["zones"]["flyover"][0])
-    span = 30.0
-    n_seg = 10
-    for side in (-1.0, 1.0):
-        pts = []
-        for i in range(n_seg + 1):
-            t = i / n_seg
-            st = trk.at(s_hp - span + 2.0 * span * t)
-            p = _pt(st, side * (deck_half(st) - 0.15), 0.0)
-            pts.append(Vector((p.x, p.y, p.z + 9.5 * math.sin(math.pi * t))))
-        g.tube(pts, 0.42, segments=6, color="metal_dark_steel")
-        g.tube([p + Vector((0, 0, 0.5)) for p in pts], 0.14, segments=4, material="MAT_Emissive_Pink" if side > 0 else "MAT_Emissive_Trim")
-        for i in range(1, n_seg):
-            p = pts[i]
-            st = trk.at(s_hp - span + 2.0 * span * (i / n_seg))
-            q = _pt(st, side * (deck_half(st) - 0.15), 0.0)
-            g.bar((q.x, q.y, q.z), p, 0.07, "MAT_Palette", "metal_steel")
-            if i % 2 == 0:
-                g.disc((p.x, p.y, p.z - 0.55), (0, 0, 1), 0.22, 0.16, 6, "MAT_Emissive_Amber")
-    # neon gantries at the checkpoints + light rings
+        for sd in (-1.0, 1.0):
+            base = Vector((p.x + rh.x * sd * 6.5, p.y + rh.y * sd * 6.5, 0.0))
+            g.beveled_box(base + Vector((0, 0, (p.z - 1.5) * 0.5)), (1.15, 1.15, (p.z - 1.5) * 0.5), "MAT_Concrete", bevel=0.14)
+        g.beveled_box(Vector((p.x, p.y, p.z - 1.95)), (8.2, 1.4, 0.65), "MAT_Steel", bevel=0.12, rot_z=_face_dir(st["tangent_b"].x, st["tangent_b"].y))
+
+    # 2. Vast patterned city ground grid (`neon_city_ground.png` + emissive!)
+    S_GND = 680.0
+    g.quad((-S_GND, -S_GND, 0.0), (S_GND, -S_GND, 0.0), (S_GND, S_GND, 0.0), (-S_GND, S_GND, 0.0),
+           "MAT_Ground", [(0, 0), (20, 0), (20, 20), (0, 20)])
+
+    # 3. Dense Multi-Tier Skyscraper Metropolis (60+ varied towers ringing the figure-8 & horizon!)
+    trim_cycle = ("MAT_NeonCyan", "MAT_NeonPink", "MAT_NeonAmber")
+    # Inner hero skyline ring (clear of highway corridor!)
+    inner_towers = [
+        (-95, -45, 22, 22, 68, 0.2), (-145, -18, 20, 24, 86, 0.0), (-118, 32, 24, 20, 58, 0.4),
+        (-75, 22, 18, 22, 74, -0.2), (82, -22, 22, 22, 78, 0.1), (124, -18, 20, 24, 92, 0.3),
+        (110, 32, 24, 18, 62, -0.3), (72, 28, 18, 20, 72, 0.0),
+    ]
+    for idx, (tx, ty, w, d, h, rz) in enumerate(inner_towers):
+        _add_skyscraper(
+            g, tx, ty, w, d, h, rz,
+            "MAT_FacadeA" if idx % 2 == 0 else "MAT_FacadeB",
+            trim_cycle[idx % 3],
+            has_spire=(idx % 2 == 0),
+            has_billboard=(idx in (0, 3, 4, 7)),
+            has_blade_sign=(idx in (1, 2, 5, 6)),
+        )
+    # Mid skyline ring (20 towers)
+    for i in range(20):
+        a = 2 * math.pi * i / 20.0
+        r = 250.0 + (i % 3) * 28.0
+        tx, ty = math.cos(a) * r, math.sin(a) * r * 0.72
+        w = 24.0 + (i % 4) * 6.0
+        d = 22.0 + ((i + 1) % 3) * 6.0
+        h = 56.0 + (i % 5) * 22.0
+        _add_skyscraper(
+            g, tx, ty, w, d, h, a * 0.5,
+            "MAT_FacadeB" if i % 2 == 0 else "MAT_FacadeA",
+            trim_cycle[i % 3],
+            has_spire=(i % 3 == 0),
+            has_billboard=(i % 4 == 0),
+            has_blade_sign=(i % 3 == 1),
+        )
+    # Outer towering horizon ring (28 megatowers!)
+    for i in range(28):
+        a = 2 * math.pi * i / 28.0 + 0.11
+        r = 390.0 + (i % 4) * 35.0
+        tx, ty = math.cos(a) * r, math.sin(a) * r * 0.85
+        w = 34.0 + (i % 3) * 10.0
+        d = 32.0 + ((i + 2) % 3) * 8.0
+        h = 95.0 + (i % 6) * 28.0
+        _add_skyscraper(
+            g, tx, ty, w, d, h, a,
+            "MAT_FacadeA" if i % 2 == 0 else "MAT_FacadeB",
+            trim_cycle[(i + 1) % 3],
+            has_spire=(i % 2 == 0),
+        )
+
+    # 4. Glowing elevated neon arch rings framing checkpoints + Start/Finish grand gantry!
     for i in range(1, spec["checkpoints"] + 1):
-        st = trk.at(total * i / (spec["checkpoints"] + 1))
-        pos = st["pos_b"]
-        rh = _flat_right(st)
-        th = _flat_tangent(st)
-        b = (rh, th, Vector((0, 0, 1)))
-        half_span = h(st) + hw + 0.15
-        for side in (-1.0, 1.0):
-            foot = pos + rh * (side * half_span)
-            lm.add_bar(foot - Vector((0, 0, 0.4)), foot + Vector((0, 0, 5.9)), 0.22, "MAT_Palette", "building_dark")
-            lm.add_bar(foot + rh * (-side * 0.30) + Vector((0, 0, 1.0)), foot + rh * (-side * 0.30) + Vector((0, 0, 5.5)), 0.05, "MAT_Emissive_Pink")
-        top = pos + Vector((0, 0, 5.9))
-        lm.add_bar(top - rh * half_span, top + rh * half_span, 0.24, "MAT_Palette", "building_dark")
-        lm.add_oriented_box(pos + Vector((0, 0, 5.35)), b, (half_span - 0.35, 0.10, 0.30), "MAT_Palette", "neon_purple_glow")
-        lm.add_oriented_box(pos + Vector((0, 0, 4.95)), b, (half_span - 0.35, 0.08, 0.06), "MAT_Emissive_Amber")
-    for k in (4.0, 11.0, 13.2, 20.6):
-        st = trk.at_ctrl(k)
-        pos = st["pos_b"]
-        rh = _flat_right(st)
-        half_span = h(st) + hw + 0.2
-        ring = []
-        for i in range(9):
-            a = math.pi * i / 8
-            p = pos + rh * (half_span * math.cos(a)) + Vector((0, 0, 0.4 + 6.4 * math.sin(a)))
-            ring.append(p)
-        g.tube(ring, 0.20, segments=5, material="MAT_Emissive_Trim" if int(k) % 2 == 0 else "MAT_Emissive_Pink")
-        g.tube([p + Vector((0, 0, -0.28)) for p in ring], 0.09, segments=4, color="building_dark")
-    # wind pylons at the crosswind zones
-    for (k, zone_len, force) in spec["crosswinds"]:
-        s_c = trk.s_ctrl(k)
-        side = -1.0 if force > 0 else 1.0
-        for ds in (-zone_len * 0.4, -zone_len * 0.13, zone_len * 0.13, zone_len * 0.4):
-            st = trk.at(s_c + ds)
-            foot = _pt(st, side * (d_out(st) - 0.55), 0.0)
-            lm.add_bar(foot, foot + Vector((0, 0, 3.4)), 0.08, "MAT_Palette", "metal_dark_steel")
-            wdir = _flat_right(st) * (1.0 if force > 0 else -1.0)
-            tip = foot + Vector((0, 0, 3.1)) + wdir * 1.5
-            lm.add_bar(foot + Vector((0, 0, 3.1)), tip, 0.07, "MAT_Emissive_Trim")
-            lm.add_bar(tip, tip - wdir * 0.5 + Vector((0, 0, 0.35)), 0.07, "MAT_Emissive_Trim")
-            lm.add_bar(tip, tip - wdir * 0.5 - Vector((0, 0, 0.35)), 0.07, "MAT_Emissive_Trim")
-    lm.to_object("Overpass_Structure", mats, collection=c_visual, recalc_normals=False)
+        st = trk.at(trk.total * i / (spec["checkpoints"] + 1))
+        _add_neon_arch_ring(g, st, "MAT_NeonCyan" if i % 2 == 1 else "MAT_NeonPink")
+    _add_start_arch(g, trk.at(0.0), "neon")
+    _add_boost_and_ramps(g, plan)
 
-    # ---- towers flanking the deck + skyline -------------------------------
-    tw = MeshBuilder()
-    tower_colors = ["building_mid", "asphalt_light", "shadow_slate", "building_dark"]
-    fracs = [0.02, 0.09, 0.16, 0.23, 0.30, 0.37, 0.44, 0.51, 0.58, 0.65, 0.72, 0.79, 0.86, 0.93]
-    placed = 0
-    for ti, frac in enumerate(fracs):
-        st = trk.at(frac * total)
-        rh = _flat_right(st)
-        th = _flat_tangent(st)
-        b = (rh, th, Vector((0, 0, 1)))
-        for side_idx, side in enumerate((-1.0, 1.0)):
-            width = 8.0 + ((ti * 3 + side_idx) % 4) * 1.6
-            depth = 8.0 + ((ti * 2 + side_idx) % 3) * 1.8
-            radius = math.hypot(width, depth) * 0.5
-            lateral = deck_half(st) + 2.6 + width * 0.5 + ((ti + side_idx) % 3) * 2.5 + (0.0 if side > 0 else 1.5)
-            c_xy = st["pos_b"] + rh * (side * lateral)
-            near = trk.min_xy_dist(c_xy, s_ref=st["s"], ds_max=60.0)
-            far = trk.min_xy_dist(c_xy, s_ref=st["s"], ds_min=60.0)
-            if near < deck_half(st) + width * 0.5 + 1.5 or far < deck_half(st) + radius + 1.5:
-                continue
-            height = max(16.0, st["pos_b"].z + 9.0) + ((ti * 5 + side_idx * 3) % 7) * 2.4
-            c = Vector((c_xy.x, c_xy.y, height * 0.5))
-            col = tower_colors[(ti * 2 + side_idx) % len(tower_colors)]
-            tw.add_oriented_box(c, b, (width * 0.5, depth * 0.5, height * 0.5), "MAT_Palette", col)
-            placed += 1
-            inward = -side
-            rows = max(3, int(height / 3.6))
-            for row in range(rows):
-                z_row = 2.6 + row * 3.4
-                if z_row > height - 1.5:
-                    break
-                for col_i in (-1, 0, 1):
-                    if (ti + row + col_i) % 4 == 0:
-                        continue
-                    c_band = Vector((c_xy.x, c_xy.y, z_row)) + rh * (inward * (width * 0.5 + 0.04)) + th * (col_i * depth * 0.26)
-                    tw.add_oriented_box(c_band, b, (0.06, depth * 0.09, 0.42), neon_mats[(ti + side_idx + row + col_i) % 3])
-            # side face windows (only the face that looks along the lap)
-            for row in range(1, rows, 2):
-                z_row = 2.6 + row * 3.4
-                if z_row > height - 1.5:
-                    break
-                c_band = Vector((c_xy.x, c_xy.y, z_row)) + th * (depth * 0.5 + 0.04) + rh * (inward * width * 0.18)
-                tw.add_oriented_box(c_band, b, (width * 0.22, 0.06, 0.42), neon_mats[(ti + row) % 3])
-            # vertical blade sign + rooftop band + street-level light strip
-            blade = Vector((c_xy.x, c_xy.y, min(height - 4.0, st["pos_b"].z + 5.0))) + rh * (inward * (width * 0.5 + 0.30)) + th * ((-1 if ti % 2 == 0 else 1) * depth * 0.36)
-            tw.add_oriented_box(blade, b, (0.16, depth * 0.11, 3.4), neon_mats[(ti + side_idx) % 3])
-            tw.add_oriented_box(Vector((c_xy.x, c_xy.y, height + 0.2)), b, (width * 0.40, depth * 0.40, 0.16), neon_mats[(ti + side_idx + 2) % 3])
-            tw.add_oriented_box(Vector((c_xy.x, c_xy.y, height + 0.9)), b, (width * 0.14, depth * 0.14, 0.55), "MAT_Palette", "metal_dark_steel")
-            tw.add_oriented_box(Vector((c_xy.x, c_xy.y, 1.15)) + rh * (inward * (width * 0.5 + 0.05)), b, (0.07, depth * 0.34, 0.14), "MAT_Emissive_Amber")
-    skyline_n = 26
-    for idx in range(skyline_n):
-        ang = 2.0 * math.pi * idx / skyline_n + 0.19
-        rx = 300.0 + 16.0 * ((idx * 3) % 4)
-        ry = 250.0 + 14.0 * ((idx * 5) % 3)
-        bx, by = rx * math.cos(ang), ry * math.sin(ang)
-        bw = 11.0 + (idx % 4) * 3.2
-        bd = 10.0 + ((idx * 2) % 3) * 2.6
-        bh = 20.0 + ((idx * 7) % 9) * 3.2
-        tw.add_box((bx, by, bh * 0.5), (bw * 0.5, bd * 0.5, bh * 0.5), "MAT_Palette", tower_colors[idx % len(tower_colors)])
-        tw.add_box((bx, by, bh + 0.35), (bw * 0.32, bd * 0.32, 0.22), neon_mats[idx % 3])
-        tw.add_box((bx, by, bh * 0.55), (bw * 0.5 + 0.12, bd * 0.16, 0.30), neon_mats[(idx + 1) % 3])
-        tw.add_box((bx, by, bh * 0.80), (bw * 0.16, bd * 0.5 + 0.12, 0.26), neon_mats[(idx + 2) % 3])
-    tw.to_object("City_Towers", mats, collection=c_visual, recalc_normals=False)
-    g.to_object("Theme_Landmarks", mats, collection=c_visual)
-    print(f"[formal] neon_city towers placed: {placed}")
+    g.to_object("Track_Neon_Visual", mats, collection=c_visual, recalc_normals=False)
 
 
 # ===========================================================================
-# Triggers and instances
+# Triggers & instances
 # ===========================================================================
 
 
 def place_triggers(trk: _Track, spec: dict, c_trig) -> dict:
-    """Create the gameplay trigger empties and return the resolved plan."""
     total = trk.total
 
     def add(name: str, trigger_type: str, st: dict, d_off: float = 0.0, extra=None):
@@ -1134,38 +994,30 @@ def place_triggers(trk: _Track, spec: dict, c_trig) -> dict:
         return ob
 
     add("START_FINISH", "START_FINISH", trk.at(0.0))
-    n_cp = spec["checkpoints"]
-    for idx in range(1, n_cp + 1):
-        add(f"CHECKPOINT_{idx}", "CHECKPOINT", trk.at(total * idx / (n_cp + 1)), 0.0, {"order": idx})
+    for idx in range(1, spec["checkpoints"] + 1):
+        add(f"CHECKPOINT_{idx}", "CHECKPOINT", trk.at(total * idx / (spec["checkpoints"] + 1)), 0.0, {"order": idx})
 
     pads = []
     for idx, (k, d_off) in enumerate(spec["boost_pads"], start=1):
         st = trk.at_ctrl(k)
-        length, width, power = 6.0, 2.6, 1.42
-        add(f"Boost_Pad_{idx}", "BOOST_PAD", st, d_off, {"length": length, "width": width, "power": power})
-        pads.append((st, d_off, length, width))
+        add(f"Boost_Pad_{idx}", "BOOST_PAD", st, d_off, {"length": 6.0, "width": 2.6, "power": 1.42})
+        pads.append((st, d_off, 6.0, 2.6))
 
     ramps = []
     for idx, (k, d_off) in enumerate(spec["ramps"], start=1):
         st = trk.at_ctrl(k)
-        length, width, height, launch = 5.0, 3.2, 1.0, 7.5
-        add(f"JUMP_RAMP_{idx}", "JUMP_RAMP", st, d_off, {"length": length, "width": width, "height": height, "launch_vy": launch})
-        ramps.append((st, d_off, length, width, height))
+        add(f"JUMP_RAMP_{idx}", "JUMP_RAMP", st, d_off, {"length": 5.0, "width": 3.2, "height": 1.0, "launch_vy": 7.5})
+        ramps.append((st, d_off, 5.0, 3.2, 1.0))
 
-    winds = []
     for idx, (k, zone_len, force) in enumerate(spec["crosswinds"], start=1):
-        st = trk.at_ctrl(k)
-        add(f"CROSSWIND_ZONE_{idx}", "CROSSWIND_ZONE", st, 0.0, {"length": zone_len, "force": force})
-        winds.append((st, zone_len, force))
+        add(f"CROSSWIND_ZONE_{idx}", "CROSSWIND_ZONE", trk.at_ctrl(k), 0.0, {"length": zone_len, "force": force})
 
-    box_marks = []
     for gi, (k, offsets) in enumerate(spec["box_groups"], start=1):
-        group_id = f"grp_{gi:02d}"
+        gid = f"grp_{gi:02d}"
         st = trk.at_ctrl(k)
-        box_marks.append(st)
-        for lane_idx, d_off in enumerate(offsets):
-            add(f"ITEM_BOX_{group_id}_{lane_idx}", "ITEM_BOX", st, d_off, {"group_id": group_id})
-    return {"pads": pads, "ramps": ramps, "winds": winds, "box_marks": box_marks}
+        for li, d_off in enumerate(offsets):
+            add(f"ITEM_BOX_{gid}_{li}", "ITEM_BOX", st, d_off, {"group_id": gid})
+    return {"pads": pads, "ramps": ramps}
 
 
 def place_instances(trk: _Track, spec: dict, c_inst) -> None:
@@ -1184,8 +1036,6 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
         return ob
 
     def add(prop_id: str, k: float, d: float, scale: float = 1.0, rot=None, anim=None, s=None):
-        """Instance beside the road: ``d`` is a signed lateral offset from the
-        centreline; by default the prop faces the road."""
         st = trk.at(trk.s_ctrl(k)) if s is None else trk.at(s)
         pos = st["pos_b"] + st["right_b"] * d
         if rot is None:
@@ -1193,54 +1043,56 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
             rot = _face_dir(-rh.x * (1.0 if d > 0 else -1.0), -rh.y * (1.0 if d > 0 else -1.0))
         return add_abs(prop_id, pos, rot, scale, anim)
 
+    hw = spec["shoulder"]
     if theme == "seaside":
-        hw = spec["shoulder"]
-
         def edge(st, extra: float) -> float:
             return st["road_width"] * 0.5 + hw + extra
 
-        # palms: beach straight, hill climb, S-bend, rocky point
+        # Lush dense palm tree promenade!
         for i, (k, side, extra, sc) in enumerate([
-            (-0.6, -1.0, 6.5, 1.15), (0.7, -1.0, 7.5, 1.0), (1.9, -1.0, 6.0, 1.25), (2.7, 1.0, 6.5, 1.05),
-            (4.2, -1.0, 5.5, 1.2), (5.4, -1.0, 6.5, 1.0), (8.4, 1.0, 6.0, 1.15), (11.3, 1.0, 6.5, 1.1),
+            (-1.4, -1.0, 4.5, 1.15), (-0.7, -1.0, 5.2, 1.05), (0.05, -1.0, 4.8, 1.25), (0.8, -1.0, 5.0, 1.10),
+            (1.5, -1.0, 4.6, 1.20), (2.2, -1.0, 5.4, 1.08), (2.8, 1.0, 5.8, 1.12), (3.6, -1.0, 5.5, 1.22),
+            (4.3, -1.0, 5.2, 1.15), (5.5, -1.0, 5.8, 1.08), (7.1, 1.0, 5.6, 1.18), (8.4, 1.0, 5.8, 1.20),
+            (9.8, 1.0, 5.4, 1.05), (11.3, 1.0, 5.8, 1.15),
         ]):
             st = trk.at_ctrl(k)
             add("tree_palm", k, side * edge(st, extra), sc, rot=0.9 * i + 0.4 * side)
         for i, (k, side, extra, sc) in enumerate([
-            (0.3, 1.0, 4.2, 1.0), (1.3, 1.0, 5.0, 1.05), (2.2, 1.0, 4.4, 0.95), (10.7, 1.0, 4.6, 1.0), (12.3, 1.0, 4.4, 1.05),
+            (0.2, 1.0, 3.8, 1.05), (1.1, 1.0, 4.4, 1.0), (1.9, 1.0, 4.0, 1.05), (2.5, 1.0, 4.8, 0.98),
+            (10.7, 1.0, 4.4, 1.02), (11.9, 1.0, 4.2, 1.05), (12.4, 1.0, 4.6, 1.0),
         ]):
             st = trk.at_ctrl(k)
             add("beach_umbrella", k, side * edge(st, extra), sc, rot=0.7 * i)
-        for i, (k, side) in enumerate([(-0.9, -1.0), (0.5, 1.0), (1.7, -1.0), (13.3, 1.0), (14.3, -1.0), (15.3, 1.0)]):
+        for i, (k, side) in enumerate([(-0.9, -1.0), (0.5, 1.0), (1.7, -1.0), (3.2, -1.0), (13.3, 1.0), (14.3, -1.0), (15.3, 1.0)]):
             st = trk.at_ctrl(k)
             add("lamp_post", k, side * edge(st, 0.45 if st["cw"] > 0.5 else 0.9), 1.0)
-        for i, (k, side, extra) in enumerate([(1.5, 1.0, 7.5), (11.0, -1.0, 7.0)]):
+        for i, (k, side, extra) in enumerate([(1.5, 1.0, 7.2), (11.0, -1.0, 6.8)]):
             st = trk.at_ctrl(k)
-            add("lifeguard_tower", k, side * edge(st, extra), 1.15)
+            add("lifeguard_tower", k, side * edge(st, extra), 1.18)
         for i, (k, side, extra, sc) in enumerate([
-            (10.9, 1.0, 8.0, 1.7), (11.8, 1.0, 8.5, 1.3), (6.3, -1.0, 7.5, 1.8), (4.6, -1.0, 7.0, 1.4),
+            (10.9, 1.0, 7.8, 1.8), (11.8, 1.0, 8.2, 1.4), (6.3, -1.0, 7.2, 1.9), (4.6, -1.0, 6.8, 1.5),
+            (7.8, 1.0, 8.0, 1.6),
         ]):
             st = trk.at_ctrl(k)
             add("rock", k, side * edge(st, extra), sc, rot=1.3 * i)
         for i, (bx, by, rot, sc) in enumerate([
-            (205.0, 35.0, 0.6, 1.9), (-215.0, -35.0, 2.4, 1.7), (25.0, 182.0, 1.2, 2.0), (20.0, -30.0, -0.7, 1.6),
+            (205.0, 35.0, 0.6, 2.0), (-215.0, -35.0, 2.4, 1.8), (25.0, 182.0, 1.2, 2.1),
+            (20.0, -30.0, -0.7, 1.7), (-18.0, 42.0, 2.1, 1.6),
         ]):
-            add_abs("sailboat", Vector((bx, by, SEA_LEVEL - 0.05)), rot, sc, {
+            add_abs("sailboat", Vector((bx, by, SEA_LEVEL - 0.06)), rot, sc, {
                 "anim_kind": "bob", "anim_speed": 0.28 + 0.05 * i, "anim_phase": 1.1 * i, "anim_amp": 0.22 + 0.03 * i,
             })
         for i, (s_off, side) in enumerate([(-28.0, -1.0), (-28.0, 1.0), (52.0, -1.0)]):
             st = trk.at(s_off)
-            add("spectator_stand", 0.0, side * edge(st, 4.6), 1.0, s=s_off)
+            add("spectator_stand", 0.0, side * edge(st, 4.6), 1.05, s=s_off)
         for i, (k, dx, dz, sc) in enumerate([
-            (1.0, 0.0, 34.0, 3.2), (5.5, 6.0, 42.0, 3.8), (11.5, -8.0, 30.0, 2.8),
+            (1.0, 0.0, 40.0, 3.6), (5.5, 10.0, 48.0, 4.2), (11.5, -12.0, 38.0, 3.4), (15.0, 18.0, 44.0, 3.8),
         ]):
             st = trk.at_ctrl(k)
-            p = st["pos_b"] + Vector((dx, 0.0, dz))
-            add_abs("cloud", p, 0.5 * i, sc, {
-                "anim_kind": "drift", "anim_speed": 0.03 + 0.01 * i, "anim_phase": 2.0 * i, "anim_amp": 6.0 + 1.5 * i,
+            add_abs("cloud", st["pos_b"] + Vector((dx, 0.0, dz)), 0.5 * i, sc, {
+                "anim_kind": "drift", "anim_speed": 0.03 + 0.01 * i, "anim_phase": 2.0 * i, "anim_amp": 8.0 + 1.5 * i,
             })
     else:
-        hw = spec["shoulder"]
         LANE = 5.4
 
         def shoulder_edge(st, extra: float = 0.55) -> float:
@@ -1249,32 +1101,30 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
         def deck_edge(st, extra: float = 0.9) -> float:
             return st["road_width"] * 0.5 + hw + LANE - extra
 
-        for i, (k, side) in enumerate([(0.6, -1.0), (2.2, 1.0), (4.0, -1.0), (6.0, 1.0), (11.2, 1.0), (13.0, -1.0), (15.0, 1.0), (20.0, 1.0)]):
+        for k, side in [(0.6, -1.0), (2.2, 1.0), (4.0, -1.0), (6.0, 1.0), (8.2, -1.0), (11.2, 1.0), (13.0, -1.0), (15.0, 1.0), (18.2, -1.0), (20.0, 1.0)]:
             st = trk.at_ctrl(k)
-            add("lamp_post", k, side * deck_edge(st, 0.75), 1.05)
-        for i, (k, side) in enumerate([(1.2, 1.0), (3.2, -1.0), (5.2, 1.0), (14.2, -1.0), (22.3, 1.0)]):
+            add("lamp_post", k, side * deck_edge(st, 0.75), 1.08)
+        for i, (k, side) in enumerate([(1.2, 1.0), (3.2, -1.0), (5.2, 1.0), (9.6, -1.0), (14.2, -1.0), (17.2, 1.0), (22.3, 1.0)]):
             st = trk.at_ctrl(k)
-            add("neon_sign", k, side * shoulder_edge(st, 0.45), 1.0 + 0.08 * (i % 3))
+            add("neon_sign", k, side * shoulder_edge(st, 0.55), 1.05 + 0.08 * (i % 3))
         for i, (k, side) in enumerate([(0.2, 1.0), (4.8, -1.0), (12.0, 1.0), (18.6, 1.0)]):
             st = trk.at_ctrl(k)
-            add("tree_pine", k, side * shoulder_edge(st, 0.75), 0.75 + 0.1 * (i % 3), rot=0.8 * i)
-        for i, (k, side) in enumerate([(2.9, 1.0), (14.9, -1.0)]):
+            add("tree_pine", k, side * shoulder_edge(st, 0.8), 0.78 + 0.1 * (i % 3), rot=0.8 * i)
+        for k, side in [(2.9, 1.0), (14.9, -1.0)]:
             st = trk.at_ctrl(k)
-            add("bus_stop", k, side * deck_edge(st, 1.35), 1.0)
-        for i, (k, side) in enumerate([(7.0, -1.0), (10.0, -1.0), (16.9, -1.0)]):
+            add("bus_stop", k, side * deck_edge(st, 1.35), 1.05)
+        for k, side in [(7.0, -1.0), (10.0, -1.0), (16.9, -1.0), (21.5, 1.0)]:
             st = trk.at_ctrl(k)
-            add("billboard", k, side * deck_edge(st, 0.55), 1.0)
-        for i, (s_off, side) in enumerate([(-28.0, -1.0), (-28.0, 1.0), (46.0, 1.0)]):
+            add("billboard", k, side * deck_edge(st, 0.55), 1.05)
+        for s_off, side in [(-28.0, -1.0), (-28.0, 1.0), (46.0, 1.0)]:
             st = trk.at(s_off)
-            add("spectator_stand", 0.0, side * deck_edge(st, 1.45), 1.0, s=s_off)
-        for i, (k, side) in enumerate([(-0.7, -1.0), (-0.3, 1.0), (0.35, -1.0), (0.9, 1.0), (1.6, -1.0)]):
+            add("spectator_stand", 0.0, side * deck_edge(st, 1.45), 1.05, s=s_off)
+        for i, (k, side) in enumerate([(-0.7, -1.0), (-0.3, 1.0), (0.35, -1.0), (0.9, 1.0), (1.6, -1.0), (2.0, 1.0)]):
             st = trk.at_ctrl(k)
-            add("pedestrian", k, side * shoulder_edge(st, 0.35), 1.0, anim={
+            add("pedestrian", k, side * shoulder_edge(st, 0.45), 1.0, anim={
                 "anim_kind": "wave", "anim_speed": 0.55 + 0.07 * i, "anim_phase": 0.9 * i, "anim_amp": 0.55 + 0.05 * (i % 3),
             })
-        # traffic: same-direction cars share a lane and a speed so they never overlap
-        lanes = [(1.0, 12.0, [40.0, 370.0, 700.0]), (-1.0, 9.5, [180.0, 520.0])]
-        for direction, speed, phases in lanes:
+        for direction, speed, phases in [(1.0, 12.0, [40.0, 320.0, 620.0, 860.0]), (-1.0, 9.5, [180.0, 480.0, 760.0])]:
             for phase in phases:
                 st = trk.at(phase)
                 d = direction * (st["road_width"] * 0.5 + hw + 3.1)
@@ -1283,34 +1133,13 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
                 add_abs("car", pos, _face_dir(th.x, th.y), 1.0, {
                     "anim_kind": "drive", "anim_speed": speed, "anim_phase": phase, "anim_offset": round(d, 3), "anim_dir": direction,
                 })
-    print(f"[formal] {spec['id']} instances: " + ", ".join(f"{k}={v}" for k, v in sorted(counter.items())))
-
-
-# ===========================================================================
-# Entry point
-# ===========================================================================
-
-
-def _materials(theme: str) -> dict:
-    mats = {
-        "MAT_Palette": gray.make_palette_material(),
-        "MAT_BoostPad": gray.make_boost_pad_material(),
-        "MAT_Emissive_Trim": gray.make_emissive_trim_material(),
-    }
-    if theme == "neon":
-        mats["MAT_Emissive_Pink"] = make_emissive_material("MAT_Emissive_Pink", (0.35, 0.04, 0.25), (1.0, 0.20, 0.72), 1.5)
-        mats["MAT_Emissive_Amber"] = make_emissive_material("MAT_Emissive_Amber", (0.35, 0.18, 0.03), (1.0, 0.62, 0.12), 1.4)
-    return mats
+    print(f"[formal_tracks] {spec['id']} instances: " + ", ".join(f"{k}={v}" for k, v in sorted(counter.items())))
 
 
 def build_track(spec: dict, path: Path) -> None:
-    theme = spec["theme"]
     scene = gray.reset_scene()
     scene["display_name"] = spec["display"]
-    scene["default_laps"] = spec["default_laps"]
-    scene["sky_preset"] = spec["sky_preset"]
-    scene["hidden_in_lobby"] = bool(spec.get("hidden_in_lobby", False))
-    mats = _materials(theme)
+    scene.render.fps = FPS
     c_spline = gray.new_collection(scene, "TRACK_SPLINE")
     c_visual = gray.new_collection(scene, "TRACK_VISUAL")
     c_inst = gray.new_collection(scene, "TRACK_INSTANCES")
@@ -1319,33 +1148,13 @@ def build_track(spec: dict, path: Path) -> None:
     scale = _fit_scale(spec)
     curve_obj = _make_curve(c_spline, spec, scale)
     trk = _sample_track(curve_obj, spec)
-    max_slope = max(abs(st["tangent_b"].z) for st in trk.st)
-    print(
-        f"[formal] track {spec['id']} scale={scale:.4f} totalLength={trk.total:.2f} m, "
-        f"{trk.n} stations @ {trk.step:.3f} m, maxSlope={max_slope:.4f}, maxCurv={trk.max_abs_curvature():.4f}"
-    )
-
     plan = place_triggers(trk, spec, c_trig)
-
-    if theme == "seaside":
+    if spec["theme"] == "seaside":
+        mats = _seaside_materials()
         build_seaside(trk, spec, mats, c_visual, plan)
     else:
+        mats = _neon_materials()
         build_neon(trk, spec, mats, c_visual, plan)
-
-    # ---- start arch + boost pads + jump ramps ----------------------------
-    arch_b = MeshBuilder()
-    build_start_arch(arch_b, trk.at(0.0), theme)
-    arch_b.to_object("Start_Arch", mats, collection=c_visual, recalc_normals=False)
-
-    pad_b = MeshBuilder()
-    for st, d_off, length, width in plan["pads"]:
-        add_boost_pad_visual(pad_b, st, length, width, d_off)
-    pad_b.to_object("Boost_Pads", mats, collection=c_visual, recalc_normals=False)
-
-    ramp_b = MeshBuilder()
-    for st, d_off, length, width, height in plan["ramps"]:
-        add_ramp_visual(ramp_b, st, length, width, height, d_off)
-    ramp_b.to_object("Jump_Ramps", mats, collection=c_visual, recalc_normals=False)
-
     place_instances(trk, spec, c_inst)
     gray.save_blend(path)
+    print(f"[formal_tracks] saved stylized-PBR {spec['id']} -> {path}")

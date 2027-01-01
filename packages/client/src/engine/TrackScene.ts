@@ -6,6 +6,10 @@
  */
 
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import {
   clamp,
@@ -32,8 +36,11 @@ import {
   decorWaveAngle,
   isAnimatedInstance,
 } from './decorAnimation';
+import { LobbyShowcase, type ShowcaseOptions } from './lobbyShowcase';
+import { createOceanMaterial } from './oceanShader';
 import { resolveSkyPreset, type SkyPresetConfig } from './skyPresets';
 import { VehicleView, type VehicleVisualState } from './VehicleView';
+import { WeatherVfx } from './weatherVfx';
 
 export type QualityTier = 'high' | 'medium' | 'low';
 
@@ -148,6 +155,7 @@ uniform float sunGlow;
 uniform float offset;
 uniform float exponent;
 uniform float starIntensity;
+uniform float uLinearOutput;
 varying vec3 vSkyDirection;
 
 float skyHash(vec2 p) {
@@ -173,8 +181,10 @@ void main() {
     sky += vec3(0.78, 0.88, 1.0) * sparkle * starIntensity * smoothstep(0.04, 0.32, h);
   }
   gl_FragColor = vec4(sky, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  if (uLinearOutput < 0.5) {
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
 }
 `;
 
@@ -240,9 +250,19 @@ export class TrackScene {
   private readonly waveAxis = new THREE.Vector3(WAVE_AXIS[0], WAVE_AXIS[1], WAVE_AXIS[2]);
   private boxDefs: BoxDefinition[] = [];
   private boxStates = new Map<string, boolean>();
+  private readonly boxInstancedList: THREE.InstancedMesh[] = [];
   private boxInstanced: THREE.InstancedMesh | null = null;
   private boxGeometry: THREE.BufferGeometry | null = null;
   private boxMaterial: THREE.Material | THREE.Material[] | null = null;
+  private oceanMaterials: THREE.ShaderMaterial[] = [];
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private readonly weatherVfx: WeatherVfx;
+  private readonly lobbyShowcase: LobbyShowcase;
+  private showcaseActive = false;
+  private readonly _showcaseAnchor = new THREE.Vector3(0, 14, 0);
+  private readonly _showcaseCamPos = new THREE.Vector3(0, 15.2, 5.2);
+  private readonly _showcaseLook = new THREE.Vector3(0.8, 14.9, 0);
 
   private latestWorldItems: WorldHazard[] = [];
   private readonly hazardViews = new Map<string, THREE.Object3D>();
@@ -324,6 +344,11 @@ export class TrackScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.setClearColor(0x8fc7f0, 1);
+    this.assetManager.setMaxAnisotropy(
+      typeof this.renderer.capabilities?.getMaxAnisotropy === 'function'
+        ? this.renderer.capabilities.getMaxAnisotropy()
+        : 1,
+    );
     this.adaptiveEnabled = this.isMobile;
     const canvas = this.renderer.domElement;
     canvas.style.display = 'block';
@@ -352,6 +377,7 @@ export class TrackScene {
         offset: { value: 30 },
         exponent: { value: 0.72 },
         starIntensity: { value: 0 },
+        uLinearOutput: { value: 0 },
       },
       vertexShader: SKY_VERTEX_SHADER,
       fragmentShader: SKY_FRAGMENT_SHADER,
@@ -389,6 +415,12 @@ export class TrackScene {
     this.fillLight.castShadow = false;
     this.scene.add(this.fillLight);
     this.scene.add(this.fillLight.target);
+
+    this.weatherVfx = new WeatherVfx();
+    this.scene.add(this.weatherVfx.group);
+    this.lobbyShowcase = new LobbyShowcase(this.assetManager);
+    this.scene.add(this.lobbyShowcase.group);
+    this.setupComposer();
 
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', this.onResizeBound);
@@ -445,6 +477,13 @@ export class TrackScene {
     u.starIntensity.value = config.starIntensity;
     this.renderer.setClearColor(config.clearColor, 1);
     this.renderer.toneMappingExposure = config.exposure;
+    if (this.bloomPass) {
+      this.bloomPass.strength = config.bloomStrength;
+      this.bloomPass.radius = config.bloomRadius;
+      this.bloomPass.threshold = config.bloomThreshold;
+    }
+    this.weatherVfx.setPreset(config.key, this.quality !== 'low');
+    this.lobbyShowcase.setTheme(config.key);
     if (config.fogColor !== null) {
       this.scene.fog = new THREE.FogExp2(config.fogColor, config.fogDensity);
     } else {
@@ -549,13 +588,41 @@ export class TrackScene {
     this.lastCameraTargetId = null;
 
     // Mount static track visual scene (materials/geometries owned by AssetManager).
+    const presetConfig = resolveSkyPreset(asset.meta.skyPreset);
     const root = asset.scene.clone(true);
     root.name = `Track_${trackId}`;
+    this.oceanMaterials = [];
     root.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.receiveShadow = true;
       mesh.castShadow = false;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const nextMats = mats.map((m) => {
+        if (!m) return m;
+        const mname = m.name ?? '';
+        if (mname.includes('MAT_Water_Seaside')) {
+          const ocean = createOceanMaterial(presetConfig);
+          this.oceanMaterials.push(ocean);
+          return ocean;
+        }
+        const std = m as THREE.MeshStandardMaterial;
+        if (std.isMeshStandardMaterial) {
+          if (mname.includes('MAT_Skyscraper_')) std.emissiveIntensity = 0.55;
+          else if (mname.includes('MAT_CityGround')) std.emissiveIntensity = 0.85;
+          else if (
+            mname.includes('MAT_TowerNeonSign') ||
+            mname.includes('MAT_TowerBbCyber') ||
+            mname.includes('MAT_StartBanner_Neon')
+          ) {
+            std.emissiveIntensity = 0.95;
+          } else if (mname.includes('MAT_Neon')) {
+            std.emissiveIntensity = 1.15;
+          }
+        }
+        return m;
+      });
+      mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
     });
     this.trackRoot = root;
     this.scene.add(root);
@@ -580,10 +647,7 @@ export class TrackScene {
         if (mesh.isMesh) meshes.push(mesh);
       });
       meshes.forEach((mesh, meshIndex) => {
-        const material =
-          propId === 'cloud' && !Array.isArray(mesh.material)
-            ? this.getCloudMaterial(mesh.material)
-            : mesh.material;
+        const material = mesh.material;
         const instanced = new THREE.InstancedMesh(mesh.geometry, material, instances.length);
         instanced.name = `Instanced_${propId}_${mesh.name || meshIndex}`;
         instanced.frustumCulled = false;
@@ -642,21 +706,23 @@ export class TrackScene {
           const mesh = object as THREE.Mesh;
           if (mesh.isMesh) boxMeshes.push(mesh);
         });
-        const boxMesh: THREE.Mesh | null = boxMeshes[0] ?? null;
-        if (boxMesh) {
-          const instanced = new THREE.InstancedMesh(
-            boxMesh.geometry,
-            boxMesh.material,
-            this.boxDefs.length,
-          );
-          instanced.name = 'ItemBoxes';
-          instanced.frustumCulled = false;
-          instanced.castShadow = this.quality === 'high';
-          instanced.receiveShadow = true;
-          this.boxInstanced = instanced;
-          this.boxGeometry = boxMesh.geometry;
-          this.boxMaterial = boxMesh.material;
-          this.scene.add(instanced);
+        if (boxMeshes.length > 0) {
+          boxMeshes.forEach((boxMesh, idx) => {
+            const instanced = new THREE.InstancedMesh(
+              boxMesh.geometry,
+              boxMesh.material,
+              this.boxDefs.length,
+            );
+            instanced.name = `ItemBoxes_${idx}`;
+            instanced.frustumCulled = false;
+            instanced.castShadow = this.quality !== 'low';
+            instanced.receiveShadow = true;
+            this.boxInstancedList.push(instanced);
+            this.scene.add(instanced);
+          });
+          this.boxInstanced = this.boxInstancedList[0] ?? null;
+          this.boxGeometry = boxMeshes[0]?.geometry ?? null;
+          this.boxMaterial = boxMeshes[0]?.material ?? null;
           this.updateBoxMatrices(this.elapsed);
         }
       } catch (error) {
@@ -679,11 +745,14 @@ export class TrackScene {
     }
     this.instancedMeshes.length = 0;
     this.animatedDecor.length = 0;
-    if (this.boxInstanced) {
-      this.boxInstanced.removeFromParent();
-      this.boxInstanced.dispose();
-      this.boxInstanced = null;
+    for (const boxInst of this.boxInstancedList) {
+      boxInst.removeFromParent();
+      boxInst.dispose();
     }
+    this.boxInstancedList.length = 0;
+    this.boxInstanced = null;
+    for (const oceanMat of this.oceanMaterials) oceanMat.dispose();
+    this.oceanMaterials = [];
     this.boxGeometry = null;
     this.boxMaterial = null;
     this.boxDefs = [];
@@ -1008,30 +1077,35 @@ export class TrackScene {
   }
 
   private updateBoxMatrices(time: number): void {
-    if (!this.boxInstanced || !this.meta) return;
-    const instanced = this.boxInstanced;
+    if (this.boxInstancedList.length === 0 || !this.meta) return;
     for (let index = 0; index < this.boxDefs.length; index++) {
       const def = this.boxDefs[index];
       const active = this.boxStates.get(def.id) ?? true;
       if (!active) {
         this._boxMatrix.makeScale(0.0001, 0.0001, 0.0001);
-        instanced.setMatrixAt(index, this._boxMatrix);
+        for (const instanced of this.boxInstancedList) {
+          instanced.setMatrixAt(index, this._boxMatrix);
+        }
         continue;
       }
       const sample = sampleTrack(this.meta, def.s);
-      const hover = 1.05 + Math.sin(time * 2.2 + index * 1.3) * 0.14;
+      const hover = 1.08 + Math.sin(time * 2.2 + index * 1.3) * 0.16;
       this._boxPos.set(
         sample.pos[0] + sample.right[0] * def.d + sample.up[0] * hover,
         sample.pos[1] + sample.right[1] * def.d + sample.up[1] * hover,
         sample.pos[2] + sample.right[2] * def.d + sample.up[2] * hover,
       );
       this._boxQuat.setFromAxisAngle(this._spinAxis, time * 1.8 + index * 0.9);
-      const scale = 0.9;
+      const scale = 1.02;
       this._boxScale.set(scale, scale, scale);
       this._boxMatrix.compose(this._boxPos, this._boxQuat, this._boxScale);
-      instanced.setMatrixAt(index, this._boxMatrix);
+      for (const instanced of this.boxInstancedList) {
+        instanced.setMatrixAt(index, this._boxMatrix);
+      }
     }
-    instanced.instanceMatrix.needsUpdate = true;
+    for (const instanced of this.boxInstancedList) {
+      instanced.instanceMatrix.needsUpdate = true;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1051,6 +1125,44 @@ export class TrackScene {
 
   setPhase(phase: RoomPhase): void {
     this.phase = phase;
+  }
+
+  /** Toggle and live-update the rotating 3D Lobby Showcase turntable. */
+  setLobbyShowcase(opts: ShowcaseOptions): void {
+    this.showcaseActive = opts.active;
+    this.lobbyShowcase.configure(opts);
+  }
+
+  private setupComposer(): void {
+    try {
+      const size = new THREE.Vector2();
+      this.renderer.getSize(size);
+      const w = Math.max(1, size.x || 1280);
+      const h = Math.max(1, size.y || 720);
+      const rt = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.HalfFloatType,
+        samples: this.isMobile ? 0 : 4,
+      });
+      const composer = new EffectComposer(this.renderer, rt);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const cfg = resolveSkyPreset(this.skyPreset);
+      const bloom = new UnrealBloomPass(
+        new THREE.Vector2(w, h),
+        cfg.bloomStrength,
+        cfg.bloomRadius,
+        cfg.bloomThreshold,
+      );
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+      this.bloomPass = bloom;
+      this.skyMaterial.uniforms.uLinearOutput.value = 1;
+    } catch (error) {
+      console.warn('[TrackScene] post-processing composer unavailable, falling back', error);
+      this.composer = null;
+      this.bloomPass = null;
+      this.skyMaterial.uniforms.uLinearOutput.value = 0;
+    }
   }
 
   setFocusRacer(id: string | null): void {
@@ -1128,7 +1240,8 @@ export class TrackScene {
     this.assetManager.setPaletteDetailEnabled(tier !== 'low');
 
     for (const instanced of this.instancedMeshes) instanced.castShadow = shadowEnabled;
-    if (this.boxInstanced) this.boxInstanced.castShadow = shadowEnabled;
+    for (const boxInst of this.boxInstancedList) boxInst.castShadow = shadowEnabled;
+    this.weatherVfx.setPreset(resolveSkyPreset(this.skyPreset).key, tier !== 'low');
     for (const view of this.views.values()) view.setQuality(tier);
 
     if (shadowChanged) {
@@ -1151,6 +1264,13 @@ export class TrackScene {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    if (this.composer) {
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(width, height);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.resolution.set(width, height);
+    }
   }
 
   start(): void {
@@ -1334,6 +1454,30 @@ export class TrackScene {
         this.fillLight.target.position.copy(this._pos);
         this.fillLight.target.updateMatrixWorld();
       }
+    } else if (this.showcaseActive && this.phase === 'lobby' && this.meta) {
+      // Hero 3D rotating showcase turntable floating cleanly above scenic track vista!
+      const st = this.meta.samples[0];
+      const baseH = st ? st.pos[1] : 6;
+      const sx = this.skyPreset === 'neon_night' ? 0 : -12;
+      const sz = this.skyPreset === 'neon_night' ? 20 : 12;
+      const sy = baseH + (this.skyPreset === 'neon_night' ? 14.5 : 13.5);
+      const portrait = this.camera.aspect < 0.85;
+      this._showcaseAnchor.set(sx, sy, sz);
+      if (portrait) {
+        this._showcaseCamPos.set(sx, sy + 1.05, sz + 4.4);
+        this._showcaseLook.set(sx, sy + 0.45, sz);
+      } else {
+        // Frame rider sharply in the open left viewport clear of the right-hand card!
+        this._showcaseCamPos.set(sx + 0.85, sy + 0.95, sz + 3.55);
+        this._showcaseLook.set(sx + 0.82, sy + 0.68, sz);
+      }
+      this.camera.position.lerp(this._showcaseCamPos, 1 - Math.exp(-6 * dt));
+      this.camera.up.set(0, 1, 0);
+      this.camera.lookAt(this._showcaseLook);
+      this.dirLight.position.copy(this._showcaseAnchor).add(this.sunOffset);
+      this.dirLight.target.position.copy(this._showcaseAnchor);
+      this.dirLight.target.updateMatrixWorld();
+      this.lastCameraTargetId = null;
     } else {
       // Sunny lobby/overview: gentle orbit around the centre of the track.
       this.dirLight.position.copy(this.sunOffset);
@@ -1379,11 +1523,20 @@ export class TrackScene {
 
     this.assetManager.scrollBoostPads(dt, 1.25);
     this.assetManager.setPaletteTime(this.elapsed);
+    for (const oceanMat of this.oceanMaterials) {
+      oceanMat.uniforms.uTime.value = this.elapsed;
+    }
     this.updateVehicles(dt);
     this.updateMagnetLine();
     this.updateBoxMatrices(this.elapsed);
     this.updateDecorAnimation();
     this.updateCamera(dt);
+    if (this.showcaseActive && this.phase === 'lobby') {
+      this.lobbyShowcase.update(dt, this._showcaseAnchor, this._showcaseLook);
+    } else {
+      this.lobbyShowcase.group.visible = false;
+    }
+    this.weatherVfx.update(dt, this.camera.position);
 
     // Phones keep full effects and adapt render resolution instead of dropping
     // shadow/material quality when the frame rate dips.
@@ -1400,7 +1553,13 @@ export class TrackScene {
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
+    const useComposer = Boolean(this.composer) && this.quality !== 'low';
+    this.skyMaterial.uniforms.uLinearOutput.value = useComposer ? 1 : 0;
+    if (useComposer && this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     if (typeof window !== 'undefined') {
       const info = this.renderer.info.render;
@@ -1462,6 +1621,11 @@ export class TrackScene {
     this.dirLight.target.removeFromParent();
     this.fillLight.removeFromParent();
     this.fillLight.target.removeFromParent();
+    this.weatherVfx.dispose();
+    this.lobbyShowcase.dispose();
+    this.composer?.dispose();
+    this.composer = null;
+    this.bloomPass = null;
     this.scene.environment = null;
     this.envTarget?.dispose();
     this.envTarget = null;

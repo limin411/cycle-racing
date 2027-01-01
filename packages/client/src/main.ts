@@ -163,6 +163,19 @@ async function main(): Promise<void> {
   let userChangedQuality = loadedSettings.explicit;
   let autoQualityChecked = loadedSettings.explicit;
   let pendingJoinPayload: JoinPayload | null = null;
+  let showcaseState = {
+    vehicleId: defaultVehicleId,
+    color: '#e63946',
+    hatId: (catalog.props.hats.find((hat) => hat.id === 'hat_crown')?.id ?? catalog.props.hats[0]?.id ?? null) as string | null,
+  };
+  const syncShowcase = (): void => {
+    trackScene.setLobbyShowcase({
+      active: phase === 'lobby',
+      vehicleId: showcaseState.vehicleId,
+      color: showcaseState.color,
+      hatId: showcaseState.hatId,
+    });
+  };
   let ui: AppUI;
   let wakeLock: WakeLockSentinel | null = null;
   let disposed = false;
@@ -242,6 +255,14 @@ async function main(): Promise<void> {
       }
       applySettings(settings, true);
     },
+    onPreviewChange: (preview) => {
+      showcaseState = {
+        vehicleId: preview.vehicleId || showcaseState.vehicleId,
+        color: preview.color || showcaseState.color,
+        hatId: preview.hatId,
+      };
+      syncShowcase();
+    },
   };
 
   ui = new AppUI({
@@ -259,6 +280,7 @@ async function main(): Promise<void> {
   ui.setSettings(savedSettings);
   applySettings(savedSettings, false);
   input.bindTouchControls(ui.getTouchControlsContainer());
+  syncShowcase();
 
   const preloadVehicles = (room: RoomState | null): void => {
     if (!room) return;
@@ -308,6 +330,14 @@ async function main(): Promise<void> {
     ui.setRole(role, localPlayerId);
     trackScene.setPhase(phase);
     trackScene.setRole(role);
+    if (local) {
+      showcaseState = {
+        vehicleId: local.vehicleId || showcaseState.vehicleId,
+        color: local.color || showcaseState.color,
+        hatId: local.hatId || null,
+      };
+    }
+    syncShowcase();
     preloadVehicles(room);
     if (phase === 'lobby' || phase === 'countdown') {
       ui.setResults(null);
@@ -343,6 +373,14 @@ async function main(): Promise<void> {
     trackScene.setLocalPlayerId(welcome.playerId);
     trackScene.setRole(role);
     trackScene.setPhase(phase);
+    if (local) {
+      showcaseState = {
+        vehicleId: local.vehicleId || showcaseState.vehicleId,
+        color: local.color || showcaseState.color,
+        hatId: local.hatId || null,
+      };
+    }
+    syncShowcase();
     preloadVehicles(room);
     if (phase !== 'results') ui.setResults(null);
     ensureTrack(room.activeTrackId || room.config.trackId);
@@ -402,6 +440,7 @@ async function main(): Promise<void> {
     });
     trackScene.setPhase('countdown');
     trackScene.setRole(role);
+    syncShowcase();
     preloadVehicles(net.room);
     ensureTrack(countdown.trackId);
   });

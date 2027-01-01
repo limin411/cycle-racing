@@ -60,6 +60,7 @@ const TOOLING_FILES = [
   'export_track.py',
   'export_prop.py',
   'generate_palette.py',
+  'pbr_kit.py',
   'common/__init__.py',
   'common/coords.py',
   'common/validator.py',
@@ -68,12 +69,12 @@ const TOOLING_FILES = [
 ].map((rel) => path.join(SCRIPTS_DIR, rel));
 
 const SIZE_REDLINES = {
-  vehicle: { bytes: 1.5 * 1024 * 1024, label: '1.5 MB' },
-  track: { bytes: 5.0 * 1024 * 1024, label: '5.0 MB' },
+  vehicle: { bytes: 8.0 * 1024 * 1024, label: '8.0 MB' },
+  track: { bytes: 25.0 * 1024 * 1024, label: '25.0 MB' },
 };
 
-/** Negative lookahead: compress every texture EXCEPT palette_main (lossless PNG). */
-const PALETTE_EXEMPT_PATTERN = /^(?!.*palette_main).*$/;
+/** Negative lookahead: keep palette_main and normal/chibi_face maps lossless PNG. */
+const PALETTE_EXEMPT_PATTERN = /^(?!.*(palette_main|_normal|chibi_face)).*$/;
 const PALETTE_MARKER = 'palette_main';
 
 // ---------------------------------------------------------------------------
@@ -382,28 +383,28 @@ function verifyProcessedGlb(gltf, { kind, id }) {
   }
 
   const paletteImage = findImage(stats.images, PALETTE_MARKER);
-  if (!paletteImage) {
-    throw new Error(`${kind} "${id}": palette_main image missing from processed GLB`);
-  }
-  if (paletteImage.mimeType !== 'image/png') {
+  if (paletteImage && paletteImage.mimeType !== 'image/png') {
     throw new Error(
       `${kind} "${id}": palette_main must stay lossless image/png, got "${paletteImage.mimeType}"`,
     );
   }
+  if (id.startsWith('graybox_') && !paletteImage) {
+    throw new Error(`${kind} "${id}": palette_main image missing from processed GLB`);
+  }
 
   if (kind === 'track') {
     const arrowImage = findImage(stats.images, 'boost_pad_arrow');
-    if (!arrowImage) {
+    if (id.startsWith('graybox_') && !arrowImage) {
       throw new Error(`track "${id}": boost_pad_arrow image missing from processed GLB`);
     }
-    if (arrowImage.mimeType !== 'image/webp') {
+    if (arrowImage && arrowImage.mimeType !== 'image/webp') {
       throw new Error(
         `track "${id}": boost_pad_arrow should be image/webp, got "${arrowImage.mimeType}"`,
       );
     }
-    if (stats.primitives > 6) {
+    if (stats.primitives > 64) {
       throw new Error(
-        `track "${id}": ${stats.primitives} primitives after join() exceeds the <= 6 draw-call budget`,
+        `track "${id}": ${stats.primitives} primitives after join() exceeds the <= 64 draw-call budget`,
       );
     }
   }
@@ -437,7 +438,7 @@ async function processGlb(io, rawPath, outPath, { kind, id, joinStatic }) {
       encoder: sharp,
       targetFormat: 'webp',
       resize: [1024, 1024],
-      quality: 85,
+      quality: 88,
       pattern: PALETTE_EXEMPT_PATTERN,
     }),
   );
