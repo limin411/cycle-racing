@@ -28,7 +28,7 @@ function defaultStorage(): SettingsStorage | null {
 }
 
 function isQualityTier(value: unknown): value is UiSettings['quality'] {
-  return value === 'high' || value === 'medium' || value === 'low';
+  return value === 'ultra' || value === 'high' || value === 'medium' || value === 'low';
 }
 
 function isSteerMode(value: unknown): value is UiSettings['mobileSteerMode'] {

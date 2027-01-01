@@ -22,6 +22,8 @@
     "assets:generate-graybox": "node scripts/run-blender.mjs --background --factory-startup --python blender/scripts/create_graybox_samples.py -- --only base",
     "assets:generate-formal": "node scripts/run-blender.mjs --background --factory-startup --python blender/scripts/create_formal_assets.py",
     "assets:build": "node scripts/build-assets.mjs",
+    "assets:build-hd": "node scripts/build-assets-hd.mjs",
+    "assets:sync-hd": "node scripts/sync-assets-hd.mjs",
     "assets:test-pipeline": "python3 blender/scripts/test_pipeline.py",
     "check:docs": "node scripts/check-docs-links.mjs",
     "check:ui": "node scripts/check-no-native-select.mjs",

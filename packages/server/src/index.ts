@@ -22,6 +22,11 @@ import {
 } from '@cycle-racing/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 
+import {
+  handleHdAssetRequest,
+  loadHdAssetsConfigFromEnv,
+  type HdAssetsConfig,
+} from './http/hdAssetsProxy.js';
 import { getLanInfo, parseLanConfig, type LanInfo } from './http/lan.js';
 import {
   createPersistenceStore,
@@ -69,6 +74,8 @@ export interface CreateServerOptions {
   persistence?: PersistenceStore;
   /** Optional admin bearer token (defaults to env ADMIN_TOKEN; empty disables admin endpoints). */
   adminToken?: string;
+  /** Optional RustFS / S3 backend override for /assets-hd/* proxy (defaults to HD_ASSETS_S3_* env). */
+  hdAssetsConfig?: HdAssetsConfig | null;
   /** Static client build directory (defaults to packages/client/dist). */
   staticDir?: string;
   /** RoomManager overrides (clock injection, countdown/snapshot tuning...). */
@@ -118,6 +125,7 @@ interface HttpContext {
   lanInfo: () => LanInfo | undefined;
   persistence: () => PersistenceStore | undefined;
   adminToken: string;
+  hdAssetsConfig: HdAssetsConfig | null;
   defaultEventConfig: EventConfig;
   authLimiter: SlidingWindowRateLimiter;
   staticRoot: string;
@@ -200,6 +208,16 @@ async function handleHttpRequest(
   ctx: HttpContext,
 ): Promise<void> {
   const method = (req.method ?? 'GET').toUpperCase();
+  const rawPath = (req.url ?? '/').split('?', 1)[0] ?? '/';
+  if (rawPath === '/assets-hd' || rawPath.startsWith('/assets-hd/')) {
+    if (rawPath.includes('..') || /%2e/i.test(rawPath) || rawPath.includes('\\')) {
+      sendJson(res, 404, { error: 'hd_asset_not_found' }, method);
+      return;
+    }
+    if (await handleHdAssetRequest(req, res, new URL(req.url ?? '/', 'http://localhost'), ctx.hdAssetsConfig)) {
+      return;
+    }
+  }
   let url: URL;
   try {
     url = new URL(req.url ?? '/', 'http://localhost');
@@ -517,6 +535,10 @@ async function handleHttpRequest(
     return;
   }
 
+  if (await handleHdAssetRequest(req, res, url, ctx.hdAssetsConfig)) {
+    return;
+  }
+
   // Static files + SPA fallback with path-traversal guard.
   let decoded: string;
   try {
@@ -591,6 +613,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
   const ownedPersistence = !options.persistence;
   const persistence = options.persistence ?? (await createPersistenceStore());
   const adminToken = (options.adminToken ?? process.env.ADMIN_TOKEN ?? '').trim();
+  const hdAssetsConfig =
+    options.hdAssetsConfig !== undefined
+      ? options.hdAssetsConfig
+      : loadHdAssetsConfigFromEnv();
   const defaultEventConfig = defaultEventConfigFromEnv();
   const authLimiter = new SlidingWindowRateLimiter(20, 60_000);
 
@@ -603,6 +629,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
       lanInfo: () => lanInfo,
       persistence: () => persistence,
       adminToken,
+      hdAssetsConfig,
       defaultEventConfig,
       authLimiter,
       staticRoot,

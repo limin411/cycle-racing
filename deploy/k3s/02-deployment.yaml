@@ -46,6 +46,42 @@ spec:
                   name: cycle-racing-secret
                   key: ADMIN_TOKEN
                   optional: true
+            - name: HD_ASSETS_S3_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: cycle-racing-secret
+                  key: HD_ASSETS_S3_ENDPOINT
+                  optional: true
+            - name: HD_ASSETS_S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: cycle-racing-secret
+                  key: HD_ASSETS_S3_BUCKET
+                  optional: true
+            - name: HD_ASSETS_S3_PREFIX
+              valueFrom:
+                secretKeyRef:
+                  name: cycle-racing-secret
+                  key: HD_ASSETS_S3_PREFIX
+                  optional: true
+            - name: HD_ASSETS_S3_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: cycle-racing-secret
+                  key: HD_ASSETS_S3_REGION
+                  optional: true
+            - name: HD_ASSETS_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cycle-racing-secret
+                  key: HD_ASSETS_S3_ACCESS_KEY
+                  optional: true
+            - name: HD_ASSETS_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cycle-racing-secret
+                  key: HD_ASSETS_S3_SECRET_KEY
+                  optional: true
           readinessProbe:
             httpGet:
               path: /health

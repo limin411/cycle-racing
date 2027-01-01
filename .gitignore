@@ -46,3 +46,7 @@ __pycache__/
 # Local AI Agent & MCP configs (machine-specific paths)
 .agents/
 .pi/
+
+# Ultra HD source assets (archived in RustFS sources/v1/, kept out of Git)
+blender/hd/
+blender/textures-4k/

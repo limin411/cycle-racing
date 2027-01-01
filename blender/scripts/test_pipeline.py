@@ -1303,6 +1303,48 @@ def test_manual_registry(runner: TestRunner) -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_ultra_profile(runner: TestRunner, tmp: Path) -> None:
+    """--profile ultra raises budgets while --profile standard keeps existing limits."""
+    runner.section("Ultra HD validation profile (--profile ultra)")
+    mutated = mutate_blend(
+        tmp,
+        "hat_ultra_mid",
+        PROPS_DIR / "hat_crown.blend",
+        (
+            "ob = bpy.data.objects['hat_crown']\n"
+            "bpy.context.view_layer.objects.active = ob\n"
+            "ob.select_set(True)\n"
+            "bpy.ops.object.mode_set(mode='EDIT')\n"
+            "bpy.ops.mesh.select_all(action='SELECT')\n"
+            "for _ in range(2):\n"
+            "    bpy.ops.mesh.subdivide()\n"
+            "bpy.ops.object.mode_set(mode='OBJECT')"
+        ),
+    )
+    out_dir = tmp / "ultra" / "props"
+    # 25,662 tris exceeds standard decor limit (20k) but fits ultra decor limit (45k).
+    code_std, out_std = run_blender(
+        mutated,
+        SCRIPTS_DIR / "export_prop.py",
+        ["--id", "decor_ultra_mid", "--origin", "bottom", "--profile", "standard", "--out", str(out_dir)],
+    )
+    runner.check(
+        "standard profile rejects subdivided decor (>20k tris)",
+        code_std == 1 and "common.tri_budget_exceeded" in out_std,
+        f"exit={code_std} out={out_std[-400:]}",
+    )
+    code_ultra, out_ultra = run_blender(
+        mutated,
+        SCRIPTS_DIR / "export_prop.py",
+        ["--id", "decor_ultra_mid", "--origin", "bottom", "--profile", "ultra", "--out", str(out_dir)],
+    )
+    runner.check(
+        "ultra profile accepts subdivided decor (<=45k tris) and logs profile=ultra",
+        code_ultra == 0 and "profile=ultra" in out_ultra and (out_dir / "decor_ultra_mid.glb").exists(),
+        f"exit={code_ultra} out={out_ultra[-400:]}",
+    )
+
+
 def main() -> int:
     print(f"[test_pipeline] Blender: {BLENDER}")
     if not Path(BLENDER).exists():
@@ -1322,6 +1364,7 @@ def main() -> int:
         test_props(runner, tmp)
         test_prop_quality(runner, tmp)
         test_manual_registry(runner)
+        test_ultra_profile(runner, tmp)
         test_negatives(runner, tmp)
 
     print()

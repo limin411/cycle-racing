@@ -45,7 +45,7 @@ import { resolveSkyPreset, type SkyPresetConfig } from './skyPresets';
 import { VehicleView, type VehicleVisualState } from './VehicleView';
 import { WeatherVfx } from './weatherVfx';
 
-export type QualityTier = 'high' | 'medium' | 'low';
+export type QualityTier = 'ultra' | 'high' | 'medium' | 'low';
 
 interface AnimatedDecorItem {
   index: number;
@@ -389,6 +389,7 @@ export class TrackScene {
         ? this.renderer.capabilities.getMaxAnisotropy()
         : 1,
     );
+    this.assetManager.configureKtx2(this.renderer);
     this.adaptiveEnabled = this.isMobile;
     const canvas = this.renderer.domElement;
     canvas.style.display = 'block';
@@ -436,7 +437,7 @@ export class TrackScene {
     this.dirLight = new THREE.DirectionalLight(0xfff0d4, 2.7);
     this.dirLight.position.set(-44, 54, 38);
     this.dirLight.castShadow = this.quality !== 'low';
-    const shadowSize = this.quality === 'high' ? 2048 : 1024;
+    const shadowSize = this.quality === 'ultra' ? 4096 : this.quality === 'high' ? 2048 : 1024;
     this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.dirLight.shadow.camera.left = -28;
     this.dirLight.shadow.camera.right = 28;
@@ -695,7 +696,7 @@ export class TrackScene {
         instanced.name = `Instanced_${propId}_${mesh.name || meshIndex}`;
         instanced.frustumCulled = false;
         instanced.userData.skipShadow = propId === 'cloud';
-        instanced.castShadow = this.quality === 'high' && propId !== 'cloud';
+        instanced.castShadow = (this.quality === 'high' || this.quality === 'ultra') && propId !== 'cloud';
         instanced.receiveShadow = true;
         const localMatrix = mesh.matrixWorld.clone();
         const position = new THREE.Vector3();
@@ -1206,6 +1207,11 @@ export class TrackScene {
     this.lobbyShowcase.configure(opts);
   }
 
+  /** Rebuild the Lobby Showcase model after toggling Standard vs Ultra HD assets. */
+  refreshLobbyShowcase(): void {
+    this.lobbyShowcase.refreshModel();
+  }
+
   setTvMode(enabled: boolean): void {
     this.tvMode = enabled;
     if (enabled) this.showcaseActive = false;
@@ -1430,21 +1436,22 @@ export class TrackScene {
 
   setQuality(tier: QualityTier): void {
     this.quality = tier;
-    // Cap Retina desktop DPR at 1.5 (still ~4K on 2560px displays) to keep frame pacing
+    // Cap Retina desktop DPR at 1.5 (High) or 2.0 (Ultra) to keep frame pacing
     // rock-solid with HalfFloat HDR Bloom and shadows.
-    const cap = tier === 'low' ? 1.0 : tier === 'medium' ? 1.25 : 1.5;
+    const cap = tier === 'low' ? 1.0 : tier === 'medium' ? 1.25 : tier === 'ultra' ? 2.0 : 1.5;
     this.pixelRatioCap = cap;
     this.adaptiveTimer = 0;
     const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     this.renderer.setPixelRatio(Math.min(deviceDpr, cap));
+    this.assetManager.setHdEnabled(tier === 'ultra');
 
-    // Medium (default on phones) and High both render real directional shadows
+    // Medium (default on phones), High and Ultra render real directional shadows
     // and full palette details; only Low disables shadows/detail noise.
     const shadowEnabled = tier !== 'low';
     const shadowChanged = this.renderer.shadowMap.enabled !== shadowEnabled;
     this.renderer.shadowMap.enabled = shadowEnabled;
     this.dirLight.castShadow = shadowEnabled;
-    const shadowSize = tier === 'high' ? 2048 : 1024;
+    const shadowSize = tier === 'ultra' ? 4096 : tier === 'high' ? 2048 : 1024;
     if (this.dirLight.shadow.mapSize.x !== shadowSize) {
       this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
       this.dirLight.shadow.map?.dispose();
@@ -1453,7 +1460,8 @@ export class TrackScene {
     this.assetManager.setPaletteDetailEnabled(tier !== 'low');
 
     for (const instanced of this.instancedMeshes) {
-      instanced.castShadow = tier === 'high' && !instanced.userData.skipShadow;
+      instanced.castShadow =
+        (tier === 'high' || tier === 'ultra') && !instanced.userData.skipShadow;
     }
     for (const boxInst of this.boxInstancedList) boxInst.castShadow = shadowEnabled;
     this.weatherVfx.setPreset(resolveSkyPreset(this.skyPreset).key, tier !== 'low');

@@ -86,7 +86,7 @@ describe('client settings storage', () => {
     const loaded = loadSavedSettings(
       fakeStorage({
         [SETTINGS_STORAGE_KEY]: JSON.stringify({
-          quality: 'ultra',
+          quality: 'invalid',
           autoCruise: 'yes',
           soundEnabled: false,
           masterVolume: 5,
@@ -112,6 +112,9 @@ describe('client settings storage', () => {
         bgmTrackMode: 'auto',
       },
     });
+    expect(
+      loadSavedSettings(fakeStorage({ [SETTINGS_STORAGE_KEY]: JSON.stringify({ quality: 'ultra' }) }), 'high'),
+    ).toMatchObject({ explicit: true, settings: { quality: 'ultra' } });
     const negative = loadSavedSettings(
       fakeStorage({
         [SETTINGS_STORAGE_KEY]: JSON.stringify({ quality: 'high', masterVolume: -3 }),

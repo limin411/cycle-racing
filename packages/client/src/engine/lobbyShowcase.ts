@@ -126,6 +126,12 @@ export class LobbyShowcase {
     }
   }
 
+  /** Force the showcase turntable to rebuild from the currently active asset tier. */
+  refreshModel(): void {
+    if (this.disposed || !this.currentVehicleId) return;
+    void this.rebuildModel(this.currentVehicleId, this.currentColor, this.currentHatId);
+  }
+
   private async rebuildModel(vehicleId: string, color: string, hatId: string | null): Promise<void> {
     const seq = ++this.loadSeq;
     try {

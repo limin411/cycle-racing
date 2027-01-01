@@ -56,7 +56,9 @@
     - 淘汰赛、红蓝团队对抗、疯狂道具乱斗、计时挑战影子幽灵车与独立只读 `/tv` 导播投屏入口
 13. **[13-v1.0-implementation-plan.md](./13-v1.0-implementation-plan.md)** *(`v1.0` 开源生态、活动定制与运维收口任务书)*
     - 活动主题配置、`ADMIN_TOKEN` 管理/导出/清榜接口、PWA Manifest + SW、社区 Mod 脚手架与运维备份指南
-14. **[changelog/](../changelog/README.md)** *(变更留痕)*
+14. **[14-ultra-hd-blender-tripo-plan.md](./14-ultra-hd-blender-tripo-plan.md)** *(Blender + Tripo 极高画质方案与 RustFS 分发规范)*
+    - Tripo + Blender vs 纯 Blender 分工、独立 `ultra` 高清包预算（4K / 60~120 MB）、RustFS 私有桶与 `/assets-hd/*` 流式代理、`sunny_seaside` + `road_bike` 试点计划
+15. **[changelog/](../changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](../changelog/README.md) 新增一条变更记录并更新索引表。

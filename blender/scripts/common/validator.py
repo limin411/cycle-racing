@@ -75,6 +75,11 @@ TRACK_TRI_WARN = 280000
 TRACK_TRI_ERROR = 360000
 MAX_DEFORM_BONES = 24
 
+ULTRA_VEHICLE_TRI_WARN = 60000
+ULTRA_VEHICLE_TRI_ERROR = 80000
+ULTRA_TRACK_TRI_WARN = 560000
+ULTRA_TRACK_TRI_ERROR = 720000
+
 TRACK_REQUIRED_COLLECTIONS = ("TRACK_SPLINE", "TRACK_VISUAL", "TRACK_TRIGGERS")
 TRACK_TRIGGER_TYPES = (
     "START_FINISH",
@@ -89,6 +94,36 @@ FAR_TRIGGER_FACTOR = 1.5
 
 PROP_TRI_BUDGETS = (("hat_", 10000), ("item_", 10000))
 PROP_DEFAULT_TRI_BUDGET = 20000
+ULTRA_PROP_TRI_BUDGETS = (("hat_", 20000), ("item_", 20000))
+ULTRA_PROP_DEFAULT_TRI_BUDGET = 45000
+
+VALIDATION_PROFILES = ("standard", "ultra")
+PROFILE_BUDGETS = {
+    "standard": {
+        "vehicle_warn": VEHICLE_TRI_WARN,
+        "vehicle_error": VEHICLE_TRI_ERROR,
+        "track_warn": TRACK_TRI_WARN,
+        "track_error": TRACK_TRI_ERROR,
+        "prop_budgets": PROP_TRI_BUDGETS,
+        "prop_default": PROP_DEFAULT_TRI_BUDGET,
+    },
+    "ultra": {
+        "vehicle_warn": ULTRA_VEHICLE_TRI_WARN,
+        "vehicle_error": ULTRA_VEHICLE_TRI_ERROR,
+        "track_warn": ULTRA_TRACK_TRI_WARN,
+        "track_error": ULTRA_TRACK_TRI_ERROR,
+        "prop_budgets": ULTRA_PROP_TRI_BUDGETS,
+        "prop_default": ULTRA_PROP_DEFAULT_TRI_BUDGET,
+    },
+}
+
+
+def resolve_profile_budgets(profile: str = "standard") -> dict:
+    if profile not in PROFILE_BUDGETS:
+        raise ValueError(
+            f"unknown validation profile '{profile}' (expected one of {VALIDATION_PROFILES})"
+        )
+    return PROFILE_BUDGETS[profile]
 ORIGIN_TOLERANCE = 0.02
 TRANSFORM_TOLERANCE = 1e-4
 ROTATION_TOLERANCE_RAD = 1e-3
@@ -471,9 +506,10 @@ def validate_common(
 # ---------------------------------------------------------------------------
 
 
-def validate_vehicle() -> ValidationReport:
+def validate_vehicle(profile: str = "standard") -> ValidationReport:
     ensure_object_mode()
-    report = ValidationReport("vehicle")
+    budgets = resolve_profile_budgets(profile)
+    report = ValidationReport(f"vehicle:{profile}" if profile != "standard" else "vehicle")
     scene = bpy.context.scene
     depsgraph = bpy.context.evaluated_depsgraph_get()
     objects = {obj.name: obj for obj in bpy.data.objects}
@@ -689,8 +725,8 @@ def validate_vehicle() -> ValidationReport:
     validate_common(
         report,
         hierarchy,
-        tri_warn=VEHICLE_TRI_WARN,
-        tri_error=VEHICLE_TRI_ERROR,
+        tri_warn=budgets["vehicle_warn"],
+        tri_error=budgets["vehicle_error"],
         triangle_label="vehicle + rider",
         check_mesh_transforms=True,
         check_names=True,
@@ -766,9 +802,10 @@ def _project_to_dense_polyline(samples: list, cyclic: bool, point: Vector):
     return best_dist, best_closest, best_radius
 
 
-def validate_track() -> ValidationReport:
+def validate_track(profile: str = "standard") -> ValidationReport:
     ensure_object_mode()
-    report = ValidationReport("track")
+    budgets = resolve_profile_budgets(profile)
+    report = ValidationReport(f"track:{profile}" if profile != "standard" else "track")
     depsgraph = bpy.context.evaluated_depsgraph_get()
     collections = {
         name: bpy.data.collections.get(name)
@@ -986,8 +1023,8 @@ def validate_track() -> ValidationReport:
     validate_common(
         report,
         check_objs,
-        tri_warn=TRACK_TRI_WARN,
-        tri_error=TRACK_TRI_ERROR,
+        tri_warn=budgets["track_warn"],
+        tri_error=budgets["track_error"],
         triangle_label="track static meshes",
         triangle_objects=visible_meshes,
         check_mesh_transforms=True,
@@ -1003,16 +1040,20 @@ def validate_track() -> ValidationReport:
 # ---------------------------------------------------------------------------
 
 
-def prop_triangle_budget(prop_id: str) -> int:
-    for prefix, budget in PROP_TRI_BUDGETS:
+def prop_triangle_budget(prop_id: str, profile: str = "standard") -> int:
+    budgets = resolve_profile_budgets(profile)
+    for prefix, budget in budgets["prop_budgets"]:
         if prop_id.startswith(prefix):
             return budget
-    return PROP_DEFAULT_TRI_BUDGET
+    return budgets["prop_default"]
 
 
-def validate_prop(prop_id: str, origin: str = "bottom") -> ValidationReport:
+def validate_prop(prop_id: str, origin: str = "bottom", profile: str = "standard") -> ValidationReport:
     ensure_object_mode()
-    report = ValidationReport(f"prop:{prop_id}")
+    resolve_profile_budgets(profile)
+    report = ValidationReport(
+        f"prop:{prop_id}:{profile}" if profile != "standard" else f"prop:{prop_id}"
+    )
     depsgraph = bpy.context.evaluated_depsgraph_get()
 
     if origin not in ("bottom", "center"):
@@ -1035,7 +1076,7 @@ def validate_prop(prop_id: str, origin: str = "bottom") -> ValidationReport:
         report.error("prop.missing_mesh", "scene contains no visible Mesh objects")
         return report
 
-    budget = prop_triangle_budget(prop_id)
+    budget = prop_triangle_budget(prop_id, profile=profile)
     validate_common(
         report,
         export_objs,

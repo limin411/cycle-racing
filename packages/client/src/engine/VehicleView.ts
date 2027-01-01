@@ -340,7 +340,7 @@ export class VehicleView {
         if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
         radius = mesh.geometry.boundingSphere?.radius ?? 1;
       }
-      mesh.castShadow = realShadows && radius >= 0.22;
+      mesh.castShadow = realShadows && radius >= (quality === 'ultra' ? 0.14 : 0.22);
       mesh.receiveShadow = realShadows;
     });
   }

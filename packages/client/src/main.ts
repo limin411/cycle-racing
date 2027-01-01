@@ -21,6 +21,7 @@ import {
   TrackScene,
   autoDetectQuality,
   isMobileUserAgent,
+  type QualityTier,
   type RacerRenderState,
 } from './engine/TrackScene';
 import { AudioManager, soundForGameEvent } from './audio/AudioManager';
@@ -123,7 +124,15 @@ async function main(): Promise<void> {
 
   // ---- Assets + LAN info --------------------------------------------------
   const assetManager = new AssetManager();
-  const catalog = await assetManager.loadCatalog();
+  const [catalog, hdCatalog] = await Promise.all([
+    assetManager.loadCatalog(),
+    isMobile ? Promise.resolve(null) : assetManager.loadHdCatalog(),
+  ]);
+  const hdAvailable = !isMobile && Boolean(hdCatalog && assetManager.isHdAvailable());
+  if (savedSettings.quality === 'ultra' && !hdAvailable) {
+    savedSettings.quality = isMobile ? 'medium' : 'high';
+  }
+  assetManager.setHdEnabled(savedSettings.quality === 'ultra');
   const lanInfo = await fetchLanInfo();
 
   // ---- 3D scene + preloaded track / vehicles / hats -----------------------
@@ -209,6 +218,9 @@ async function main(): Promise<void> {
       hatId: showcaseState.hatId,
     });
   };
+  let activeQuality: QualityTier = savedSettings.quality;
+  let lastProgressToastAt = 0;
+  let reloadSeq = 0;
   let ui: AppUI;
   let wakeLock: WakeLockSentinel | null = null;
   let disposed = false;
@@ -229,8 +241,73 @@ async function main(): Promise<void> {
     }
   };
 
+  assetManager.setHdCallbacks({
+    onProgress: ({ loadedBytes, totalBytes }) => {
+      if (disposed || !ui) return;
+      if (totalBytes < 2 * 1024 * 1024) return;
+      const now = performance.now();
+      if (loadedBytes < totalBytes && now - lastProgressToastAt < 180) return;
+      lastProgressToastAt = now;
+      const loadedMb = (loadedBytes / (1024 * 1024)).toFixed(1);
+      const totalMb = Math.max(0.1, totalBytes / (1024 * 1024)).toFixed(1);
+      ui.showToast(t('toast.hdLoading', { loaded: loadedMb, total: totalMb }), 'info');
+    },
+    onFallback: ({ kind, id, reason }) => {
+      console.warn(`[cycle-racing] HD fallback for ${kind} "${id}": ${reason}`);
+      ui?.showToast(t('toast.hdFallback'), 'warn');
+    },
+  });
+
+  const reloadActiveAssetsForQuality = async (nextQuality: QualityTier): Promise<void> => {
+    const seq = ++reloadSeq;
+    const enteringUltra = nextQuality === 'ultra';
+    if (enteringUltra) {
+      await assetManager.loadHdCatalog();
+      if (seq !== reloadSeq || disposed) return;
+      if (isMobile || !assetManager.isHdAvailable()) {
+        ui.setHdAssetsAvailable(false);
+        const fallbackTier: QualityTier = isMobile ? 'medium' : 'high';
+        ui.setSettings({ quality: fallbackTier });
+        trackScene.setQuality(fallbackTier);
+        activeQuality = fallbackTier;
+        saveSettings(ui.getSettings());
+        ui.showToast(t('toast.hdUnavailable'), 'warn');
+        return;
+      }
+      ui.setHdAssetsAvailable(true);
+    }
+    assetManager.setHdEnabled(enteringUltra);
+    const activeTrackId = trackScene.getTrackId();
+    const activeVehicleIds = new Set<string>([showcaseState.vehicleId]);
+    if (net.room) {
+      for (const p of net.room.players) {
+        if (p.role === 'racer' && p.vehicleId) activeVehicleIds.add(p.vehicleId);
+      }
+    }
+    await Promise.allSettled([...activeVehicleIds].map((id) => assetManager.loadVehicle(id)));
+    if (seq !== reloadSeq || disposed) return;
+    if (activeTrackId) {
+      await trackScene.loadTrack(activeTrackId);
+      if (seq !== reloadSeq || disposed) return;
+      trackScene.setPhase(phase);
+      trackScene.setRole(role);
+    }
+    syncShowcase();
+    trackScene.refreshLobbyShowcase();
+    if (enteringUltra) {
+      ui.showToast(t('toast.hdEnabled'), 'info');
+    } else {
+      assetManager.releaseHdAssets();
+    }
+  };
+
   const applySettings = (settings: UiSettings, persist: boolean): void => {
-    trackScene.setQuality(settings.quality);
+    let nextQuality = settings.quality;
+    if (nextQuality === 'ultra' && (isMobile || !assetManager.isHdAvailable())) {
+      nextQuality = isMobile ? 'medium' : 'high';
+    }
+    const tierChanged = nextQuality !== activeQuality;
+    trackScene.setQuality(nextQuality);
     input.setAutoCruise(settings.autoCruise);
     input.setMobileSteerMode(settings.mobileSteerMode);
     audio.setEnabled(settings.soundEnabled);
@@ -241,7 +318,13 @@ async function main(): Promise<void> {
     bgm.setVolume(settings.bgmVolume);
     bgm.setMode(settings.bgmTrackMode);
     lastAutoCruise = settings.autoCruise;
-    if (persist) saveSettings(settings);
+    const enteringOrLeavingUltra =
+      tierChanged && (nextQuality === 'ultra' || activeQuality === 'ultra');
+    activeQuality = nextQuality;
+    if (enteringOrLeavingUltra) {
+      void reloadActiveAssetsForQuality(nextQuality);
+    }
+    if (persist) saveSettings({ ...settings, quality: nextQuality });
   };
 
   const attemptJoin = (payload: JoinPayload): void => {
@@ -332,6 +415,7 @@ async function main(): Promise<void> {
       '',
     handlers,
   });
+  ui.setHdAssetsAvailable(hdAvailable);
   ui.setSettings(savedSettings);
   applySettings(savedSettings, false);
   input.bindTouchControls(ui.getTouchControlsContainer());

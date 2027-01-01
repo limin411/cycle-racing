@@ -70,6 +70,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--id", required=True, dest="vehicle_id", help="vehicle id (e.g. road_racer)")
     parser.add_argument("--out", required=True, help="output directory (or .glb path)")
     parser.add_argument("--display-name", default=None, help="display name override")
+    parser.add_argument(
+        "--profile",
+        choices=V.VALIDATION_PROFILES,
+        default="standard",
+        help="validation triangle budget profile (default: standard)",
+    )
     return parser.parse_args(argv)
 
 
@@ -197,7 +203,7 @@ def main() -> int:
     V.ensure_object_mode()
 
     # 2. Validator gate (exit code 1 on any ERROR)
-    report = V.validate_vehicle()
+    report = V.validate_vehicle(profile=args.profile)
     report.print_report()
     if not report.ok:
         print("[export_vehicle] validation FAILED — aborting export", file=sys.stderr)
@@ -258,7 +264,7 @@ def main() -> int:
     print(
         f"[export_vehicle] wrote {glb_path} ({glb_path.stat().st_size} bytes)\n"
         f"[export_vehicle] wrote {manifest_path}\n"
-        f"[export_vehicle] id={args.vehicle_id} tris={manifest['stats']['triangles']} "
+        f"[export_vehicle] id={args.vehicle_id} profile={args.profile} tris={manifest['stats']['triangles']} "
         f"bones={manifest['stats']['bones']} "
         f"wheelR=({metrics['wheelRadiusFront']}, {metrics['wheelRadiusRear']}) "
         f"wheelbase={metrics['wheelbase']} anims={sorted(manifest['animations'])}"

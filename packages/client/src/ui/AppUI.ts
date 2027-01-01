@@ -398,7 +398,7 @@ function getItemMeta(id: ItemId | null): { label: string; icon: string } | null 
 }
 
 function isQualityTier(value: unknown): value is QualityTier {
-  return value === 'high' || value === 'medium' || value === 'low';
+  return value === 'ultra' || value === 'high' || value === 'medium' || value === 'low';
 }
 
 function isSteerMode(value: unknown): value is SteerMode {
@@ -1029,6 +1029,7 @@ export class AppUI {
   private settingsDrawer!: HTMLElement;
   private settingsCloseBtn!: HTMLButtonElement;
   private qualitySelect!: CustomSelect;
+  private hdAssetsAvailable = false;
   private autocruiseToggle!: HTMLInputElement;
   private steerModeSelect!: CustomSelect;
   private soundToggle!: HTMLInputElement;
@@ -1894,15 +1895,7 @@ export class AppUI {
       })),
     );
 
-    setWithPreserve(
-      this.qualitySelect,
-      [
-        { value: 'high', label: t('settings.qualityHigh') },
-        { value: 'medium', label: t('settings.qualityMedium') },
-        { value: 'low', label: t('settings.qualityLow') },
-      ],
-      this.settings.quality,
-    );
+    setWithPreserve(this.qualitySelect, this.buildQualityOptions(), this.settings.quality);
 
     setWithPreserve(
       this.steerModeSelect,
@@ -1933,6 +1926,33 @@ export class AppUI {
       swatch.classList.toggle('selected', color === this.selectedColor);
       this.colorSwatchesEl.appendChild(swatch);
     });
+  }
+
+  private buildQualityOptions(): Array<{ value: string; label: string; disabled?: boolean }> {
+    const options: Array<{ value: string; label: string; disabled?: boolean }> = [];
+    if (!this.isMobile) {
+      options.push({
+        value: 'ultra',
+        label: this.hdAssetsAvailable
+          ? t('settings.qualityUltra')
+          : t('settings.qualityUltraUnavailable'),
+        disabled: !this.hdAssetsAvailable,
+      });
+    }
+    options.push(
+      { value: 'high', label: t('settings.qualityHigh') },
+      { value: 'medium', label: t('settings.qualityMedium') },
+      { value: 'low', label: t('settings.qualityLow') },
+    );
+    return options;
+  }
+
+  /** Enable or disable the desktop-only Ultra HD quality option after probing RustFS catalog. */
+  setHdAssetsAvailable(available: boolean): void {
+    this.hdAssetsAvailable = available;
+    if (!this.qualitySelect) return;
+    this.qualitySelect.setOptions(this.buildQualityOptions());
+    this.qualitySelect.value = this.settings.quality;
   }
 
   private selectColor(color: string): void {

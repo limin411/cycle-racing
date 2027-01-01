@@ -77,3 +77,7 @@ curl http://192.168.8.190:30380/health
 ```bash
 pg_dump -h 192.168.8.190 -p 30432 -U cycle_racing_app cycle_racing > cycle_racing_backup.sql
 ```
+
+## Optional Ultra HD Assets (RustFS)
+
+The server streams optional Ultra HD models via `/assets-hd/*` from the private RustFS bucket `cycle-racing-hd` (`runtime/v1/` prefix, internal URL `http://rustfs.rustfs.svc.cluster.local:9000`). Add `HD_ASSETS_S3_ENDPOINT`, `HD_ASSETS_S3_BUCKET`, `HD_ASSETS_S3_PREFIX`, `HD_ASSETS_S3_REGION`, `HD_ASSETS_S3_ACCESS_KEY`, and `HD_ASSETS_S3_SECRET_KEY` to `/root/k3s/credentials/cycle-racing-secret.yaml` (`chmod 600`). Leaving them unset keeps standard `/assets/*` working normally.

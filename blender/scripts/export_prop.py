@@ -47,6 +47,12 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="required origin convention (default: bottom, or center for item_box)",
     )
+    parser.add_argument(
+        "--profile",
+        choices=V.VALIDATION_PROFILES,
+        default="standard",
+        help="validation triangle budget profile (default: standard)",
+    )
     return parser.parse_args(argv)
 
 
@@ -100,7 +106,7 @@ def main() -> int:
     V.ensure_object_mode()
 
     # 2. Validator gate (exit code 1 on any ERROR)
-    report = V.validate_prop(args.prop_id, origin)
+    report = V.validate_prop(args.prop_id, origin, profile=args.profile)
     report.print_report()
     if not report.ok:
         print("[export_prop] validation FAILED — aborting export", file=sys.stderr)
@@ -142,8 +148,8 @@ def main() -> int:
 
     triangles = V.count_triangles(meshes)
     print(
-        f"[export_prop] id={args.prop_id} origin={origin} tris={triangles} "
-        f"budget={V.prop_triangle_budget(args.prop_id)}\n"
+        f"[export_prop] id={args.prop_id} profile={args.profile} origin={origin} tris={triangles} "
+        f"budget={V.prop_triangle_budget(args.prop_id, profile=args.profile)}\n"
         f"[export_prop] wrote {primary} ({primary.stat().st_size} bytes)"
         + "".join(f"\n[export_prop] wrote {p} (compat copy)" for p in mirrored)
     )
