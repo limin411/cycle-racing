@@ -16,6 +16,14 @@ These manifests deploy **Cycle Racing** into a dedicated `cycle-racing` namespac
 6. Applies namespace, secret, deployment (`replicas: 1`, `strategy: Recreate`), and NodePort service (`30380`).
 7. Waits for rollout and runs smoke checks on `/health`, `/`, `/tv`, `/api/event-config`, `/api/lan-info`, and unauthenticated `/api/admin/event-config` (`401`).
 
+### Automated CI/CD via Jenkins (`cycle-racing-deploy`)
+
+A Jenkins pipeline job `cycle-racing-deploy` (`http://192.168.8.190:30808/job/cycle-racing-deploy/`) polls the LAN Gitea mirror (`http://192.168.8.190:30300/project/cycle-racing.git`, branch `main`) every 2 minutes (`H/2 * * * *`) and executes the root `Jenkinsfile` on `home-pc-agent`:
+
+1. **Preflight**: resolves `<git-short-sha>-b<BUILD_NUMBER>` (or optional `IMAGE_TAG`) and ensures `node:24-alpine` is cached.
+2. **Test & Static Checks** (controlled by `RUN_TESTS`, default `true`): runs `check-docs-links.mjs`, `check-no-native-select.mjs`, then `pnpm typecheck && pnpm test` inside the Docker `builder` image.
+3. **Deploy to K3s**: invokes `SOURCE_DIR="$WORKSPACE" bash deploy/k3s/deploy.sh "$RESOLVED_TAG"` (reusing the cached `builder` layers, importing the runtime image into K3s containerd, applying manifests, and running smoke checks).
+
 ### Deploy from a Developer Machine (no source checkout needed on server)
 
 ```bash
