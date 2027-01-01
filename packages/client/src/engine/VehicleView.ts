@@ -95,7 +95,14 @@ export class VehicleView {
   private readonly shieldMesh: THREE.Mesh;
   private readonly shieldGeometry: THREE.SphereGeometry;
   private readonly shieldMaterial: THREE.MeshBasicMaterial;
+  private readonly boostCone: THREE.Mesh;
+  private readonly boostConeGeometry: THREE.ConeGeometry;
+  private readonly boostConeMaterial: THREE.MeshBasicMaterial;
   private shieldPhase = 0;
+  private boostPhase = 0;
+  private prevH = 0;
+  private landingSquash = 0;
+  private landingSquashVel = 0;
 
   private prevS: number | null = null;
   private crankAngle = 0;
@@ -155,6 +162,28 @@ export class VehicleView {
     this.shieldMesh.visible = false;
     this.shieldMesh.renderOrder = 4;
     this.root.add(this.shieldMesh);
+
+    this.boostConeGeometry = new THREE.ConeGeometry(0.18, 0.95, 10, 1, true);
+    this.boostConeGeometry.rotateX(-Math.PI / 2);
+    this.boostConeMaterial = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.boostCone = new THREE.Mesh(this.boostConeGeometry, this.boostConeMaterial);
+    this.boostCone.name = 'BoostExhaustGlow';
+    this.boostCone.position.set(0, 0.42, -0.95);
+    this.boostCone.visible = false;
+    this.boostCone.renderOrder = 3;
+    if (this.mountFxBoost) {
+      this.boostCone.position.set(0, 0, -0.45);
+      this.mountFxBoost.add(this.boostCone);
+    } else {
+      this.root.add(this.boostCone);
+    }
 
     if (this.parent) {
       this.parent.add(this.root);
@@ -489,6 +518,37 @@ export class VehicleView {
       this.shieldMaterial.opacity = 0.18 + Math.sin(this.shieldPhase * 6) * 0.05;
     }
 
+    // Boost exhaust/slipstream glow cone (zero draw calls when cruising).
+    const boostActive =
+      state.boosting === true ||
+      (state.boostPadTimer ?? 0) > 0 ||
+      (state.superSprintTimer ?? 0) > 0;
+    this.boostCone.visible = boostActive;
+    if (boostActive) {
+      this.boostPhase += safeDt;
+      const flicker = 0.85 + Math.sin(this.boostPhase * 46) * 0.18;
+      this.boostCone.scale.set(0.95 + (flicker - 1) * 0.5, 0.95 + (flicker - 1) * 0.5, flicker * 1.2);
+      this.boostConeMaterial.color.setHex((state.superSprintTimer ?? 0) > 0 ? 0xfacc15 : 0x38bdf8);
+      this.boostConeMaterial.opacity = 0.46 + Math.sin(this.boostPhase * 34) * 0.12;
+    }
+
+    // Subtle jump-landing squash & stretch spring on the vehicle model.
+    const hNow = state.h ?? 0;
+    if (this.prevH > 0.15 && hNow <= 0.02) {
+      this.landingSquashVel = -2.4;
+    }
+    this.prevH = hNow;
+    if (Math.abs(this.landingSquash) > 0.001 || Math.abs(this.landingSquashVel) > 0.001) {
+      const spring = -180 * this.landingSquash - 18 * this.landingSquashVel;
+      this.landingSquashVel += spring * safeDt;
+      this.landingSquash = clamp(this.landingSquash + this.landingSquashVel * safeDt, -0.14, 0.08);
+      const sy = 1 + this.landingSquash;
+      const sxz = 1 - this.landingSquash * 0.55;
+      this.model.scale.set(sxz, sy, sxz);
+    } else if (this.model.scale.y !== 1) {
+      this.model.scale.set(1, 1, 1);
+    }
+
     this.mixer.update(safeDt);
 
     // Crankset follows the pedalling clip (one turn per loop) so the feet stay on
@@ -535,5 +595,8 @@ export class VehicleView {
     this.blobTexture.dispose();
     this.shieldGeometry.dispose();
     this.shieldMaterial.dispose();
+    this.boostCone.removeFromParent();
+    this.boostConeGeometry.dispose();
+    this.boostConeMaterial.dispose();
   }
 }

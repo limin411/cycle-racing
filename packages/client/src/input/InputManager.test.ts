@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InputManager } from './InputManager';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('InputManager (pure logic, no DOM)', () => {
   it('defaults to auto-cruise with normalised PlayerInput fields', () => {
@@ -54,5 +58,55 @@ describe('InputManager (pure logic, no DOM)', () => {
     expect(() => input.vibrate(30)).not.toThrow();
     expect(() => input.dispose()).not.toThrow();
     expect(() => input.dispose()).not.toThrow();
+  });
+
+  it('uses last-key-wins SOCD priority and fast counter-steer/return ramps', () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, Array<(e: unknown) => void>>();
+    const fakeWindow = {
+      addEventListener: (type: string, fn: (e: unknown) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      removeEventListener: (type: string, fn: (e: unknown) => void) => {
+        listeners.set(
+          type,
+          (listeners.get(type) ?? []).filter((entry) => entry !== fn),
+        );
+      },
+    };
+    const prevWindow = globalThis.window;
+    (globalThis as unknown as { window: unknown }).window = fakeWindow;
+    const emitKey = (type: 'keydown' | 'keyup', code: string) => {
+      for (const fn of listeners.get(type) ?? []) {
+        fn({ code, key: code, repeat: false, preventDefault: () => {} });
+      }
+    };
+    try {
+      const input = new InputManager();
+      emitKey('keydown', 'KeyA');
+      vi.advanceTimersByTime(90);
+      expect(input.nextInput().steer).toBeCloseTo(-1, 3);
+
+      // Overlap KeyD while KeyA is still held -> snaps right immediately.
+      emitKey('keydown', 'KeyD');
+      vi.advanceTimersByTime(70);
+      const midReverse = input.nextInput().steer;
+      expect(midReverse).toBeGreaterThan(0);
+
+      // Releasing KeyD while KeyA is still held falls back to left.
+      emitKey('keyup', 'KeyD');
+      vi.advanceTimersByTime(110);
+      expect(input.nextInput().steer).toBeCloseTo(-1, 3);
+
+      // Releasing KeyA centers cleanly within ~75 ms.
+      emitKey('keyup', 'KeyA');
+      vi.advanceTimersByTime(75);
+      expect(input.nextInput().steer).toBe(0);
+      input.dispose();
+    } finally {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
   });
 });

@@ -24,8 +24,8 @@ type TouchAction = 'steer-left' | 'steer-right' | 'brake' | 'item' | 'boost';
 type TouchPointerKind = TouchAction | 'joystick';
 
 interface TouchPointerState {
-  readonly kind: TouchPointerKind;
-  readonly element: HTMLElement;
+  kind: TouchPointerKind;
+  element: HTMLElement;
 }
 
 /** PC key bindings (event.code canonical names, with keyboard-layout fallback). */
@@ -54,13 +54,29 @@ const GAME_KEYS: ReadonlySet<string> = new Set<string>([
 
 const TOUCH_ACTIONS: readonly TouchAction[] = ['steer-left', 'steer-right', 'brake', 'item', 'boost'];
 
-/** Peak steering change per second: 0 -> 1 in ~143 ms, symmetric auto-centering. */
-const STEER_RATE_PER_SEC = 7;
-const GAMEPAD_DEADZONE = 0.15;
-const JOYSTICK_DEADZONE = 0.12;
+/** Smooth yet responsive arcade keyboard steering rates (0 -> 1 in ~83 ms, crisp reversal). */
+const STEER_TURN_RATE_PER_SEC = 12;
+const STEER_COUNTER_RATE_PER_SEC = 18;
+const STEER_RETURN_RATE_PER_SEC = 15;
+/** Direct analog steering tracks thumb/stick 1:1 with gentle micro-jitter damping. */
+const ANALOG_SMOOTH_HZ = 38;
+const ANALOG_RESPONSE_EXP = 1.25;
+const GAMEPAD_DEADZONE = 0.14;
+const JOYSTICK_DEADZONE = 0.08;
+/** Reach full lock slightly inside the visual joystick rim so thumbs never strain. */
+const JOYSTICK_FULL_LOCK_FRAC = 0.82;
 /** Clamp sampling delta so tab-switch stalls never snap the steering wheel. */
 const MAX_SAMPLE_DT_SEC = 0.1;
 const MOBILE_STEER_STORAGE_KEY = 'cycle_racing_mobile_steer_mode_v1';
+
+function applyAnalogCurve(raw: number, deadzone: number, fullLockFrac = 1): number {
+  const safe = Number.isFinite(raw) ? raw : 0;
+  const abs = Math.abs(safe);
+  if (abs <= deadzone) return 0;
+  const range = Math.max(fullLockFrac - deadzone, 0.05);
+  const scaled = clamp((abs - deadzone) / range, 0, 1);
+  return Math.sign(safe) * Math.pow(scaled, ANALOG_RESPONSE_EXP);
+}
 
 function nowMs(): number {
   if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
@@ -145,6 +161,7 @@ function persistSteerMode(mode: MobileSteerMode): void {
 export class InputManager {
   // Keyboard
   private readonly pressedKeys = new Set<string>();
+  private lastSteerKeyDir: -1 | 0 | 1 = 0;
   private keyboardAttached = false;
 
   // Sampled / predicted control state
@@ -173,6 +190,7 @@ export class InputManager {
   private touchSteerEngaged = false;
   private touchBrakeActive = false;
   private touchBoostActive = false;
+  private itemPulseTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Audio
   private audioContext: AudioContext | null = null;
@@ -307,7 +325,12 @@ export class InputManager {
     this.keyboardAttached = false;
     this.unbindTouchControls();
     this.clearTouchPointers();
+    if (this.itemPulseTimer !== null) {
+      clearTimeout(this.itemPulseTimer);
+      this.itemPulseTimer = null;
+    }
     this.pressedKeys.clear();
+    this.lastSteerKeyDir = 0;
     const ctx = this.audioContext;
     this.audioContext = null;
     if (ctx) {
@@ -348,6 +371,11 @@ export class InputManager {
 
     const wasDown = this.pressedKeys.has(code);
     this.pressedKeys.add(code);
+    if (KEY_GROUPS.left.includes(code)) {
+      if (!event.repeat) this.lastSteerKeyDir = -1;
+    } else if (KEY_GROUPS.right.includes(code)) {
+      if (!event.repeat) this.lastSteerKeyDir = 1;
+    }
     if (code === TOGGLE_AUTO_KEY) {
       if (!event.repeat && !wasDown) this.autoCruise = !this.autoCruise;
       return;
@@ -365,15 +393,22 @@ export class InputManager {
     if (!isTextEntryTarget(event.target)) event.preventDefault();
     // Always release even if focus moved into a text field while held.
     this.pressedKeys.delete(code);
+    const leftHeld = this.isHeldGroup('left');
+    const rightHeld = this.isHeldGroup('right');
+    if (leftHeld && !rightHeld) this.lastSteerKeyDir = -1;
+    else if (rightHeld && !leftHeld) this.lastSteerKeyDir = 1;
+    else if (!leftHeld && !rightHeld) this.lastSteerKeyDir = 0;
   };
 
   private readonly onWindowBlur = (): void => {
     this.pressedKeys.clear();
+    this.lastSteerKeyDir = 0;
   };
 
   private readonly onVisibilityChange = (): void => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
       this.pressedKeys.clear();
+      this.lastSteerKeyDir = 0;
       this.clearTouchPointers();
     }
   };
@@ -420,12 +455,7 @@ export class InputManager {
     }
 
     const rawAxis = pad.axes && typeof pad.axes[0] === 'number' ? pad.axes[0] : 0;
-    const axis = Number.isFinite(rawAxis) ? rawAxis : 0;
-    const abs = Math.abs(axis);
-    if (abs > GAMEPAD_DEADZONE) {
-      const scaled = clamp((abs - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE), 0, 1);
-      this.gamepadSteer = Math.sign(axis) * scaled;
-    }
+    this.gamepadSteer = applyAnalogCurve(rawAxis, GAMEPAD_DEADZONE);
 
     const buttons = pad.buttons ?? [];
     const button = (index: number): GamepadButton | undefined => buttons[index];
@@ -482,6 +512,23 @@ export class InputManager {
     return false;
   }
 
+  private syncTouchVisuals(): void {
+    const container = this.touchContainer;
+    if (!container) return;
+    const activeKinds = new Set<TouchPointerKind>();
+    for (const pointer of this.touchPointers.values()) activeKinds.add(pointer.kind);
+    const buttons = container.querySelectorAll<HTMLElement>('[data-touch-action]');
+    for (const btn of buttons) {
+      const action = btn.getAttribute('data-touch-action') as TouchAction | null;
+      if (!action || action === 'item') continue;
+      btn.classList.toggle('is-pressed', activeKinds.has(action));
+    }
+    const joystick = container.querySelector<HTMLElement>('[data-touch-joystick="true"]');
+    if (joystick) {
+      joystick.classList.toggle('is-active', activeKinds.has('joystick'));
+    }
+  }
+
   private updateTouchDerived(): void {
     let left = false;
     let right = false;
@@ -518,6 +565,7 @@ export class InputManager {
     }
     this.touchBrakeActive = brake;
     this.touchBoostActive = boost;
+    this.syncTouchVisuals();
   }
 
   private capturePointer(container: HTMLElement, pointerId: number): void {
@@ -552,17 +600,15 @@ export class InputManager {
     const centerX = rect.left + rect.width / 2;
     const raw = (event.clientX - centerX) / halfWidth;
     const clampedRaw = clamp(Number.isFinite(raw) ? raw : 0, -1, 1);
-    const abs = Math.abs(clampedRaw);
-    let steer = 0;
-    if (abs > JOYSTICK_DEADZONE) {
-      const scaled = clamp((abs - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE), 0, 1);
-      steer = Math.sign(clampedRaw) * scaled;
-    }
-    this.touchJoystickSteer = steer;
+    this.touchJoystickSteer = applyAnalogCurve(
+      clampedRaw,
+      JOYSTICK_DEADZONE,
+      JOYSTICK_FULL_LOCK_FRAC,
+    );
 
     const knob = joystickEl.querySelector<HTMLElement>('#touch-stick-knob');
     if (knob) {
-      const travel = Math.max(rect.width * 0.32, 0);
+      const travel = Math.max(rect.width * 0.34, 0);
       const offset = clampedRaw * travel;
       knob.style.transform = `translate(${offset.toFixed(1)}px, 0px)`;
     }
@@ -611,9 +657,15 @@ export class InputManager {
       // Item use is a one-shot edge on pointerdown; the pointer is still tracked
       // until release so a second finger cannot re-trigger this same pointer.
       this.itemUseSeq += 1;
-      this.vibrate(30);
+      actionInside.classList.add('is-pressed');
+      if (this.itemPulseTimer !== null) clearTimeout(this.itemPulseTimer);
+      this.itemPulseTimer = setTimeout(() => {
+        this.itemPulseTimer = null;
+        actionInside.classList.remove('is-pressed');
+      }, 130);
+      this.vibrate(25);
     } else if (action === 'boost' && !boostWasActive) {
-      this.vibrate(30);
+      this.vibrate(25);
     }
     this.updateTouchDerived();
   };
@@ -626,6 +678,30 @@ export class InputManager {
     if (state.kind === 'joystick' && this.touchJoystickPointerId === event.pointerId) {
       this.updateJoystickFromPointer(event, state.element);
       this.updateTouchDerived();
+      return;
+    }
+    // Slide-steering on mobile arrow buttons: dragging a thumb from Left onto
+    // Right seamlessly flips direction instead of sticking to the captured button.
+    if (
+      this.mobileSteerMode === 'buttons' &&
+      (state.kind === 'steer-left' || state.kind === 'steer-right') &&
+      this.touchContainer &&
+      typeof document !== 'undefined' &&
+      typeof document.elementFromPoint === 'function'
+    ) {
+      const hit = document.elementFromPoint(event.clientX, event.clientY);
+      const nextBtn = hit ? hit.closest<HTMLElement>('[data-touch-action]') : null;
+      const nextAction = nextBtn?.getAttribute('data-touch-action') ?? null;
+      if (
+        nextBtn &&
+        this.touchContainer.contains(nextBtn) &&
+        (nextAction === 'steer-left' || nextAction === 'steer-right') &&
+        nextAction !== state.kind
+      ) {
+        state.kind = nextAction;
+        state.element = nextBtn;
+        this.updateTouchDerived();
+      }
     }
   };
 
@@ -667,18 +743,30 @@ export class InputManager {
   // Sampling
   // ---------------------------------------------------------------------------
 
-  private computeTargetSteer(): number {
-    if (this.touchSteerEngaged) return clamp(this.touchSteer, -1, 1);
-    if (this.gamepadSteer !== 0) return clamp(this.gamepadSteer, -1, 1);
+  private computeTargetSteer(): { target: number; analog: boolean } {
+    if (this.touchSteerEngaged) {
+      return {
+        target: clamp(this.touchSteer, -1, 1),
+        analog: this.mobileSteerMode === 'joystick',
+      };
+    }
+    if (this.gamepadSteer !== 0) {
+      return { target: clamp(this.gamepadSteer, -1, 1), analog: true };
+    }
     const left = this.isHeldGroup('left');
     const right = this.isHeldGroup('right');
-    return (right ? 1 : 0) - (left ? 1 : 0);
+    // Last-key-wins (SOCD) so overlapping A->D taps snap cleanly across lanes.
+    if (left && right) {
+      return { target: this.lastSteerKeyDir, analog: false };
+    }
+    return { target: (right ? 1 : 0) - (left ? 1 : 0), analog: false };
   }
 
   private sampleState(): void {
     this.pollGamepad();
     this.updateTouchDerived();
-    this.targetSteer = this.computeTargetSteer();
+    const { target, analog } = this.computeTargetSteer();
+    this.targetSteer = target;
 
     const now = nowMs();
     let dt = (now - this.lastSampleMs) / 1000;
@@ -688,12 +776,25 @@ export class InputManager {
 
     this.steerEngaged = Math.abs(this.targetSteer) > 1e-4;
     if (dt > 0) {
-      const delta = this.targetSteer - this.steer;
-      const maxStep = STEER_RATE_PER_SEC * dt;
-      if (Math.abs(delta) <= maxStep) {
-        this.steer = this.targetSteer;
+      if (analog) {
+        // Direct 1:1 analog feel for joystick & gamepad sticks.
+        const blend = 1 - Math.exp(-ANALOG_SMOOTH_HZ * dt);
+        this.steer += (this.targetSteer - this.steer) * blend;
       } else {
-        this.steer += Math.sign(delta) * maxStep;
+        const delta = this.targetSteer - this.steer;
+        const reversing =
+          this.steerEngaged && this.steer !== 0 && Math.sign(this.targetSteer) !== Math.sign(this.steer);
+        const rate = !this.steerEngaged
+          ? STEER_RETURN_RATE_PER_SEC
+          : reversing
+            ? STEER_COUNTER_RATE_PER_SEC
+            : STEER_TURN_RATE_PER_SEC;
+        const maxStep = rate * dt;
+        if (Math.abs(delta) <= maxStep) {
+          this.steer = this.targetSteer;
+        } else {
+          this.steer += Math.sign(delta) * maxStep;
+        }
       }
     }
     if (!this.steerEngaged && Math.abs(this.steer) < 1e-4) this.steer = 0;

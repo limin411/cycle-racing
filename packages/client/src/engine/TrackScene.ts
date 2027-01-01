@@ -333,6 +333,20 @@ export class TrackScene {
   private readonly _cameraSmooth = new THREE.Vector3(0, 118, 150);
   private overviewAngle = Math.PI / 2;
   private readonly _lookSmooth = new THREE.Vector3(0, 0, 0);
+  private readonly _camFwdSmooth = new THREE.Vector3(0, 0, 1);
+  private readonly _camRight = new THREE.Vector3(1, 0, 0);
+  private readonly _camUpSmooth = new THREE.Vector3(0, 1, 0);
+  private camLateral = 0;
+  private camHeight = 0;
+  private camBoostOffset = 0;
+  private camRoll = 0;
+  private camLookBias = 0;
+  private camLandingDip = 0;
+  private camLandingVel = 0;
+  private camShake = 0;
+  private prevFocusAirborne = false;
+  private prevFocusBoost = false;
+  private prevFocusSpinning = false;
   private readonly _boxMatrix = new THREE.Matrix4();
   private readonly _boxPos = new THREE.Vector3();
   private readonly _boxQuat = new THREE.Quaternion();
@@ -1326,7 +1340,7 @@ export class TrackScene {
       const h = Math.max(1, size.y || 720);
       const rt = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
-        samples: this.isMobile ? 0 : 4,
+        samples: this.isMobile ? 0 : 2,
       });
       const composer = new EffectComposer(this.renderer, rt);
       const renderPass = new RenderPass(this.scene, this.camera);
@@ -1370,6 +1384,12 @@ export class TrackScene {
     this.lookBack = lookBack;
   }
 
+  /** Trigger a short damped camera impulse (impact, boost kick, landing). */
+  addCameraShake(intensity: number): void {
+    if (!Number.isFinite(intensity) || intensity <= 0) return;
+    this.camShake = Math.min(0.45, Math.max(this.camShake, intensity));
+  }
+
   toggleLookBack(): void {
     this.lookBack = !this.lookBack;
   }
@@ -1410,8 +1430,9 @@ export class TrackScene {
 
   setQuality(tier: QualityTier): void {
     this.quality = tier;
-    const mobileCap = this.isMobile ? 1.5 : 2.0;
-    const cap = tier === 'low' ? 1.0 : tier === 'medium' ? 1.5 : mobileCap;
+    // Cap Retina desktop DPR at 1.5 (still ~4K on 2560px displays) to keep frame pacing
+    // rock-solid with HalfFloat HDR Bloom and shadows.
+    const cap = tier === 'low' ? 1.0 : tier === 'medium' ? 1.25 : 1.5;
     this.pixelRatioCap = cap;
     this.adaptiveTimer = 0;
     const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -1531,10 +1552,13 @@ export class TrackScene {
   private updateVehicles(dt: number): void {
     const meta = this.meta;
     if (!meta) return;
-    const smoothing = 1 - Math.exp(-22 * dt);
+    const remoteSmoothing = 1 - Math.exp(-24 * dt);
+    const localSteerSmoothing = 1 - Math.exp(-26 * dt);
     for (const [id, view] of this.views) {
       const target = this.racerTargets.get(id);
       if (!target) continue;
+      const isLocalRacing =
+        id === this.localPlayerId && this.role === 'racer' && this.phase === 'racing';
       let visual = this.visualStates.get(id);
       if (!visual) {
         visual = {
@@ -1549,14 +1573,33 @@ export class TrackScene {
           boostPadTimer: target.boostPadTimer,
         };
         this.visualStates.set(id, visual);
+      } else if (isLocalRacing) {
+        // Local pose already includes continuous sub-tick extrapolation and smooth
+        // reconciliation error decay in NetClient — copy directly so there is zero
+        // beat-frequency sawtooth, while interpolating steer at 60/120 Hz for silky lean/fork.
+        visual.s = target.s;
+        visual.d = target.d;
+        visual.h = target.h;
+        visual.v = target.v;
+        visual.vd = target.vd;
+        visual.steer = lerp(visual.steer, target.steer, localSteerSmoothing);
+        visual.posture = target.posture;
+        visual.boosting = target.boosting;
+        visual.boostPadTimer = target.boostPadTimer;
+        visual.shieldTimer = target.shieldTimer ?? 0;
+        visual.spinTimer = target.spinTimer ?? 0;
+        visual.superSprintTimer = target.superSprintTimer ?? 0;
+        visual.drafting = target.drafting === true;
+        visual.magnetTargetId = target.magnetTargetId ?? null;
+        visual.crosswindTimer = target.crosswindTimer ?? 0;
       } else {
         const deltaS = shortestSignedDeltaS(visual.s, target.s, meta.totalLength);
-        visual.s = wrapArcLength(visual.s + deltaS * smoothing, meta.totalLength);
-        visual.d = lerp(visual.d, target.d, smoothing);
-        visual.h = lerp(visual.h, target.h, smoothing);
-        visual.v = lerp(visual.v, target.v, smoothing);
-        visual.vd = lerp(visual.vd, target.vd, smoothing);
-        visual.steer = lerp(visual.steer, target.steer, smoothing);
+        visual.s = wrapArcLength(visual.s + deltaS * remoteSmoothing, meta.totalLength);
+        visual.d = lerp(visual.d, target.d, remoteSmoothing);
+        visual.h = lerp(visual.h, target.h, remoteSmoothing);
+        visual.v = lerp(visual.v, target.v, remoteSmoothing);
+        visual.vd = lerp(visual.vd, target.vd, remoteSmoothing);
+        visual.steer = lerp(visual.steer, target.steer, remoteSmoothing);
         visual.posture = target.posture;
         visual.boosting = target.boosting;
         visual.boostPadTimer = target.boostPadTimer;
@@ -1681,28 +1724,127 @@ export class TrackScene {
           .copy(this._pos)
           .addScaledVector(this._fwd, rig.lookBackTargetBack)
           .addScaledVector(this._up, rig.lookBackTargetUp);
+        if (previousTarget !== targetId) {
+          this._cameraSmooth.copy(this._desired);
+          this._lookSmooth.copy(this._lookTarget);
+        } else {
+          const follow = 1 - Math.exp(-16 * dt);
+          this._cameraSmooth.lerp(this._desired, follow);
+          this._lookSmooth.lerp(this._lookTarget, follow);
+        }
+        this.camera.position.copy(this._cameraSmooth);
+        this.camera.up.set(0, 1, 0).lerp(this._up, 0.35).normalize();
+        this.camera.lookAt(this._lookSmooth);
       } else {
-        this._desired
-          .copy(this._pos)
-          .addScaledVector(this._fwd, -rig.chaseBack)
-          .addScaledVector(this._up, rig.chaseUp);
-        this._lookTarget
-          .copy(this._pos)
-          .addScaledVector(this._fwd, rig.lookAhead)
-          .addScaledVector(this._up, rig.lookUp);
-      }
+        // Track-relative arcade chase rig:
+        //  - zero longitudinal rubber-band lag (boost expresses via crisp controlled pullback + FOV)
+        //  - lateral offset lags lightly so the bike darts visibly across the lane on turn-in
+        //  - forward direction smooths around tight hairpins with subtle steer look-ahead & roll
+        const sample = sampleTrack(meta, focus.s);
+        this._camRight.set(sample.right[0], sample.right[1], sample.right[2]);
+        const isAirborne = focus.h > 0.12;
+        const isSpinning = (focus.spinTimer ?? 0) > 0;
+        if (previousTarget !== targetId) {
+          this._camFwdSmooth.copy(this._fwd);
+          this._camUpSmooth.set(0, 1, 0).lerp(this._up, 0.35).normalize();
+          this.camLateral = focus.d;
+          this.camHeight = focus.h;
+          this.camBoostOffset = boostActive ? 0.52 : 0;
+          this.camRoll = 0;
+          this.camLookBias = 0;
+          this.camLandingDip = 0;
+          this.camLandingVel = 0;
+          this.camShake = 0;
+          this.prevFocusAirborne = isAirborne;
+          this.prevFocusBoost = boostActive;
+          this.prevFocusSpinning = isSpinning;
+        } else {
+          if (this.prevFocusAirborne && !isAirborne) {
+            this.camLandingVel = -1.65;
+            this.addCameraShake(0.08);
+          }
+          if (!this.prevFocusBoost && boostActive) {
+            this.addCameraShake(0.09);
+          }
+          if (!this.prevFocusSpinning && isSpinning) {
+            this.addCameraShake(0.28);
+          }
+          this.prevFocusAirborne = isAirborne;
+          this.prevFocusBoost = boostActive;
+          this.prevFocusSpinning = isSpinning;
 
-      if (previousTarget !== targetId) {
+          this._camFwdSmooth.lerp(this._fwd, 1 - Math.exp(-10 * dt)).normalize();
+          this.camLateral = lerp(this.camLateral, focus.d, 1 - Math.exp(-9 * dt));
+          this.camHeight = lerp(this.camHeight, focus.h, 1 - Math.exp(-10 * dt));
+          this.camBoostOffset = lerp(
+            this.camBoostOffset,
+            boostActive ? 0.52 : 0,
+            1 - Math.exp(-6 * dt),
+          );
+          const speedFactor = clamp(focus.v / 16, 0, 1.15);
+          const targetRoll = focus.steer * speedFactor * 0.032;
+          this.camRoll = lerp(this.camRoll, targetRoll, 1 - Math.exp(-7 * dt));
+          this.camLookBias = lerp(
+            this.camLookBias,
+            focus.steer * 0.36,
+            1 - Math.exp(-6.5 * dt),
+          );
+          // Critically-damped vertical spring for jump landing compression.
+          const springForce = -110 * this.camLandingDip - 16 * this.camLandingVel;
+          this.camLandingVel += springForce * dt;
+          this.camLandingDip += this.camLandingVel * dt;
+          this.camShake = Math.max(0, this.camShake - dt * 1.2);
+          this._camUpSmooth
+            .set(0, 1, 0)
+            .lerp(this._up, 0.35)
+            .addScaledVector(this._camRight, this.camRoll)
+            .normalize();
+        }
+
+        const anchorX = sample.pos[0] + sample.right[0] * this.camLateral + sample.up[0] * this.camHeight;
+        const anchorY = sample.pos[1] + sample.right[1] * this.camLateral + sample.up[1] * this.camHeight;
+        const anchorZ = sample.pos[2] + sample.right[2] * this.camLateral + sample.up[2] * this.camHeight;
+        const backDist = rig.chaseBack + this.camBoostOffset;
+        const upDist = rig.chaseUp + this.camLandingDip;
+
+        const boostHum = boostActive ? Math.sin(this.elapsed * 32) * 0.005 : 0;
+        const shakeAmt = this.camShake * 0.4;
+        const shakeX = shakeAmt > 0.001 ? Math.sin(this.elapsed * 67.3) * shakeAmt : 0;
+        const shakeY =
+          (shakeAmt > 0.001 ? Math.cos(this.elapsed * 83.7) * shakeAmt * 0.65 : 0) + boostHum;
+
+        this._desired.set(
+          anchorX - this._camFwdSmooth.x * backDist + this._up.x * upDist + this._camRight.x * shakeX,
+          anchorY - this._camFwdSmooth.y * backDist + this._up.y * upDist + shakeY,
+          anchorZ - this._camFwdSmooth.z * backDist + this._up.z * upDist + this._camRight.z * shakeX,
+        );
+        // Anchor lookTarget to the smoothed track-relative anchor (not raw focus.d)
+        // so lateral snaps never whip-pan the camera head.
+        this._lookTarget.set(
+          anchorX + this._camFwdSmooth.x * rig.lookAhead + this._camRight.x * this.camLookBias + this._up.x * rig.lookUp,
+          anchorY + this._camFwdSmooth.y * rig.lookAhead + this._camRight.y * this.camLookBias + this._up.y * rig.lookUp,
+          anchorZ + this._camFwdSmooth.z * rig.lookAhead + this._camRight.z * this.camLookBias + this._up.z * rig.lookUp,
+        );
         this._cameraSmooth.copy(this._desired);
         this._lookSmooth.copy(this._lookTarget);
-      } else {
-        const follow = 1 - Math.exp(-8 * dt);
-        this._cameraSmooth.lerp(this._desired, follow);
-        this._lookSmooth.lerp(this._lookTarget, follow);
+        this.camera.position.copy(this._cameraSmooth);
+        this.camera.up.copy(this._camUpSmooth);
+        this.camera.lookAt(this._lookSmooth);
       }
-      this.camera.position.copy(this._cameraSmooth);
-      this.camera.up.set(0, 1, 0).lerp(this._up, 0.35).normalize();
-      this.camera.lookAt(this._lookSmooth);
+
+      if (this.tvMode && this.phase === 'racing') {
+        if (previousTarget !== targetId) {
+          this._cameraSmooth.copy(this._desired);
+          this._lookSmooth.copy(this._lookTarget);
+        } else {
+          const follow = 1 - Math.exp(-8 * dt);
+          this._cameraSmooth.lerp(this._desired, follow);
+          this._lookSmooth.lerp(this._lookTarget, follow);
+        }
+        this.camera.position.copy(this._cameraSmooth);
+        this.camera.up.set(0, 1, 0).lerp(this._up, 0.35).normalize();
+        this.camera.lookAt(this._lookSmooth);
+      }
       this.lastCameraTargetId = targetId;
 
       if (this.quality !== 'low') {

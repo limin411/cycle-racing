@@ -1,6 +1,6 @@
 // Lightweight offline shell cache for Cycle Racing (enabled on HTTPS / localhost).
 // Strictly bypasses /api/* and /ws so live LAN games always use authoritative state.
-const CACHE_NAME = 'cycle-racing-v1';
+const CACHE_NAME = 'cycle-racing-v2';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -31,8 +31,25 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname === '/health' || url.pathname.startsWith('/ws')) {
     return;
   }
-  if (url.pathname === '/tv') {
-    event.respondWith(fetch(req).catch(() => caches.match('/')));
+  // Network-first for HTML/navigation so new deployments never boot stale index.html
+  // pointing at removed hashed JS bundles.
+  if (
+    req.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html' ||
+    url.pathname === '/tv'
+  ) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((hit) => hit || caches.match('/'))),
+    );
     return;
   }
   event.respondWith(

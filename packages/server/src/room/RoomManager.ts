@@ -143,6 +143,8 @@ interface PlayerRecord {
   player: RoomPlayer;
   client?: RoomClient;
   lastInput: PlayerInput;
+  /** Small FIFO queue so bursts of 2 inputs in one tick window play in exact order. */
+  inputQueue: PlayerInput[];
   boostPressAt: number | null;
   disconnectHandled: boolean;
   lastEmoteAt: number;
@@ -563,6 +565,7 @@ export class RoomManager {
       player,
       client,
       lastInput: defaultInput(),
+      inputQueue: [],
       boostPressAt: null,
       disconnectHandled: false,
       lastEmoteAt: 0,
@@ -641,6 +644,7 @@ export class RoomManager {
     // Reset input sequence baseline so a reloaded client (seq restarting near 0)
     // regains control immediately instead of being ignored as stale input.
     record.lastInput = defaultInput();
+    record.inputQueue.length = 0;
     record.boostPressAt = null;
     if (racer) {
       racer.lastProcessedSeq = 0;
@@ -1256,6 +1260,12 @@ export class RoomManager {
       return;
     }
     record.lastInput = normalized;
+    if (this.phase === 'racing' && !record.player.isAi) {
+      record.inputQueue.push(normalized);
+      if (record.inputQueue.length > 4) {
+        record.inputQueue.splice(0, record.inputQueue.length - 4);
+      }
+    }
   }
 
   private handleDisconnect(client: RoomClient): void {
@@ -1391,6 +1401,7 @@ export class RoomManager {
     for (const racer of this.racers) {
       const record = this.recordForPlayer(racer.id);
       if (!record) continue;
+      record.inputQueue.length = 0;
       const pressedAt = record.boostPressAt;
       if (pressedAt === null) continue;
       if (pressedAt >= goTime - BOOST_START_WINDOW_MS) {
@@ -1491,15 +1502,34 @@ export class RoomManager {
             dt,
           );
         }
+      } else if (record && record.inputQueue.length > 0) {
+        const queued = record.inputQueue.shift()!;
+        // Keep exact FIFO order for steering/throttle while letting edge-triggered
+        // item presses fire immediately instead of waiting behind an older frame.
+        input =
+          record.lastInput.itemUseSeq > queued.itemUseSeq
+            ? { ...queued, itemUseSeq: record.lastInput.itemUseSeq }
+            : queued;
       } else {
         input = record?.lastInput ?? defaultInput();
       }
 
       // Idempotent item use: consume each new itemUseSeq at most once.
+      // Buffer presses during the final 250 ms of the item roulette so eager
+      // players fire right when the roll completes instead of getting dropped.
       if (input.itemUseSeq > racer.lastConsumedItemSeq) {
-        racer.lastConsumedItemSeq = input.itemUseSeq;
         if (racer.heldItem && !racer.finished) {
+          racer.lastConsumedItemSeq = input.itemUseSeq;
           this.useHeldItem(racer, stepServerTime, meta);
+        } else if (
+          racer.pendingItem &&
+          racer.itemRollEndsAt !== undefined &&
+          racer.itemRollEndsAt - stepServerTime <= 250 &&
+          !racer.finished
+        ) {
+          // Hold itemUseSeq unconsumed until the roll completes.
+        } else {
+          racer.lastConsumedItemSeq = input.itemUseSeq;
         }
       }
 
@@ -2402,6 +2432,7 @@ export class RoomManager {
         joinedAt: now + i + 1,
         player,
         lastInput: defaultInput(),
+        inputQueue: [],
         boostPressAt: null,
         disconnectHandled: false,
         lastEmoteAt: 0,
@@ -2431,6 +2462,7 @@ export class RoomManager {
         racer.isAi = record.player.isAi;
         racer.connected = record.player.connected;
         record.lastInput = defaultInput();
+    record.inputQueue.length = 0;
         record.boostPressAt = null;
         record.disconnectHandled = false;
       }

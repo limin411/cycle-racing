@@ -378,7 +378,28 @@ export function stepRacer(
         )
       : null;
   const targetVd = locked ? 0 : magnetSteerVd !== null ? magnetSteerVd : steer * STEER_MAX_LAT_SPEED;
-  state.vd += (targetVd - state.vd) * Math.min(1, STEER_RESPONSE * dt);
+  // Smooth continuous arcade lane control: preserve STEER_RESPONSE on turn-in,
+  // and gently increase damping on release or counter-steer proportional to |steer|
+  // so crossing zero never produces a sudden lateral jerk cliff.
+  const reversing =
+    !locked &&
+    magnetSteerVd === null &&
+    targetVd !== 0 &&
+    state.vd !== 0 &&
+    Math.sign(targetVd) !== Math.sign(state.vd);
+  const centering =
+    !locked &&
+    magnetSteerVd === null &&
+    state.crosswindTimer <= 0 &&
+    Math.abs(steer) < 1e-4 &&
+    Math.abs(state.vd) > 0;
+  const latResponse = reversing
+    ? STEER_RESPONSE * (1.2 + 0.65 * Math.abs(steer))
+    : centering
+      ? STEER_RESPONSE * 1.45
+      : STEER_RESPONSE;
+  state.vd += (targetVd - state.vd) * Math.min(1, latResponse * dt);
+  if (centering && Math.abs(state.vd) < 0.04) state.vd = 0;
   if (!locked && state.shieldTimer <= 0) {
     let windForce = 0;
     for (const trig of meta.triggers) {

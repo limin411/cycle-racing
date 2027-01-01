@@ -408,6 +408,29 @@ describe('stepRacer core kinematics', () => {
     expect(racer.d).toBeCloseTo(6 + 2.5, 5);
     expect(racer.vd).toBeCloseTo(0, 6);
   });
+
+  it('snaps lateral velocity faster on counter-steer and release than turn-in', () => {
+    const wide = makeFlatMeta({ roadWidth: 400, shoulderWidth: 50 });
+    const turnIn = createStartGrid(wide, ['t1'], 2)[0];
+    turnIn.s = 50;
+    turnIn.v = 16;
+    turnIn.vd = 0;
+    stepRacer(turnIn, input({ steer: 1 }), wide, DT, 2);
+
+    const release = createStartGrid(wide, ['t2'], 2)[0];
+    release.s = 50;
+    release.v = 16;
+    release.vd = C.STEER_MAX_LAT_SPEED;
+    stepRacer(release, input({ steer: 0 }), wide, DT, 2);
+    expect(C.STEER_MAX_LAT_SPEED - release.vd).toBeGreaterThan(turnIn.vd);
+
+    const counter = createStartGrid(wide, ['t3'], 2)[0];
+    counter.s = 50;
+    counter.v = 16;
+    counter.vd = C.STEER_MAX_LAT_SPEED;
+    stepRacer(counter, input({ steer: -1 }), wide, DT, 2);
+    expect(C.STEER_MAX_LAT_SPEED - counter.vd).toBeGreaterThan(2 * turnIn.vd);
+  });
 });
 
 describe('stepRacer timers, special surfaces & zones', () => {

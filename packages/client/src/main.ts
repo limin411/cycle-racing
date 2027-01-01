@@ -458,6 +458,7 @@ async function main(): Promise<void> {
 
   let finishSlowMoRemaining = 0;
   let wasDrafting = false;
+  let wasAirborne = false;
   let countdownAudioTimers: ReturnType<typeof setTimeout>[] = [];
   const clearCountdownAudio = (): void => {
     for (const timer of countdownAudioTimers) clearTimeout(timer);
@@ -540,16 +541,19 @@ async function main(): Promise<void> {
       if (relevant) {
         ui.showToast(t('toast.perfectStart'), 'success');
         input.vibrate(30);
+        trackScene.addCameraShake(0.18);
       }
     } else if (event.kind === 'boost_stall') {
       if (relevant) {
         ui.showToast(t('toast.chainStall'), 'warn');
         input.vibrate(30);
+        trackScene.addCameraShake(0.22);
       }
     } else if (event.kind === 'boost_pad') {
       if (relevant) {
         ui.showToast(t('toast.boostPad'), 'success');
         input.vibrate(25);
+        trackScene.addCameraShake(0.14);
       }
     } else if (event.kind === 'lap_complete') {
       if (relevant) {
@@ -583,6 +587,7 @@ async function main(): Promise<void> {
         );
         input.vibrate(35);
         ui.flashEffect(blocked ? 'shield' : 'hit');
+        trackScene.addCameraShake(blocked ? 0.14 : 0.34);
       }
     } else if (event.kind === 'shield_break') {
       if (relevant) {
@@ -813,6 +818,9 @@ async function main(): Promise<void> {
     const dtRaw = (nowMs - lastFrameMs) / 1000;
     lastFrameMs = nowMs;
     const dt = Math.min(Math.max(dtRaw, 0.0001), 0.05);
+    // Keep input clock tied to real wall time (up to 0.15 s catch-up) so transient
+    // render stalls never starve the 30 Hz server and trigger forward snaps.
+    const inputDt = Math.min(Math.max(dtRaw, 0), 0.15);
     const instantFps = 1 / dt;
     fpsSmooth = fpsSmooth <= 0 ? instantFps : fpsSmooth * 0.9 + instantFps * 0.1;
     sessionElapsed += dt;
@@ -838,9 +846,9 @@ async function main(): Promise<void> {
     }
 
     // Feed PlayerInput to the authoritative server at ~30 Hz.
-    inputAccumulator += dt;
+    inputAccumulator += inputDt;
     let steps = 0;
-    while (inputAccumulator >= INPUT_STEP_SEC && steps < 4) {
+    while (inputAccumulator >= INPUT_STEP_SEC && steps < 5) {
       inputAccumulator -= INPUT_STEP_SEC;
       steps += 1;
       const playerInput = input.nextInput();
@@ -848,7 +856,8 @@ async function main(): Promise<void> {
         net.sendInput(playerInput);
       }
     }
-    if (inputAccumulator > INPUT_STEP_SEC * 4) inputAccumulator = 0;
+    if (inputAccumulator > INPUT_STEP_SEC * 5) inputAccumulator = 0;
+    net.stepVisualError(dt);
 
     // Keep UI auto-cruise toggle in sync when the player presses T.
     const autoCruiseNow = input.isAutoCruise();
@@ -860,12 +869,12 @@ async function main(): Promise<void> {
 
     trackScene.setLookBack(input.isLookBack());
 
-    // Sync racer views: predicted local + interpolated remotes.
+    // Sync racer views: sub-tick extrapolated local prediction + interpolated remotes.
     let renderRacers: RacerRenderState[] = [];
     if (phase === 'lobby') {
       trackScene.syncRacers([]);
     } else {
-      renderRacers = net.getRenderRacers() as RacerRenderState[];
+      renderRacers = net.getRenderRacers(undefined, phase === 'racing' ? inputAccumulator : 0) as RacerRenderState[];
       if (renderRacers.length > 0) trackScene.syncRacers(renderRacers);
     }
 
@@ -900,6 +909,13 @@ async function main(): Promise<void> {
     const draftingNow = localForAudio?.drafting === true && phase === 'racing' && role === 'racer';
     if (draftingNow && !wasDrafting) ui.flashEffect('draft');
     wasDrafting = draftingNow;
+    const airborneNow =
+      phase === 'racing' && role === 'racer' && (localForAudio?.h ?? 0) > 0.12;
+    if (wasAirborne && !airborneNow && phase === 'racing' && role === 'racer') {
+      audio.play('landing');
+      input.vibrate(18);
+    }
+    wasAirborne = airborneNow;
     audio.updateEngine(
       {
         speed: localForAudio?.v ?? 0,

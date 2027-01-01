@@ -1048,6 +1048,8 @@ export class AppUI {
 
   private mobileControls!: HTMLElement;
   private touchStickKnob!: HTMLElement;
+  private touchBoostBtn!: HTMLElement;
+  private touchItemBtn!: HTMLElement;
 
   constructor(options: AppUIOptions) {
     this.root = options.root;
@@ -1352,6 +1354,8 @@ export class AppUI {
     this.hudBoost.dataset.value = '0';
     this.hudBoost.classList.remove('is-ready', 'is-boosting');
     this.pcHintBoost.classList.remove('is-ready', 'is-active');
+    this.touchBoostBtn.classList.remove('is-ready', 'is-active');
+    this.touchItemBtn.classList.remove('has-item', 'is-rolling');
     this.hudBoostText.textContent = '0';
 
     this.hudCache.itemId = 'empty';
@@ -1673,6 +1677,8 @@ export class AppUI {
 
     this.mobileControls = requireEl<HTMLElement>(this.root, '#mobile-controls');
     this.touchStickKnob = requireEl<HTMLElement>(this.root, '#touch-stick-knob');
+    this.touchBoostBtn = requireEl<HTMLElement>(this.root, '[data-touch-action="boost"]');
+    this.touchItemBtn = requireEl<HTMLElement>(this.root, '[data-touch-action="item"]');
 
     // Avoid unused-var complaints for refs kept for future/debug usage.
     void this.joinPanel;
@@ -2890,7 +2896,8 @@ export class AppUI {
     const energy = Math.min(100, Math.max(0, energyRaw));
     const pct = Math.round(energy);
     const ready = energy >= 30;
-    const boosting = snapshot.boosting === true;
+    const superSprintNow = (snapshot.superSprintTimer ?? 0) > 0;
+    const boosting = snapshot.boosting === true || superSprintNow;
     if (
       pct !== this.hudCache.boostPct ||
       ready !== this.hudCache.boostReady ||
@@ -2908,6 +2915,8 @@ export class AppUI {
       this.hudBoost.classList.toggle('is-boosting', boosting);
       this.pcHintBoost.classList.toggle('is-ready', ready);
       this.pcHintBoost.classList.toggle('is-active', boosting);
+      this.touchBoostBtn.classList.toggle('is-ready', ready);
+      this.touchBoostBtn.classList.toggle('is-active', boosting);
     }
 
     const heldItem = snapshot.heldItem ?? null;
@@ -2937,6 +2946,8 @@ export class AppUI {
         this.hudItem.classList.add('has-item');
         this.pcHintItem.classList.add('is-ready');
         this.pcHintItem.classList.remove('is-rolling');
+        this.touchItemBtn.classList.add('has-item');
+        this.touchItemBtn.classList.remove('is-rolling');
         this.pcHintItemIcon.textContent = meta.icon;
         this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
@@ -2948,6 +2959,8 @@ export class AppUI {
         this.hudItem.classList.add('is-rolling');
         this.pcHintItem.classList.remove('is-ready');
         this.pcHintItem.classList.add('is-rolling');
+        this.touchItemBtn.classList.remove('has-item');
+        this.touchItemBtn.classList.add('is-rolling');
         this.pcHintItemIcon.textContent = meta.icon;
         this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
@@ -2958,6 +2971,7 @@ export class AppUI {
         this.hudItem.classList.add('is-empty');
         this.hudItem.classList.remove('has-item', 'is-rolling');
         this.pcHintItem.classList.remove('is-ready', 'is-rolling');
+        this.touchItemBtn.classList.remove('has-item', 'is-rolling');
         this.pcHintItemIcon.textContent = '🎁';
         this.hudItem.dataset.itemId = '';
         this.hudItemIcon.textContent = '🎁';

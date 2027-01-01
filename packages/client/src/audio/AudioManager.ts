@@ -42,6 +42,7 @@ export type SoundName =
   | 'cheer'
   | 'air_trick'
   | 'perfect_landing'
+  | 'landing'
   | 'new_record'
   | 'cup_win';
 
@@ -346,6 +347,10 @@ export class AudioManager {
         case 'perfect_landing':
           this.blip(ctx, 523, 784, 0.12, 'triangle', 0.24, t);
           this.blip(ctx, 784, 1318, 0.22, 'sine', 0.22, t + 0.08);
+          break;
+        case 'landing':
+          this.blip(ctx, 135, 58, 0.09, 'sine', 0.16, t);
+          this.noiseBurst(ctx, 0.06, 0.08, 420, t);
           break;
         case 'new_record':
         case 'cup_win':

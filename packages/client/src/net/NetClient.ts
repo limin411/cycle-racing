@@ -124,7 +124,7 @@ interface StoredSession {
 const SESSION_STORAGE_KEY = 'cycle_racing_session_v1';
 const PROFILE_ID_STORAGE_KEY = 'cycle_racing_profile_id_v1';
 const DEFAULT_PING_INTERVAL_MS = 2000;
-const DEFAULT_INTERPOLATION_DELAY_MS = 80;
+const DEFAULT_INTERPOLATION_DELAY_MS = 100;
 const RECONNECT_DELAY_MS = 1000;
 /** Shared physics fixed step (30 Hz, 02 §3.2). */
 const FIXED_STEP_SEC = 1 / 30;
@@ -133,9 +133,12 @@ const SNAPSHOT_BUFFER_WINDOW_MS = 1500;
 const MAX_SNAPSHOT_BUFFER_ENTRIES = 120;
 
 /** Reconciliation thresholds (metres, 02 §3.2). */
-const POSITION_ERROR_IGNORE_M = 0.15;
-const POSITION_ERROR_SNAP_M = 2.0;
+const POSITION_ERROR_IGNORE_M = 0.08;
+const POSITION_ERROR_SNAP_M = 3.5;
+const VISUAL_ERROR_DECAY_HZ = 14;
+const VISUAL_ERROR_SNAP_M = 4.0;
 const CORRECTION_BLEND = 0.25;
+const LATERAL_ERROR_VD_BLEND_M = 0.22;
 
 const DEFAULT_TRACK_ID = 'graybox_oval';
 const DEFAULT_VEHICLE_ID = 'graybox_road';
@@ -426,9 +429,14 @@ export class NetClient {
   private latestSnapshot: SnapshotMessage | null = null;
   private raceStartAtServerTime: number | null = null;
 
+  private prevPredictedState: RacerState | null = null;
   private predictedState: RacerState | null = null;
   private pendingInputs: PlayerInput[] = [];
   private confirmedSeq = -1;
+  /** Render-only reconciliation offset decayed smoothly so snaps never visibly pop. */
+  private visualErrorS = 0;
+  private visualErrorD = 0;
+  private visualErrorH = 0;
 
   constructor(options?: NetClientOptions) {
     this.url = options?.url && options.url.length > 0 ? options.url : defaultWebSocketUrl();
@@ -862,6 +870,9 @@ export class NetClient {
     if (!this.predictedState) return;
     const meta = this.getActiveTrackMeta();
     if (!meta) return;
+    // Save previous fixed-step state so render frames can smoothly interpolate
+    // (Fix-Your-Timestep) without 30 Hz Euler substep zigzags.
+    this.prevPredictedState = cloneRacerState(this.predictedState);
     this.predictedState = stepRacer(
       this.predictedState,
       queued,
@@ -1073,6 +1084,7 @@ export class NetClient {
     this.confirmedSeq = lastProcessedSeq;
 
     if (!this.predictedState) {
+      this.prevPredictedState = cloneRacerState(reconciled);
       this.predictedState = reconciled;
       return;
     }
@@ -1083,36 +1095,78 @@ export class NetClient {
       totalLength > 0
         ? shortestSignedDeltaS(predicted.s, reconciled.s, totalLength)
         : reconciled.s - predicted.s;
-    const dd = predicted.d - reconciled.d;
-    const dh = predicted.h - reconciled.h;
+    const dd = reconciled.d - predicted.d;
+    const dh = reconciled.h - predicted.h;
     const err = Math.hypot(ds, dd, dh);
 
     let next: RacerState;
     if (err > POSITION_ERROR_SNAP_M) {
-      // Large divergence (item hit / network hiccup): snap to authoritative.
+      // Large divergence (item hit / network hiccup): snap authoritative state.
       next = reconciled;
+      if (err <= VISUAL_ERROR_SNAP_M) {
+        this.visualErrorS -= ds;
+        this.visualErrorD -= dd;
+        this.visualErrorH -= dh;
+      } else {
+        this.visualErrorS = 0;
+        this.visualErrorD = 0;
+        this.visualErrorH = 0;
+      }
+      this.prevPredictedState = cloneRacerState(reconciled);
     } else if (err < POSITION_ERROR_IGNORE_M) {
       // Tiny error: keep predicted position/velocity untouched.
       next = cloneRacerState(predicted);
       mergeAuthoritativeNonPositional(next, reconciled);
     } else {
-      // Smooth exponential pull toward the authoritative-based prediction.
+      // Pull authoritative simulation smoothly AND cancel the delta in render-only
+      // visualError so the bike on screen glides with zero snapshot teleportation.
+      const shiftS = ds * CORRECTION_BLEND;
+      const shiftD = dd * CORRECTION_BLEND;
+      const shiftH = dh * CORRECTION_BLEND;
       next = cloneRacerState(predicted);
       if (totalLength > 0) {
-        next.s = wrapArcLength(predicted.s + ds * CORRECTION_BLEND, totalLength);
+        next.s = wrapArcLength(predicted.s + shiftS, totalLength);
       } else {
-        next.s = lerpNumber(predicted.s, reconciled.s, CORRECTION_BLEND);
+        next.s = predicted.s + shiftS;
       }
-      next.d = lerpNumber(predicted.d, reconciled.d, CORRECTION_BLEND);
-      next.h = lerpNumber(predicted.h, reconciled.h, CORRECTION_BLEND);
+      next.d = predicted.d + shiftD;
+      next.h = predicted.h + shiftH;
       next.v = lerpNumber(predicted.v, reconciled.v, CORRECTION_BLEND);
       next.vy = lerpNumber(predicted.vy, reconciled.vy, CORRECTION_BLEND);
-      next.vd = lerpNumber(predicted.vd, reconciled.vd, CORRECTION_BLEND);
-      next.steer = lerpNumber(predicted.steer, reconciled.steer, CORRECTION_BLEND);
+      if (Math.abs(dd) > LATERAL_ERROR_VD_BLEND_M) {
+        next.vd = lerpNumber(predicted.vd, reconciled.vd, CORRECTION_BLEND);
+      }
+      this.visualErrorS -= shiftS;
+      this.visualErrorD -= shiftD;
+      this.visualErrorH -= shiftH;
+      if (this.prevPredictedState) {
+        this.prevPredictedState.s =
+          totalLength > 0
+            ? wrapArcLength(this.prevPredictedState.s + shiftS, totalLength)
+            : this.prevPredictedState.s + shiftS;
+        this.prevPredictedState.d += shiftD;
+        this.prevPredictedState.h += shiftH;
+      }
+      // Clamp residual error offset so sustained packet loss never lags behind endlessly.
+      this.visualErrorS = Math.max(-VISUAL_ERROR_SNAP_M, Math.min(VISUAL_ERROR_SNAP_M, this.visualErrorS));
+      this.visualErrorD = Math.max(-2.0, Math.min(2.0, this.visualErrorD));
+      this.visualErrorH = Math.max(-1.5, Math.min(1.5, this.visualErrorH));
       mergeAuthoritativeNonPositional(next, reconciled);
     }
     next.lastProcessedSeq = Math.max(next.lastProcessedSeq, lastProcessedSeq);
     this.predictedState = next;
+  }
+
+  /** Decay render-only reconciliation offsets once per animation frame. */
+  stepVisualError(dt: number): void {
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    const decay = Math.exp(-VISUAL_ERROR_DECAY_HZ * dt);
+    this.visualErrorS *= decay;
+    this.visualErrorD *= decay;
+    this.visualErrorH *= decay;
+    if (Math.abs(this.visualErrorS) < 0.001) this.visualErrorS = 0;
+    if (Math.abs(this.visualErrorD) < 0.001) this.visualErrorD = 0;
+    if (Math.abs(this.visualErrorH) < 0.001) this.visualErrorH = 0;
   }
 
   /** Shared options matching the authoritative server's Phase 2 & v0.2 modifiers. */
@@ -1130,9 +1184,13 @@ export class NetClient {
   }
 
   private resetPrediction(): void {
+    this.prevPredictedState = null;
     this.predictedState = null;
     this.pendingInputs = [];
     this.confirmedSeq = -1;
+    this.visualErrorS = 0;
+    this.visualErrorD = 0;
+    this.visualErrorH = 0;
   }
 
   private resetInterpolation(): void {
@@ -1186,7 +1244,7 @@ export class NetClient {
    * `serverNow() - interpolationDelayMs`; the local racer who is actively
    * racing uses the predicted state instead.
    */
-  getRenderRacers(nowMs?: number): NetRenderRacer[] {
+  getRenderRacers(nowMs?: number, subStepSec = 0): NetRenderRacer[] {
     const buffer = this.snapshotBuffer;
     if (buffer.length === 0) return [];
 
@@ -1248,17 +1306,33 @@ export class NetClient {
         predicted.id === id;
 
       if (usePredicted && predicted) {
+        const prev = this.prevPredictedState ?? predicted;
+        const alpha =
+          Number.isFinite(subStepSec) && subStepSec >= 0 && this._room?.phase === 'racing'
+            ? clamp01(subStepSec / FIXED_STEP_SEC)
+            : 1;
+        const interpS =
+          totalLength > 0
+            ? wrapArcLength(
+                prev.s + shortestSignedDeltaS(prev.s, predicted.s, totalLength) * alpha,
+                totalLength,
+              )
+            : lerpNumber(prev.s, predicted.s, alpha);
+        const renderS =
+          totalLength > 0
+            ? wrapArcLength(interpS + this.visualErrorS, totalLength)
+            : interpS + this.visualErrorS;
         result.push({
           id,
           vehicleId,
           color,
           hatId,
-          s: predicted.s,
-          d: predicted.d,
-          h: predicted.h,
-          v: predicted.v,
-          vd: predicted.vd,
-          steer: predicted.steer,
+          s: renderS,
+          d: lerpNumber(prev.d, predicted.d, alpha) + this.visualErrorD,
+          h: Math.max(0, lerpNumber(prev.h, predicted.h, alpha) + this.visualErrorH),
+          v: lerpNumber(prev.v, predicted.v, alpha),
+          vd: lerpNumber(prev.vd, predicted.vd, alpha),
+          steer: lerpNumber(prev.steer, predicted.steer, alpha),
           posture: predicted.posture,
           boosting: predicted.boosting,
           boostPadTimer: predicted.boostPadTimer,

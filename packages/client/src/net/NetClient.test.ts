@@ -10,6 +10,7 @@ import {
 import {
   buildPredictionStepOptions,
   mergeAuthoritativeNonPositional,
+  NetClient,
   racerStateFromSnapshot,
 } from './NetClient';
 
@@ -141,5 +142,88 @@ describe('NetClient prediction options', () => {
     predicted.shieldTimer = 2;
     const shielded = buildPredictionStepOptions(predicted, [], meta, false, 0);
     expect(shielded.draft).toBeCloseTo(1.15, 6);
+  });
+
+  it('interpolates smoothly between previous and current fixed-step predicted states', () => {
+    const client = new NetClient({ autoReconnect: false, storage: null });
+    const internal = client as unknown as {
+      _playerId: string;
+      _room: unknown;
+      prevPredictedState: RacerState;
+      predictedState: RacerState;
+      snapshotBuffer: Array<{ serverTime: number; racers: Map<string, RacerSnapshot> }>;
+      latestSnapshot: { racers: RacerSnapshot[] };
+    };
+    internal._playerId = 'p1';
+    internal._room = {
+      phase: 'racing',
+      activeTrackId: 'graybox_oval',
+      config: { trackId: 'graybox_oval', laps: 2, rubberBand: false, vehicleStatsEnabled: false },
+      players: [{ id: 'p1', role: 'racer', vehicleId: 'road_bike', color: '#ff0000', hatId: null }],
+    };
+    const prev = makePredicted();
+    prev.s = 100;
+    prev.d = 0;
+    prev.vd = 4;
+    const curr = makePredicted();
+    curr.s = 100.6;
+    curr.d = 0.2;
+    curr.vd = 2;
+    internal.prevPredictedState = prev;
+    internal.predictedState = curr;
+    internal.snapshotBuffer = [{ serverTime: 1000, racers: new Map([['p1', snapshot]]) }];
+    internal.latestSnapshot = { racers: [snapshot] };
+
+    const startRender = client.getRenderRacers(1080, 0)[0];
+    const midRender = client.getRenderRacers(1080, 1 / 60)[0];
+    const endRender = client.getRenderRacers(1080, 1 / 30)[0];
+    expect(startRender.s).toBeCloseTo(100, 5);
+    expect(midRender.s).toBeCloseTo(100.3, 5);
+    expect(midRender.d).toBeCloseTo(0.1, 5);
+    expect(midRender.vd).toBeCloseTo(3, 5);
+    expect(endRender.s).toBeCloseTo(100.6, 5);
+    expect(client.getLocalRacerState()?.s).toBeCloseTo(100.6, 6);
+    client.dispose();
+  });
+
+  it('absorbs reconciliation deltas in render-only visualError and decays them smoothly', () => {
+    const client = new NetClient({ autoReconnect: false, storage: null });
+    const internal = client as unknown as {
+      _playerId: string;
+      _room: unknown;
+      prevPredictedState: RacerState;
+      predictedState: RacerState;
+      snapshotBuffer: Array<{ serverTime: number; racers: Map<string, RacerSnapshot> }>;
+      latestSnapshot: { racers: RacerSnapshot[] };
+      visualErrorS: number;
+      reconcileLocalPrediction: (racers: readonly RacerSnapshot[]) => void;
+    };
+    internal._playerId = 'p1';
+    internal._room = {
+      phase: 'racing',
+      activeTrackId: 'graybox_oval',
+      config: { trackId: 'graybox_oval', laps: 2, rubberBand: false, vehicleStatsEnabled: false },
+      players: [{ id: 'p1', role: 'racer', vehicleId: 'road_bike', color: '#ff0000', hatId: null }],
+    };
+    const predicted = makePredicted();
+    predicted.s = 100;
+    predicted.v = 16;
+    internal.prevPredictedState = { ...predicted };
+    internal.predictedState = predicted;
+    const aheadSnap: RacerSnapshot = { ...snapshot, s: 100.8, lap: 1, lastProcessedSeq: 1 };
+    internal.snapshotBuffer = [{ serverTime: 1000, racers: new Map([['p1', aheadSnap]]) }];
+    internal.latestSnapshot = { racers: [aheadSnap] };
+
+    internal.reconcileLocalPrediction([aheadSnap]);
+    const immediatelyAfter = client.getRenderRacers(1080, 1 / 30)[0];
+    // Authoritative prediction pulled forward by 0.2m, render position stays continuous at 100.0m!
+    expect(client.getLocalRacerState()?.s).toBeCloseTo(100.2, 3);
+    expect(immediatelyAfter.s).toBeCloseTo(100.0, 3);
+
+    client.stepVisualError(0.1);
+    const afterDecay = client.getRenderRacers(1080, 1 / 30)[0];
+    expect(afterDecay.s).toBeGreaterThan(100.1);
+    expect(afterDecay.s).toBeLessThanOrEqual(100.2);
+    client.dispose();
   });
 });
