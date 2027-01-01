@@ -605,6 +605,13 @@ body.has-wechat-banner .hud-rank-delta {
    Panels visibility
    ========================================================================== */
 
+/* Hide redundant connected pill on Join/Lobby/Results (inline indicators already show it). */
+.app-ui-root[data-screen='join'] #connection-status[data-state='connected'],
+.app-ui-root[data-screen='lobby'] #connection-status[data-state='connected'],
+.app-ui-root[data-screen='results'] #connection-status[data-state='connected'] {
+  display: none;
+}
+
 #join-panel,
 #lobby-panel,
 #results-panel {
@@ -1848,7 +1855,7 @@ body.has-wechat-banner .hud-rank-delta {
   position: absolute;
   top: calc(var(--safe-top) + 72px);
   left: 50%;
-  z-index: 50;
+  z-index: 60;
   max-width: calc(100vw - 32px);
   padding: 10px 22px;
   border-radius: var(--radius-pill);
@@ -1967,7 +1974,7 @@ body.has-wechat-banner #spectator-banner {
 #settings-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 18;
+  z-index: 48;
   background: rgba(2, 6, 23, 0.46);
   pointer-events: auto;
   touch-action: none;
@@ -1979,7 +1986,7 @@ body.has-wechat-banner #spectator-banner {
   position: absolute;
   top: calc(var(--safe-top) + 58px);
   right: calc(var(--safe-right) + 10px);
-  z-index: 22;
+  z-index: 50;
   width: min(318px, calc(100vw - 28px));
   max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 76px);
   padding: 14px;
@@ -2917,9 +2924,10 @@ body.is-touch
 
   .text-input,
   .select-input {
-    min-height: 34px;
-    padding: 6px 10px;
-    font-size: 14px;
+    min-height: 36px;
+    padding: 5px 10px;
+    /* Keep 16px on mobile landscape to prevent iOS Safari auto-zoom on focus. */
+    font-size: 16px;
     border-radius: 11px;
   }
 
@@ -3073,6 +3081,27 @@ body.is-touch
   }
 }
 
+/* Compact short landscape phones (e.g. iPhone SE 667x375): avoid HUD collisions */
+@media (max-width: 760px) and (max-height: 450px) {
+  .hud-label {
+    display: none;
+  }
+
+  .hud-perf {
+    display: none;
+  }
+
+  #hud-boost {
+    width: min(170px, 26vw);
+    min-width: 96px;
+    max-width: 170px;
+  }
+
+  .hud-item-label {
+    max-width: 56px;
+  }
+}
+
 /* Narrower phones */
 @media (max-width: 560px) {
   .hud-label {
@@ -3210,7 +3239,7 @@ body.is-touch
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 12px);
   right: calc(env(safe-area-inset-right, 0px) + 12px);
-  z-index: 26;
+  z-index: 45;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3649,34 +3678,50 @@ body.has-wechat-banner .global-settings-btn {
     bottom: calc(var(--safe-bottom) + 170px);
   }
 
+  /* Clear the floating top-right global settings button on portrait results/lobby/join. */
+  #results-panel {
+    padding-top: calc(var(--safe-top) + 60px);
+  }
+
   /* Keep the HUD clear of the fixed WeChat hint banner (wraps to 2 lines in portrait). */
   body.has-wechat-banner .hud-top {
-    padding-top: calc(var(--safe-top) + 46px);
+    padding-top: calc(var(--safe-top) + 56px);
   }
 
   body.has-wechat-banner .hud-minimap {
-    top: calc(var(--safe-top) + 124px);
+    top: calc(var(--safe-top) + 134px);
   }
 
   body.has-wechat-banner .hud-rank-delta {
-    top: calc(var(--safe-top) + 126px);
+    top: calc(var(--safe-top) + 136px);
   }
 
   body.has-wechat-banner #toast-banner {
-    top: calc(var(--safe-top) + 220px);
+    top: calc(var(--safe-top) + 230px);
   }
 
   body.has-wechat-banner .app-ui-root[data-joined='true'][data-role='spectator'] #toast-banner {
-    top: calc(var(--safe-top) + 220px);
+    top: calc(var(--safe-top) + 230px);
   }
 
   body.has-wechat-banner #settings-drawer {
-    top: calc(var(--safe-top) + 92px);
+    top: calc(var(--safe-top) + 102px);
   }
 }
 
 /* Extra-narrow portrait phones (320–340px wide): keep chips, item and gear on one row. */
 @media (orientation: portrait) and (max-width: 340px) {
+  body.has-wechat-banner .hud-top {
+    padding-top: calc(var(--safe-top) + 60px);
+  }
+
+  body.has-wechat-banner .hud-minimap {
+    top: calc(var(--safe-top) + 138px);
+  }
+
+  body.has-wechat-banner .hud-rank-delta {
+    top: calc(var(--safe-top) + 140px);
+  }
   .hud-top {
     padding-left: calc(var(--safe-left) + 5px);
     padding-right: calc(var(--safe-right) + 5px);

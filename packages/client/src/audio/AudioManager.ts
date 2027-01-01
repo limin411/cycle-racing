@@ -159,7 +159,8 @@ export class AudioManager {
     const ctx = this.getContext();
     if (!ctx) return;
     try {
-      if (ctx.state === 'suspended') ignoreRejection(ctx.resume());
+      const state = ctx.state as string;
+      if (state === 'suspended' || state === 'interrupted') ignoreRejection(ctx.resume());
     } catch {
       /* blocked or unavailable */
     }
@@ -174,8 +175,9 @@ export class AudioManager {
     const ctx = this.getContext();
     if (!ctx) return;
     try {
+      const state = ctx.state as string;
       if (suspended) ignoreRejection(ctx.suspend());
-      else if (ctx.state === 'suspended') ignoreRejection(ctx.resume());
+      else if (state === 'suspended' || state === 'interrupted') ignoreRejection(ctx.resume());
     } catch {
       /* ignore */
     }

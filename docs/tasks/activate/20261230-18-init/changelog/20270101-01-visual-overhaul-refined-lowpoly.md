@@ -45,4 +45,4 @@
 
 - [ ] 真机复测手机中档帧率/发热与程序化细节耗时，必要时调 `adaptiveQuality.ts` 阈值或 `skyPresets.ts` 强度。
 - [ ] 人工美术验收：整体色温/饱和度、水面波纹、霓虹夜空辉光、界面质感；可继续在 Blender 中手工精修 `.blend` 后 `pnpm assets:build` 导出。
-- [x] 本轮改动尚未提交（等待用户明确许可后再 `git commit`；严禁 push）。
+- [x] 本轮改动已随本地提交 `08e3277` 落盘（严禁 push）。

@@ -269,7 +269,8 @@ export class InputManager {
         this.audioContext = new Ctor();
       }
       const ctx = this.audioContext;
-      if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      const state = ctx ? (ctx.state as string) : '';
+      if (ctx && (state === 'suspended' || state === 'interrupted') && typeof ctx.resume === 'function') {
         const result = ctx.resume();
         if (result && typeof result.catch === 'function') result.catch(() => {});
       }

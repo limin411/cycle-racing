@@ -186,6 +186,14 @@ describe('AudioManager Phase 2 lifecycle and cue coverage', () => {
     audio.setSuspended(false);
     expect(state).toBe('running');
 
+    // iOS Safari may enter 'interrupted' after backgrounding/calls; unlock and resume must recover it.
+    state = 'interrupted' as AudioContextState;
+    audio.unlock();
+    expect(state).toBe('running');
+    state = 'interrupted' as AudioContextState;
+    audio.setSuspended(false);
+    expect(state).toBe('running');
+
     audio.dispose();
     const afterDispose = created.length;
     audio.unlock();

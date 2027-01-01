@@ -29,8 +29,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Logger, NodeIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, dequantize, join, meshopt, prune, textureCompress } from '@gltf-transform/functions';
+import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
+import { dedup, dequantize, join, meshopt, prune, quantize, reorder, textureCompress } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 
@@ -440,10 +440,30 @@ async function processGlb(io, rawPath, outPath, { kind, id, joinStatic }) {
       quality: 85,
       pattern: PALETTE_EXEMPT_PATTERN,
     }),
-    meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   );
 
+  if (kind === 'track') {
+    // Keep float32 POSITION on tracks so thin road markings (3~4 cm above the
+    // asphalt) never snap into the road plane when joined with the ~1,400 m
+    // ground/water disc (14-bit quantization gives ~8.5 cm steps).
+    transforms.push(
+      reorder({ encoder: MeshoptEncoder, target: 'size' }),
+      quantize({
+        pattern: /^(TEXCOORD|JOINTS|WEIGHTS|COLOR)(_\d+)?$/,
+        patternTargets: /^(TEXCOORD|JOINTS|WEIGHTS|COLOR)(_\d+)?$/,
+      }),
+    );
+  } else {
+    transforms.push(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+  }
+
   await doc.transform(...transforms);
+  if (kind === 'track') {
+    doc
+      .createExtension(EXTMeshoptCompression)
+      .setRequired(true)
+      .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
+  }
   if (kind === 'prop') {
     await bakePropNodeTransforms(doc);
   }

@@ -319,7 +319,7 @@ export class TrackScene {
       powerPreference: 'high-performance',
     });
     this.renderer.shadowMap.enabled = this.quality !== 'low';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -1360,7 +1360,7 @@ export class TrackScene {
   }
 
   /** Advance one frame: animation, camera, render and debug telemetry. */
-  renderFrame(dtOverride?: number): void {
+  renderFrame(dtOverride?: number, allowAdaptive = false): void {
     if (this.disposed) return;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     let dt: number;
@@ -1387,7 +1387,7 @@ export class TrackScene {
 
     // Phones keep full effects and adapt render resolution instead of dropping
     // shadow/material quality when the frame rate dips.
-    if (this.adaptiveEnabled && typeof dtOverride !== 'number') {
+    if (this.adaptiveEnabled && (allowAdaptive || typeof dtOverride !== 'number')) {
       this.adaptiveTimer += dt;
       if (this.adaptiveTimer >= 2) {
         this.adaptiveTimer = 0;

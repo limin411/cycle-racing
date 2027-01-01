@@ -236,6 +236,10 @@ async function main(): Promise<void> {
     },
     onSettingsChange: (settings: UiSettings) => {
       if (settings.quality !== ui.getSettings().quality) userChangedQuality = true;
+      if (settings.soundEnabled) {
+        input.unlockAudio();
+        audio.unlock();
+      }
       applySettings(settings, true);
     },
   };
@@ -620,8 +624,9 @@ async function main(): Promise<void> {
       fpsProbeCount += 1;
     }
 
-    // 02 §4.2: auto quality tiering from UA + hardwareConcurrency + first-3s FPS.
-    if (!autoQualityChecked && sessionElapsed >= FPS_PROBE_SECONDS && fpsProbeCount > 0) {
+    // Desktop auto quality tiering from first-3s FPS (phones keep full-effects
+    // medium and use adaptive resolution instead of permanently downgrading).
+    if (!isMobile && !autoQualityChecked && sessionElapsed >= FPS_PROBE_SECONDS && fpsProbeCount > 0) {
       autoQualityChecked = true;
       const avgFps = fpsProbeSum / fpsProbeCount;
       if (!userChangedQuality && avgFps < LOW_FPS_THRESHOLD) {
@@ -629,7 +634,7 @@ async function main(): Promise<void> {
         const nextQuality = current === 'high' ? 'medium' : current === 'medium' ? 'low' : null;
         if (nextQuality) {
           ui.setSettings({ quality: nextQuality });
-          applySettings(ui.getSettings(), true);
+          applySettings(ui.getSettings(), false);
           ui.showToast('帧率偏低，已自动调整画质', 'info');
         }
       }
@@ -669,7 +674,7 @@ async function main(): Promise<void> {
 
     const slowMo = nextSlowMoTimer(finishSlowMoRemaining, dt);
     finishSlowMoRemaining = slowMo.remaining;
-    trackScene.renderFrame(dt * slowMo.scale);
+    trackScene.renderFrame(dt * slowMo.scale, true);
 
     const localForAudio =
       phase === 'racing' && role === 'racer'

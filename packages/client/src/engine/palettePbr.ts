@@ -214,7 +214,7 @@ const SPECS: Record<string, PalettePbrSpec> = {
   seaside_grass: { roughness: 0.92, metalness: 0, emissive: 0, detail: 'grass' },
   sail_white: { roughness: 0.65, metalness: 0, emissive: 0, detail: 'none' },
   sunset_orange: { roughness: 0.5, metalness: 0, emissive: 0, detail: 'none' },
-  night_asphalt: { roughness: 0.46, metalness: 0.05, emissive: 0, detail: 'asphalt' },
+  night_asphalt: { roughness: 0.62, metalness: 0.04, emissive: 0, detail: 'asphalt' },
 };
 
 export function getPaletteCell(name: string): { col: number; row: number } | null {

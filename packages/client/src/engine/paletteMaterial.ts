@@ -118,17 +118,18 @@ if (uPaletteDetailEnabled > 0.5 && paletteDetail > 0.5) {
     float streaks = sin((vPalettePos.x + vPalettePos.y * 0.35) * 11.0 + grain * 3.5);
     diffuseColor.rgb *= 0.90 + 0.11 * grain + 0.05 * streaks;
   } else if (paletteDetail < 5.5) {
-    // water: gentle animated ripples + brightness variation
-    float waveA = sin(vPalettePos.x * 1.5 + uPaletteTime * 0.9 + paletteNoise(vPalettePos * 0.45) * 3.0);
-    float waveB = sin(vPalettePos.z * 2.1 - uPaletteTime * 0.7 + vPalettePos.x * 0.55);
-    float ripple = waveA * waveB;
-    float fine = paletteNoise(vPalettePos * 1.6 + vec3(uPaletteTime * 0.12, 0.0, -uPaletteTime * 0.09));
+    // water: gentle animated ripples faded with distance to avoid horizon moire
+    float distFade = 1.0 - smoothstep(45.0, 210.0, length(vPalettePos - cameraPosition));
+    float waveA = sin(vPalettePos.x * 1.15 + uPaletteTime * 0.9 + paletteNoise(vPalettePos * 0.35) * 3.0);
+    float waveB = sin(vPalettePos.z * 1.55 - uPaletteTime * 0.7 + vPalettePos.x * 0.45);
+    float ripple = waveA * waveB * distFade;
+    float fine = (paletteNoise(vPalettePos * 1.4 + vec3(uPaletteTime * 0.12, 0.0, -uPaletteTime * 0.09)) - 0.5) * distFade;
     paletteAux = ripple;
     vec3 deepWater = vec3(0.005, 0.085, 0.28);
     vec3 shallowWater = vec3(0.025, 0.30, 0.50);
     float toneMix = clamp(0.42 + 0.42 * paletteNoise(vPalettePos * 0.18) + 0.18 * ripple, 0.0, 1.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(deepWater, shallowWater, toneMix), 0.9);
-    diffuseColor.rgb *= 0.86 + 0.24 * ripple + 0.10 * (fine - 0.5);
+    diffuseColor.rgb *= 0.90 + 0.20 * ripple + 0.09 * fine;
   } else if (paletteDetail < 6.5) {
     // roof tiles: horizontal/vertical tile rhythm
     float tiles = sin((vPalettePos.x + vPalettePos.z) * 6.0) * 0.5 + 0.5;

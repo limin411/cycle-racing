@@ -781,9 +781,8 @@ def build_seaside(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> 
     g.tube([(lx, ly, z + 0.25), (lx, ly, z + 2.0)], 1.32, segments=8, material="MAT_Emissive_Trim")
     g.disc((lx, ly, z + 2.55), (0, 0, 1), 1.75, 1.15, 10, "MAT_Palette", "roof_coral", radius_top=0.12)
     g.bar((lx, ly, z + 3.1), (lx, ly, z + 4.0), 0.05, "MAT_Palette", "metal_dark_steel")
-    # keeper's cottage next to the tower
+    # keeper's cottage next to the tower (gable roof added onto deco below)
     g.box((lx + 7.5, ly + 1.5, base_z + 1.5), (2.6, 2.0, 1.5), "MAT_Palette", "sail_white")
-    g.tube([(lx + 4.9, ly + 1.5, base_z + 3.0), (lx + 7.5, ly + 1.5, base_z + 4.4), (lx + 10.1, ly + 1.5, base_z + 3.0)], [(2.0, 2.2), (0.15, 2.2), (2.0, 2.2)], segments=4, color="roof_coral", up_hint=(0, 1, 0))
     g.box((lx + 7.5, ly - 0.52, base_z + 1.1), (0.45, 0.05, 0.9), "MAT_Palette", "wood_dark")
 
     # jetty from the start straight towards the lighthouse
@@ -805,16 +804,26 @@ def build_seaside(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> 
         for sy in (-3.0, 3.0):
             p = end + rh * sx + th * sy
             g.bar((p.x, p.y, SEA_LEVEL - 0.3), (p.x, p.y, deck_z + 0.6), 0.12, "MAT_Palette", "wood_dark")
-    # small pavilion at the end of the jetty
+    # small pavilion at the end of the jetty (gable roof added onto deco below)
     for sx in (-1.8, 1.8):
         for sy in (-2.4, 2.4):
             p = end + rh * sx + th * sy
             g.bar((p.x, p.y, deck_z), (p.x, p.y, deck_z + 2.6), 0.09, "MAT_Palette", "sail_white")
-    g.tube([end + rh * -2.4 + Vector((0, 0, deck_z + 2.6)), end + Vector((0, 0, deck_z + 3.9)), end + rh * 2.4 + Vector((0, 0, deck_z + 2.6))], [(3.0, 3.4), (0.2, 3.4), (3.0, 3.4)], segments=4, color="roof_coral", up_hint=th)
     g.to_object("Theme_Landmarks", mats, collection=c_visual)
 
     # ---- beach huts, flags, umbrella rows (static, merged scenery) --------
     deco = MeshBuilder()
+    # proper flat-based gable roofs for the keeper's cottage & jetty pavilion
+    add_roof(
+        deco, (lx + 7.5, ly + 1.5, base_z + 3.0),
+        Vector((0, 1, 0)), Vector((-1, 0, 0)), Vector((0, 0, 1)),
+        2.35, 2.95, 1.35, "MAT_Palette", "roof_coral",
+    )
+    add_roof(
+        deco, (end.x, end.y, deck_z + 2.6),
+        rh, th, Vector((0, 0, 1)),
+        2.45, 3.15, 1.35, "MAT_Palette", "roof_coral",
+    )
     hut_colors = ["roof_coral", "team_sky", "team_sun_yellow", "team_mint_green", "sail_white", "team_pink"]
     for row_idx, (k0, k1, side, count) in enumerate([(-0.9, 1.9, -1.0, 5), (0.6, 2.4, 1.0, 3)]):
         for i in range(count):
