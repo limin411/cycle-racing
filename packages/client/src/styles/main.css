@@ -4967,19 +4967,6 @@ input[type='text'] {
   color: var(--party-ink) !important;
 }
 
-.config-toggle {
-  background: #f0f9ff !important;
-  border: 2px solid var(--party-border) !important;
-  border-radius: 14px !important;
-  color: var(--party-ink) !important;
-  font-weight: 800 !important;
-}
-
-.config-toggle span,
-.config-toggle label {
-  color: var(--party-ink) !important;
-}
-
 /* Crisp dark ink on ALL keycap badges & HUD top-left stat chips */
 kbd,
 .hud-kbd,
@@ -5495,6 +5482,233 @@ body.has-wechat-banner .global-actions {
   line-height: 1;
 }
 
+/* ==========================================================================
+   Custom Candy-Party Checkboxes & Toggle Switches
+   Replaces native dark-scheme checkboxes across host config & settings drawer
+   ========================================================================== */
+
+.config-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 2.5px solid var(--party-border);
+  background: linear-gradient(180deg, #ffffff 0%, #f1f6ff 100%);
+  box-shadow:
+    0 3px 0 rgba(30, 44, 82, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.28;
+  color: var(--party-ink);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition:
+    transform 0.12s ease,
+    background 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.12s ease;
+}
+
+.config-toggle span,
+.config-toggle label {
+  min-width: 0;
+  color: var(--party-ink);
+}
+
+.config-toggle:hover:not(:has(input[type='checkbox']:disabled)) {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #fffdf4 0%, #fff3c4 100%);
+  box-shadow:
+    0 4px 0 rgba(30, 44, 82, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.config-toggle:has(input[type='checkbox']:checked) {
+  background: linear-gradient(180deg, #effff7 0%, #ccf5e3 100%);
+  box-shadow:
+    0 3px 0 var(--party-border),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.config-toggle:has(input[type='checkbox']:checked):hover:not(:has(input[type='checkbox']:disabled)) {
+  background: linear-gradient(180deg, #e4fff1 0%, #b8f0d7 100%);
+  box-shadow:
+    0 4px 0 var(--party-border),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.config-toggle:active:not(:has(input[type='checkbox']:disabled)) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(30, 44, 82, 0.22);
+}
+
+.config-toggle:has(input[type='checkbox']:checked):active:not(:has(input[type='checkbox']:disabled)) {
+  box-shadow: 0 1px 0 var(--party-border);
+}
+
+.config-toggle:has(input[type='checkbox']:focus-visible) {
+  box-shadow:
+    0 0 0 3px rgba(255, 207, 51, 0.65),
+    0 3px 0 var(--party-border);
+}
+
+.config-toggle:has(input[type='checkbox']:disabled) {
+  opacity: 0.56;
+  filter: grayscale(0.28);
+  cursor: not-allowed;
+  transform: none;
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+  box-shadow: 0 2px 0 rgba(30, 44, 82, 0.12);
+}
+
+.config-toggle:has(input[type='checkbox']:checked:disabled) {
+  background: linear-gradient(180deg, #ecf9f3 0%, #d9efe5 100%);
+}
+
+.config-toggle input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: light;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border-radius: 8px;
+  border: 2.5px solid var(--party-border);
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4.2 10.4l3.7 3.7 7.9-8' fill='none' stroke='%23ffffff' stroke-width='3.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 0px 0px;
+  box-shadow:
+    inset 0 2px 0 rgba(30, 44, 82, 0.1),
+    0 2px 0 rgba(30, 44, 82, 0.14);
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    background-size 0.18s cubic-bezier(0.22, 1.35, 0.36, 1),
+    box-shadow 0.14s ease,
+    transform 0.12s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.config-toggle:hover input[type='checkbox']:not(:disabled):not(:checked) {
+  background-color: #fff6cf;
+}
+
+.config-toggle input[type='checkbox']:checked {
+  background-color: #19c37d;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4.2 10.4l3.7 3.7 7.9-8' fill='none' stroke='%23ffffff' stroke-width='3.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #42e6a0 0%, #16b873 100%);
+  background-repeat: no-repeat, no-repeat;
+  background-position: center, center;
+  background-size: 15px 15px, 100% 100%;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -2px 0 rgba(6, 78, 59, 0.18),
+    0 2px 0 rgba(30, 44, 82, 0.2);
+}
+
+.config-toggle input[type='checkbox']:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.config-toggle input[type='checkbox']:focus-visible {
+  outline: 3px solid var(--party-sunny);
+  outline-offset: 2px;
+}
+
+.config-toggle input[type='checkbox']:disabled {
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.setting-row:has(.toggle-input) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.setting-row:has(.toggle-input:disabled) {
+  cursor: not-allowed;
+}
+
+.setting-row:has(.toggle-input:disabled) .setting-label {
+  opacity: 0.58;
+}
+
+.toggle-input {
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: light;
+  flex: 0 0 50px;
+  width: 50px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border-radius: 999px;
+  border: 2.5px solid var(--party-border);
+  background-color: #d6e2f2;
+  background-origin: padding-box;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9.5' fill='%23fffdf6' stroke='%231e2c52' stroke-width='2.6'/%3E%3Cellipse cx='9.6' cy='8.2' rx='3.2' ry='1.7' transform='rotate(-22 9.6 8.2)' fill='%23ffffff' opacity='0.92'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3.8 10.4l4.1 4.1 8.3-8.6' fill='none' stroke='%23ffffff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat, no-repeat;
+  background-position: 2.5px 50%, 8px 50%;
+  background-size: 18px 18px, 0px 0px;
+  box-shadow:
+    inset 0 2px 0 rgba(30, 44, 82, 0.14),
+    0 2px 0 rgba(30, 44, 82, 0.16);
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    background-position 0.2s cubic-bezier(0.22, 1.32, 0.36, 1),
+    background-size 0.18s cubic-bezier(0.22, 1.32, 0.36, 1),
+    box-shadow 0.16s ease,
+    transform 0.12s cubic-bezier(0.22, 1.32, 0.36, 1);
+}
+
+.setting-row:hover .toggle-input:not(:disabled):not(:checked) {
+  background-color: #c5d6ec;
+}
+
+.toggle-input:checked {
+  background-color: #19c37d;
+  background-position: 24.5px 50%, 7px 50%;
+  background-size: 18px 18px, 11px 11px;
+  box-shadow:
+    inset 0 2.5px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -2px 0 rgba(6, 78, 59, 0.18),
+    0 2px 0 rgba(30, 44, 82, 0.22);
+}
+
+.setting-row:hover .toggle-input:checked:not(:disabled) {
+  background-color: #1fd187;
+}
+
+.toggle-input:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.toggle-input:focus-visible {
+  outline: 3px solid var(--party-sunny);
+  outline-offset: 2px;
+}
+
+.toggle-input:disabled {
+  opacity: 0.5;
+  filter: grayscale(0.32);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
 @media (max-height: 450px) {
   .candy-select-option {
     padding: 7px 10px;
@@ -5504,6 +5718,21 @@ body.has-wechat-banner .global-actions {
     width: 19px;
     height: 19px;
     font-size: 11px;
+  }
+  .config-toggle {
+    min-height: 38px;
+    padding: 6px 10px;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .config-toggle input[type='checkbox'] {
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+  }
+  .config-toggle input[type='checkbox']:checked {
+    background-size: 13px 13px, 100% 100%;
   }
 }
 
