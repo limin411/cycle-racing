@@ -5,8 +5,8 @@
 - **类型**：`feat` / `decision` / `chore`
 - **触发原因 / 关联记录**：实施前就绪核查完成，用户确认 8 项执行与设计决策并启动 Phase 0 + Phase 1 自动调度实施。
 - **涉及文件**：
-  - 修改：`../README.md`、`../01-gameplay-and-controls.md`、`../02-technical-architecture.md`、`../04-blender-export-pipeline.md`、`./README.md`
-  - 新增：`../05-implementation-plan.md`、`./20261230-03-phase0-1-readiness-and-plan.md`
+  - 修改：`../specs/README.md`、`../specs/01-gameplay-and-controls.md`、`../specs/02-technical-architecture.md`、`../specs/04-blender-export-pipeline.md`、`./README.md`
+  - 新增：`../specs/05-implementation-plan.md`、`./20261230-03-phase0-1-readiness-and-plan.md`
 
 ## 一、已拍板的 8 项决策
 

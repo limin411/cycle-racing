@@ -3,12 +3,12 @@
 - **日期**：2026-12-31
 - **序号**：`20261231-09`
 - **类型**：`feat` / `fix` / `decision` / `test` / `chore`
-- **触发原因 / 关联提交**：本次提交（全面优化建模 G4，G1~G4 收口）；范围与预算见 `../08-modeling-optimization.md`。
+- **触发原因 / 关联提交**：本次提交（全面优化建模 G4，G1~G4 收口）；范围与预算见 `../specs/08-modeling-optimization.md`。
 - **涉及文件**：
   - 修改：`blender/scripts/formal_tracks.py`、`blender/scripts/render_previews.py`、`blender/scripts/test_pipeline.py`
   - 修改：`packages/shared/src/track/spline.test.ts`、`packages/server/src/room/RoomManager.test.ts`
   - 重新生成：`blender/tracks/{sunny_seaside,neon_city}.blend`、`packages/client/public/assets/tracks/**`、`packages/shared/src/assets/tracks/*.meta.json`、`catalog.json`
-  - 修改文档：`../07-phase3-implementation-plan.md`、`../08-modeling-optimization.md`、`../README.md`
+  - 修改文档：`../specs/07-phase3-implementation-plan.md`、`../specs/08-modeling-optimization.md`、`../specs/README.md`
 
 ## 一、变更背景
 

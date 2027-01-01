@@ -5,8 +5,8 @@
 - **类型**：`feat` / `decision` / `chore`
 - **触发原因 / 关联记录**：用户确认在 Phase 1 收尾后编写 Phase 2 可执行任务书；基于 `01` §1.2/§2 与 `02` §2.3/§3.3 将 Phase 2 拆解为可验收任务单元。
 - **涉及文件**：
-  - 新增：`../06-phase2-implementation-plan.md`、`./20261231-02-phase2-implementation-plan.md`
-  - 修改：`../README.md`（§2 目录、§4 Phase 2 任务书入口）、`./README.md`（变更索引）
+  - 新增：`../specs/06-phase2-implementation-plan.md`、`./20261231-02-phase2-implementation-plan.md`
+  - 修改：`../specs/README.md`（§2 目录、§4 Phase 2 任务书入口）、`./README.md`（变更索引）
 
 ## 一、变更背景
 

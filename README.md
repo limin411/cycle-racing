@@ -1,36 +1,40 @@
-# Cycle Racing — 局域网多人 3D 自行车派对竞速
+<p align="center">
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a> | <a href="./README.zh-TW.md">繁體中文</a>
+</p>
 
-基于 **Three.js + Blender + Node.js WebSocket** 的局域网（LAN）多人网页 3D 街机自行车派对竞速游戏。房主一条命令开房，同一 Wi-Fi 下的 **PC 电脑（键盘）** 与 **手机（浏览器触屏，横屏 / 竖屏自适应）** 扫码零安装即刻同屏开赛。
+# Cycle Racing
 
-![阳光海滨环道实机画面](./docs/screenshots/sunny-seaside.png)
+A LAN multiplayer 3D arcade party cycling game built with **Three.js**, **Blender**, and **Node.js WebSocket**. Start the server with a single command, then scan the QR code from **PCs (keyboard)** and **phones (touchscreen, portrait or landscape)** on the same Wi-Fi network to jump straight into a race with zero installation.
 
-## 界面预览
+![Sunny Seaside Loop gameplay](./docs/screenshots/sunny-seaside.png)
 
-| 加入房间与 3D 展示台 | 霓虹都市立交（夜间赛） |
+## Screenshots
+
+| Join Room & 3D Showcase | Neon City Overpass (Night Race) |
 | :---: | :---: |
-| ![加入房间](./docs/screenshots/join.png) | ![霓虹都市立交](./docs/screenshots/neon-city.png) |
+| ![Join room](./docs/screenshots/join.png) | ![Neon City Overpass](./docs/screenshots/neon-city.png) |
 
-## 核心特性
+## Features
 
-- **局域网零安装同服混战**：Node.js 服务自动探测物理局域网 IPv4 并生成二维码，PC 与手机扫码即入；最多 **8 人同场**，支持 **AI 车手补位**（简单 / 中等 / 困难三档难度）与断线自动托管。
-- **街机骑行与聚会道具**：保留自行车**吸尾流破风、摇车氮气冲刺、跳台腾空**手感，内置 **6 种聚会道具**（能量饮料、香蕉皮、滚动路障锥、侧风阵风、破风护盾、尾流磁铁）与温和落后补偿（Rubber-banding）。
-- **Stylized-PBR 3D 美术与资产管线**：
-  - 2 辆正式自行车（`road_bike` 追风公路车、`mountain_bike` 山野山地车）及 6 套 IK 骑行/特技/庆祝动画。
-  - 4 款可穿戴派对头饰（皇冠、头盔、棒球帽、兔耳）与 14 种场景装饰道具。
-  - 2 条主题赛道：**阳光海滨环道**（`sunny_seaside`）与**霓虹都市立交**（`neon_city`），含动态海面、天气粒子、霓虹辉光后处理与自适应分辨率。
-  - 完整 `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` 自动化校验与构建管线（已内置构建好的 `.glb` 资产，运行游戏**无需**安装 Blender）。
-- **程序化 Web Audio 音乐与音效**：零外部版权音频文件，内置 4 首风格各异的 64 步循环原创合成 BGM（大厅「糖果单车派对」、海滨「海风椰林大冒险」、夜赛「雨夜霓虹冲刺」、结算「领奖台欢呼」），支持**最后一圈自动加速升调**、独立静音/音量与点唱机切换。
-- **糖果风自定义 UI 与跨端适配**：自定义非原生下拉菜单（`CustomSelect`）、PC 键位提示栏、**全屏模式**、画质档位与音频设置持久化；手机端默认开启自动踩踏巡航，横竖屏实时自适应。
+- **Zero-install LAN multiplayer**: Automatically discovers your physical LAN IPv4 address and displays a join QR code in the terminal and lobby. Up to **8 racers** per match with **AI backfill** (Easy / Medium / Hard) and automatic bot takeover on disconnect.
+- **Arcade cycling & party items**: Slipstream drafting, sprint boosts, ramp jumps, gentle rubber-banding, and **6 party items** (Energy Drink, Banana Peel, Traffic Cone, Crosswind Gust, Aero Shield, Slipstream Magnet).
+- **Stylized-PBR 3D art & asset pipeline**:
+  - 2 formal bikes (`road_bike` and `mountain_bike`) with shared IK-rigged rider and 6 animation clips.
+  - 4 wearable party hats (`crown`, `helmet`, `cap`, `bunny`) and 14 animated/static scenery props.
+  - 2 themed tracks: **Sunny Seaside Loop** (`sunny_seaside`) and **Neon City Overpass** (`neon_city`), featuring custom ocean shaders, weather particles, bloom post-processing, and adaptive resolution.
+  - Automated `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` pipeline. Pre-built `.glb` assets are committed, so **Blender is not required** to run the game.
+- **Procedural Web Audio BGM & SFX**: Zero external copyrighted audio files. Includes 4 original 64-step synthesized loops (Lobby, Sunny Seaside, Neon Night, Results) with **final-lap tempo and pitch boost**, independent mute/volume controls, and manual jukebox mode.
+- **Candy-party custom UI**: Custom portal dropdowns (`CustomSelect`, zero native `<select>` elements), desktop keybind legend, **fullscreen mode**, persisted quality/audio preferences, and responsive portrait/landscape mobile controls.
 
-## 快速开始
+## Quick Start
 
-### 环境要求
+### Prerequisites
 
-- **Node.js**：推荐 `v24.x`（已验证 `v24.16.0`）
-- **pnpm**：`12.x`（仓库通过 `packageManager` 声明 `pnpm@12.31.0`）
-- **Blender**（可选）：仅在修改 `.blend` 模型或重新生成/导出资产时需要，推荐 **Blender 5.3+**（可用环境变量 `BLENDER_PATH` 指定可执行文件路径）。
+- **Node.js**: `v24.x` recommended (verified on `v24.16.0`)
+- **pnpm**: `12.x` (pinned via `packageManager` as `pnpm@12.31.0`)
+- **Blender** *(optional)*: Only needed to edit `.blend` files or rebuild/export 3D assets. Recommended version: **Blender 5.3+** (override executable path via `BLENDER_PATH`).
 
-### 构建并启动局域网服务
+### Build and Start the LAN Server
 
 ```bash
 pnpm install
@@ -38,96 +42,106 @@ pnpm build
 pnpm start
 ```
 
-启动后终端会打印本机局域网地址、候选网卡列表与 ASCII 二维码。电脑浏览器与同 Wi-Fi 手机扫码打开同一地址即可加入房间开赛（默认端口 `3000`）。
+The server prints the LAN URL, discovered network candidates, and an ASCII QR code. Open the URL in your desktop browser and scan the QR code with phones on the same Wi-Fi network (default port `3000`).
 
-支持通过 CLI 参数或环境变量指定监听网卡与端口：
+Override the bind address or port with CLI flags or environment variables:
 
 ```bash
-# 方式一：命令行参数
+# CLI flags
 pnpm start -- --host 192.168.1.25 --port 3000
 
-# 方式二：环境变量
+# Environment variables
 HOST=192.168.1.25 PORT=8080 pnpm start
 ```
 
-### 局域网联机排障
+### LAN Troubleshooting
 
-- 请确保 PC 与手机连接同一 Wi-Fi / 局域网。
-- 若手机无法访问，请检查路由器是否开启了 **AP 隔离（客户端隔离）**，以及系统防火墙是否放行了对应 TCP 端口。
-- 本机若存在代理 TUN 或虚拟网卡导致自动选错 IP，可使用 `--host` / `HOST` 手动覆盖。
+- Make sure your PC and phones are connected to the same Wi-Fi / LAN subnet.
+- If phones cannot connect, check that **AP isolation (client isolation)** is disabled on your router and allow inbound TCP traffic for the server port in your firewall.
+- If VPN/TUN or virtual adapters cause the wrong IP to be picked, pass `--host` or set `HOST` explicitly.
 
-### 开发模式
+### Development Mode
 
 ```bash
 pnpm dev
 ```
 
-`pnpm dev` 会并行启动 `@cycle-racing/server`（`tsx watch`）与 `@cycle-racing/client`（Vite，默认端口 `5173`）。联调完整局域网单端口与静态资源服务时，建议运行 `pnpm build && pnpm start`。
+`pnpm dev` starts `@cycle-racing/server` (`tsx watch`) and `@cycle-racing/client` (Vite, default port `5173`) in parallel. To test the unified single-port HTTP + WebSocket + static client build over LAN, run `pnpm build && pnpm start`.
 
-## 操作说明
+## Controls
 
-### PC 键盘
+### Desktop Keyboard
 
-| 按键 | 功能 |
+| Keys | Action |
 | :--- | :--- |
-| `A` / `D` 或 `←` / `→` | 左右转向 |
-| `W` / `↑` | 加速踩踏 |
-| `S` / `↓` | 刹车 / 减速 |
-| `Shift` / `J` / `K` | 氮气冲刺 / 起步爆发 |
-| `Space` / `E` / `Enter` | 使用道具 |
-| `C` / `B` | 后视镜视角 |
-| `T` | 切换自动巡航踩踏 |
-| `F` | 切换全屏模式 |
-| `M` | 背景音乐静音 / 恢复 |
+| `A` / `D` or `←` / `→` | Steer left / right |
+| `W` / `↑` | Accelerate / pedal |
+| `S` / `↓` | Brake / slow down |
+| `Shift` / `J` / `K` | Sprint boost / start burst |
+| `Space` / `E` / `Enter` | Use item |
+| `C` / `B` | Rear-view camera |
+| `T` | Toggle auto-pedal cruise |
+| `F` | Toggle fullscreen mode |
+| `M` | Mute / unmute background music |
 
-### 手机触屏
+### Mobile Touch & Gamepad
 
-- 支持**竖屏与横屏自适应**，默认开启自动踩踏巡航，拇指区提供转向（按钮/摇杆两种模式，可在设置抽屉切换）、刹车、氮气冲刺与道具触发大按钮。
-- 也支持浏览器 Gamepad API 手柄输入。
+- Works in both **portrait and landscape** orientations.
+- Auto-pedal cruise is enabled by default on mobile; large thumb controls cover steering (button or joystick mode, configurable in Settings), braking, sprint boost, and item use.
+- Gamepad API controllers are also supported.
 
-## 项目结构
+## Project Structure
 
 ```text
 cycle-racing/
 ├── packages/
-│   ├── shared/     # 共享样条坐标、街机动力学、道具表、网络协议与资产目录元数据
-│   ├── server/     # Node.js HTTP + WebSocket 权威房间服务器（30Hz 模拟）、AI 车手与局域网二维码
-│   └── client/     # Three.js 渲染引擎、后处理、程序化 BGM/SFX、输入层与糖果风 UI（含 public/assets）
+│   ├── shared/     # Spline coordinates, arcade physics, item tables, protocol types & catalog metadata
+│   ├── server/     # Authoritative Node.js HTTP + WebSocket server (30 Hz sim), AI drivers & LAN QR
+│   └── client/     # Three.js renderer, post-processing, procedural BGM/SFX, input layer & UI (+ public/assets)
 ├── blender/
-│   ├── scripts/    # Blender 资产生成、导出、校验、纹理加工与管线测试脚本
-│   ├── textures/   # CC0 Poly Haven 源贴图、原创插画贴图与 Stylized-PBR 成品贴图
-│   ├── palettes/   # 共享调色板资产
-│   ├── vehicles/   # 车辆 .blend 源文件（含灰盒样板）
-│   ├── props/      # 道具 / 头饰 / 路边装饰 .blend 源文件
-│   └── tracks/     # 赛道 .blend 源文件（含灰盒环道）
+│   ├── scripts/    # Blender generators, exporters, validators, texture builder & pipeline tests
+│   ├── textures/   # CC0 Poly Haven source maps, original art & processed Stylized-PBR textures
+│   ├── palettes/   # Shared palette atlas
+│   ├── vehicles/   # Vehicle .blend sources (including graybox sample)
+│   ├── props/      # Item, hat & scenery prop .blend sources
+│   └── tracks/     # Track .blend sources (including graybox oval)
 ├── scripts/
-│   └── build-assets.mjs  # 增量导出 + gltf-transform / Meshopt 压缩 + catalog.json 同步脚本
-├── docs/           # 游戏截图、架构与资产规范文档及变更记录
-└── .github/        # CI 工作流
+│   └── build-assets.mjs  # Incremental export, gltf-transform / Meshopt compression & catalog sync
+├── docs/           # Documentation hub, screenshots, design specs & changelog
+├── .github/        # GitHub Actions CI workflow
+├── README.md
+├── README.zh-CN.md
+├── README.zh-TW.md
+├── CONTRIBUTING.md
+├── THIRD_PARTY_NOTICES.md
+└── LICENSE
 ```
 
-## 常用命令
+## Common Commands
 
-| 命令 | 说明 |
+| Command | Description |
 | :--- | :--- |
-| `pnpm typecheck` | 全仓库 TypeScript 类型检查（shared / client / server） |
-| `pnpm test` | 运行全部 Vitest 单元测试 |
-| `pnpm build` | 构建 shared、server 与 client 生产产物 |
-| `pnpm start` | 启动局域网服务器（默认监听 `0.0.0.0:3000`） |
-| `pnpm assets:build` | 增量导出并压缩 Blender 资产、更新 `catalog.json`（需 Blender；`-- --force` 强制全量重导） |
-| `pnpm assets:generate-formal` | 运行正式资产程序化生成脚本（受 `blender/manual_assets.json` 保护，避免误覆盖手工模型） |
-| `pnpm assets:generate-graybox` | 生成灰盒测试样板资产 |
-| `pnpm assets:test-pipeline` | 运行 `blender/scripts/test_pipeline.py` 资产管线校验测试 |
+| `pnpm typecheck` | Run TypeScript checks across `shared`, `client`, and `server` |
+| `pnpm test` | Run all Vitest unit tests |
+| `pnpm build` | Build production bundles for `shared`, `server`, and `client` |
+| `pnpm start` | Start the LAN server (default `0.0.0.0:3000`) |
+| `pnpm assets:build` | Incrementally export/compress Blender assets and sync `catalog.json` (requires Blender; append `-- --force` to rebuild all) |
+| `pnpm assets:generate-formal` | Run formal procedural asset generators (respects `blender/manual_assets.json`) |
+| `pnpm assets:generate-graybox` | Regenerate graybox sample assets |
+| `pnpm assets:test-pipeline` | Run `blender/scripts/test_pipeline.py` asset pipeline tests |
 
-> **提示**：在 Linux / Windows 或自定义安装位置使用 Blender 时，请先设置 `BLENDER_PATH`，例如：
+> On Linux, Windows, or custom macOS installs, specify Blender via `BLENDER_PATH`, e.g.:
 > `BLENDER_PATH=/path/to/blender pnpm assets:build`
 
-## 设计文档
+## Documentation
 
-完整立项方案、玩法规范、技术架构、Blender 资产标准、导出管线与各阶段实施记录位于 [`docs/tasks/activate/20261230-18-init/README.md`](./docs/tasks/activate/20261230-18-init/README.md)。
+Browse the documentation index in [docs/README.md](./docs/README.md):
 
-## 参与贡献与许可
+- [Design Specs & Architecture (`docs/specs/`)](./docs/specs/README.md) *(in Simplified Chinese)*
+- [Changelog (`docs/changelog/`)](./docs/changelog/README.md) *(in Simplified Chinese)*
+- [Contributing Guide](./CONTRIBUTING.md)
+- [Third-Party Notices & Asset Attribution](./THIRD_PARTY_NOTICES.md)
 
-- 贡献指南见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
-- 第三方依赖与贴图/音频素材声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
-- 本项目源代码基于 [MIT License](./LICENSE) 开源。
+## License
+
+This project is licensed under the [MIT License](./LICENSE).

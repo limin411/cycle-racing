@@ -4,7 +4,7 @@ Blender's glTF exporter applies ``C = R_x(-90 deg)`` when ``export_yup=True``.
 Every position / direction / quaternion / scale written to JSON metadata MUST
 use the exact same transform so that metadata and exported meshes line up.
 
-Reference: docs/tasks/activate/20261230-18-init/04-blender-export-pipeline.md §2.
+Reference: docs/specs/04-blender-export-pipeline.md §2.
 
 The helpers only read attributes (``.x``, ``.y``, ``.z``, ``.w``) so they work
 with ``mathutils.Vector`` / ``mathutils.Quaternion`` as well as with plain

@@ -9,7 +9,7 @@
   - 新增：`packages/server/src/ai/AiDriver.ts`、`packages/server/src/room/phase2.test.ts`
   - 新增：`packages/client/src/audio/{AudioManager.ts,audio.test.ts}`、`packages/client/src/ui/{MiniMap.ts,minimap.test.ts}`
   - 修改：`packages/shared/src/{protocol/messages.ts,physics/constants.ts,physics/step.ts,physics/step.test.ts,index.ts}`、`packages/server/src/room/RoomManager.ts`、`packages/client/src/{main.ts,net/NetClient.ts,engine/TrackScene.ts,engine/VehicleView.ts,ui/AppUI.ts,styles/main.css}`
-  - 修改：`../02-technical-architecture.md`、`../06-phase2-implementation-plan.md`、`../README.md`、`./README.md`
+  - 修改：`../specs/02-technical-architecture.md`、`../specs/06-phase2-implementation-plan.md`、`../specs/README.md`、`./README.md`
 
 ## 一、变更明细
 

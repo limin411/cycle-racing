@@ -5,11 +5,11 @@
 - **类型**：`fix` / `decision`
 - **触发原因 / 关联记录**：用户确认 [20261230-01-init-baseline-and-review.md](./20261230-01-init-baseline-and-review.md) 首轮评审全部 15 项问题，并拍板 4 项设计取舍。
 - **涉及文件**：
-  - `../README.md`
-  - `../01-gameplay-and-controls.md`
-  - `../02-technical-architecture.md`
-  - `../03-blender-asset-spec.md`
-  - `../04-blender-export-pipeline.md`
+  - `../specs/README.md`
+  - `../specs/01-gameplay-and-controls.md`
+  - `../specs/02-technical-architecture.md`
+  - `../specs/03-blender-asset-spec.md`
+  - `../specs/04-blender-export-pipeline.md`
 
 ---
 

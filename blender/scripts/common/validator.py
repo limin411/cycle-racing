@@ -1,7 +1,7 @@
 """Pre-export validation for cycle-racing Blender assets (Blender 5.3).
 
 Implements every general / vehicle / track rule from
-``docs/tasks/activate/20261230-18-init/04-blender-export-pipeline.md`` §3 plus
+``docs/specs/04-blender-export-pipeline.md`` §3 plus
 the prop category / origin rules from §6 (aligned with
 ``03-blender-asset-spec.md`` §5).
 

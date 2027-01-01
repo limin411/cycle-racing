@@ -69,7 +69,7 @@
 | **T3.2** | 程序化正式车辆/骑手/道具/头饰 | `road_bike`/`mountain_bike` 与 13 个道具/头饰/装饰通过 `common.validator` 与面数/原点/层级/6 动画校验 |
 | **T3.3** | 两条主题赛道 + 夜晚天空 | 两条赛道通过 validator/管线；`sunny_day`/`neon_night` 场景切换、隐藏灰盒道、大厅仅展示正式资产 |
 | **T3.4** | 资产管线与目录更新 | `pnpm assets:build --force` 同步 catalog/shared meta、静态赛道 ≤6 primitive；`pnpm assets:test-pipeline` 150 项检查全部通过 |
-| **T3.5** | 文档、changelog 与交接清单 | 新增本文件、更新 `README`/`02`、新增 `changelog/20261231-05-...` 并更新索引 |
+| **T3.5** | 文档、changelog 与交接清单 | 新增本文件、更新 `README`/`02`、新增 `../changelog/20261231-05-...` 并更新索引 |
 | **T3.6** | 全量验证与真实浏览器 E2E | `pnpm typecheck` / `pnpm test`（176）/ `pnpm build` 通过；PC + 手机真实服务双端验收通过并停服清端口 |
 
 ### 3.1 自动化验证汇总
@@ -92,7 +92,7 @@
 
 ### 4.1 审核与真机待办
 
-- [x] **浏览器多端仿真联调与代码审计（2027-01-01）**：已完成 PC + 手机横竖屏（`320×568`~`956×440`、iPhone UA、微信横幅仿真）完整双端赛跑与结算、音频 `interrupted` 恢复、输入框 `16px` 防缩放、HUD/设置层级修复与零控制台错误/警告验证（见 `changelog/20270101-02-audit-and-real-device-review.md`）。
+- [x] **浏览器多端仿真联调与代码审计（2027-01-01）**：已完成 PC + 手机横竖屏（`320×568`~`956×440`、iPhone UA、微信横幅仿真）完整双端赛跑与结算、音频 `interrupted` 恢复、输入框 `16px` 防缩放、HUD/设置层级修复与零控制台错误/警告验证（见 `../changelog/20270101-02-audit-and-real-device-review.md`）。
 - [x] **截图美术复核与重大缺陷修复（2027-01-01）**：修复两条赛道标线量化 Z-Fighting、海滨栈桥亭/小屋屋顶错位、海面摩尔纹与霓虹路面高光；车辆比例/头饰贴合/玻璃界面复核通过。
 - [ ] **物理真机抽查**：桌面仿真无法替代真实 iOS Safari / Android Chrome / 微信真机的 GPU 帧率发热、物理刘海/Home Bar 安全区、实际扬声器音色/震动与主观手感/审美终审。
 

@@ -7,7 +7,7 @@
 - **涉及文件**：
   - 新增：`packages/client/src/engine/cameraRig.ts`、`packages/client/src/engine/cameraRig.test.ts`
   - 修改：`packages/client/src/engine/TrackScene.ts`、`packages/client/src/styles/main.css`、`packages/client/src/ui/AppUI.ts`
-  - 修改文档：`../01-gameplay-and-controls.md`、`../README.md`、`../07-phase3-implementation-plan.md`、`./README.md`
+  - 修改文档：`../specs/01-gameplay-and-controls.md`、`../specs/README.md`、`../specs/07-phase3-implementation-plan.md`、`./README.md`
 
 ## 一、实现内容
 

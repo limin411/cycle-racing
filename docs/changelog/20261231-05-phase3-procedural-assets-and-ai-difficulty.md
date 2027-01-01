@@ -5,9 +5,9 @@
 - **类型**：`feat` / `decision` / `chore` / `test`
 - **触发原因 / 关联记录**：用户要求把后续可自动化完成的部分全部做完，直到只剩人工交接；经访谈确认：做到 Phase 3 可自动化初版（程序化正式低模车辆/骑手/道具/头饰 + 两条主题赛道），大厅加入简单/中等/困难 AI 难度，仅守住手机端 ≤90 Draw Call，本地按里程碑提交不推送，真机联调与美术人工验收留待人工。
 - **涉及文件**：
-  - 新增：`blender/scripts/create_formal_assets.py`、`blender/vehicles/{road_bike,mountain_bike}.blend`、`blender/tracks/{sunny_seaside,neon_city}.blend`、`blender/props/{hat_cap,hat_helmet,hat_bunny,tree_pine,beach_umbrella,spectator_stand,neon_sign}.blend`、`packages/client/src/engine/{skyPresets.ts,skyPresets.test.ts}`、`docs/tasks/activate/20261230-18-init/07-phase3-implementation-plan.md`
+  - 新增：`blender/scripts/create_formal_assets.py`、`blender/vehicles/{road_bike,mountain_bike}.blend`、`blender/tracks/{sunny_seaside,neon_city}.blend`、`blender/props/{hat_cap,hat_helmet,hat_bunny,tree_pine,beach_umbrella,spectator_stand,neon_sign}.blend`、`packages/client/src/engine/{skyPresets.ts,skyPresets.test.ts}`、`docs/specs/07-phase3-implementation-plan.md`
   - 修改：`blender/scripts/{create_graybox_samples.py,export_vehicle.py,export_track.py,generate_palette.py,test_pipeline.py}`、`scripts/build-assets.mjs`、`package.json`、`packages/shared/src/{protocol/messages.ts,track/spline.ts,assets/index.ts,assets/catalog.json,assets/tracks/*.meta.json}`、`packages/server/src/{ai/AiDriver.ts,room/RoomManager.ts}`、`packages/client/src/{main.ts,engine/TrackScene.ts,ui/AppUI.ts,net/NetClient.ts}`、测试文件与资产产物（`packages/client/public/assets/**`）
-  - 修改文档：`../README.md`、`../02-technical-architecture.md`、`../06-phase2-implementation-plan.md`、`./README.md`
+  - 修改文档：`../specs/README.md`、`../specs/02-technical-architecture.md`、`../specs/06-phase2-implementation-plan.md`、`./README.md`
 
 ## 一、决策与规格变更
 

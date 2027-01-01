@@ -172,6 +172,6 @@ PORT=3123 pnpm start   # 浏览器验收；验收后停止服务并确认 3123 �
 
 ### 6.5 2027-01-01 审核修复与剩余物理真机项
 
-- [x] 浏览器仿真审核与缺陷修复：修复手机端自适应分辨率未生效（`renderFrame(dt, true)`）、首 3 秒自动降档永久写 `localStorage`、赛道标线量化 Z-Fighting、海滨栈桥亭/小屋屋顶、Three.js 0.188 阴影警告、iOS 音频 `interrupted` 恢复、多视口 HUD/微信横幅/设置层级与海面波纹/霓虹路面高光（详见 `changelog/20270101-02-audit-and-real-device-review.md`）。
+- [x] 浏览器仿真审核与缺陷修复：修复手机端自适应分辨率未生效（`renderFrame(dt, true)`）、首 3 秒自动降档永久写 `localStorage`、赛道标线量化 Z-Fighting、海滨栈桥亭/小屋屋顶、Three.js 0.188 阴影警告、iOS 音频 `interrupted` 恢复、多视口 HUD/微信横幅/设置层级与海面波纹/霓虹路面高光（详见 `../changelog/20270101-02-audit-and-real-device-review.md`）。
 - [ ] 物理真机复测手机中档帧率、发热与程序化细节在移动端 GPU 的耗时（桌面仿真无法测出真实手机 GPU 功耗与发热；必要时调 `adaptiveQuality.ts` 阈值或 `skyPresets.ts` 强度）。
 - [ ] 主观审美终审（若有个人偏好可继续微调 `.blend` 后用 `pnpm assets:build` 导出）。

@@ -7,7 +7,7 @@
 - **涉及文件**：
   - 新增：`packages/client/src/ui/settingsStorage.ts`、`packages/client/src/ui/settingsStorage.test.ts`、`packages/client/src/ui/hudState.ts`、`packages/client/src/ui/hudState.test.ts`、`packages/client/src/net/NetClient.test.ts`、`packages/server/src/ai/AiDriver.test.ts`
   - 修改：`packages/shared/src/{protocol/messages.ts,phase2.test.ts,physics/step.test.ts,track/spline.test.ts}`、`packages/server/src/{room/RoomManager.ts,room/phase2.test.ts,room/RoomManager.test.ts,ai/AiDriver.ts}`、`packages/client/src/{net/NetClient.ts,audio/AudioManager.ts,audio/audio.test.ts,ui/AppUI.ts,ui/minimap.test.ts,styles/main.css,main.ts}`
-  - 修改：`../02-technical-architecture.md`、`../06-phase2-implementation-plan.md`、`./README.md`
+  - 修改：`../specs/02-technical-architecture.md`、`../specs/06-phase2-implementation-plan.md`、`./README.md`
 
 ## 一、规格与协议决策落盘
 

@@ -7,7 +7,7 @@
 - **涉及文件**：
   - 新增：`blender/manual_assets.json`、`packages/client/src/engine/palettePbr.ts`、`palettePbr.test.ts`、`paletteMaterial.ts`、`adaptiveQuality.ts`、`adaptiveQuality.test.ts`
   - 修改：`packages/client/src/engine/TrackScene.ts`、`AssetManager.ts`、`VehicleView.ts`、`skyPresets.ts`、`skyPresets.test.ts`、`cameraRig.ts`、`cameraRig.test.ts`、`packages/client/src/styles/main.css`、`blender/vehicles/road_bike.blend`、`blender/vehicles/mountain_bike.blend`、`blender/scripts/create_formal_assets.py`、`blender/scripts/test_pipeline.py`、`packages/client/public/assets/vehicles/*`（重新导出）
-  - 文档：`../02-technical-architecture.md`、`../03-blender-asset-spec.md`、`../04-blender-export-pipeline.md`、`../08-modeling-optimization.md`、`../README.md`、`./README.md`
+  - 文档：`../specs/02-technical-architecture.md`、`../specs/03-blender-asset-spec.md`、`../specs/04-blender-export-pipeline.md`、`../specs/08-modeling-optimization.md`、`../specs/README.md`、`./README.md`
 
 ## 一、风格对比与用户决策
 

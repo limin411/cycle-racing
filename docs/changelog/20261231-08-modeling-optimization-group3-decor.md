@@ -3,13 +3,13 @@
 - **日期**：2026-12-31
 - **序号**：`20261231-08`
 - **类型**：`feat` / `decision` / `test`
-- **触发原因 / 关联提交**：`766034c`（全面优化建模 G3）；范围与预算见 `../08-modeling-optimization.md`。
+- **触发原因 / 关联提交**：`766034c`（全面优化建模 G3）；范围与预算见 `../specs/08-modeling-optimization.md`。
 - **涉及文件**：
   - 修改：`blender/scripts/formal_decor.py`、`blender/scripts/export_prop.py`
   - 新增：`packages/client/src/engine/decorAnimation.ts`、`packages/client/src/engine/decorAnimation.test.ts`
   - 修改：`packages/client/src/engine/TrackScene.ts`
   - 重新生成：`blender/props/*.blend`（14 种装饰）、`packages/client/public/assets/props/*.glb`
-  - 修改文档：`../03-blender-asset-spec.md`、`../04-blender-export-pipeline.md`、`../08-modeling-optimization.md`
+  - 修改文档：`../specs/03-blender-asset-spec.md`、`../specs/04-blender-export-pipeline.md`、`../specs/08-modeling-optimization.md`
 
 ## 一、变更背景
 

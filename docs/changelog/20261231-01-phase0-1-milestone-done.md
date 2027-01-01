@@ -5,7 +5,7 @@
 - **类型**：`chore` / `decision`
 - **触发原因 / 关联提交**：Phase 0 提交 `4aafe67` 与 Phase 1 提交 `4425210` 已落地；本次完成 Phase 1 收尾（路线图勾选、基线回归验证与留痕）。
 - **涉及文件**：
-  - 修改：`../README.md`（§4 路线图 Phase 0/1 勾选、§2 文档目录补充 `06`）
+  - 修改：`../specs/README.md`（§4 路线图 Phase 0/1 勾选、§2 文档目录补充 `06`）
   - 新增：`./20261231-01-phase0-1-milestone-done.md`
 
 ## 一、变更背景
@@ -16,8 +16,8 @@
 
 | 编号 | 文档与章节 | 变更前 | 变更后 | 原因 |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | `../README.md` §4 | Phase 0 后 3 项、Phase 1 全部 3 项未勾选 | 全部勾选 `[x]` | 归档 Phase 0/1 已交付状态 |
-| 2 | `../README.md` §2 | 文档目录仅列至 `05` 与 `changelog` | 新增 `06-phase2-implementation-plan.md` 条目并将 `changelog` 顺延为第 7 项 | 建立 Phase 2 任务书入口 |
+| 1 | `../specs/README.md` §4 | Phase 0 后 3 项、Phase 1 全部 3 项未勾选 | 全部勾选 `[x]` | 归档 Phase 0/1 已交付状态 |
+| 2 | `../specs/README.md` §2 | 文档目录仅列至 `05` 与 `changelog` | 新增 `06-phase2-implementation-plan.md` 条目并将 `changelog` 顺延为第 7 项 | 建立 Phase 2 任务书入口 |
 
 ## 三、基线验证结果（2026-12-31）
 

@@ -1,12 +1,12 @@
 # Third-Party Notices & Asset Attribution
 
-本项目（Cycle Racing）的源代码以 [MIT License](./LICENSE) 发布。以下说明项目所含素材与主要开源依赖的来源及许可情况。
+The source code of **Cycle Racing** is licensed under the [MIT License](./LICENSE). This file documents the licenses and sources of bundled assets and key open-source dependencies.
 
-## 3D 贴图与美术资产
+## 3D Textures & Art Assets
 
-### 1. CC0 PBR 源贴图（`blender/textures/cc0/`）
+### 1. CC0 PBR Source Maps (`blender/textures/cc0/`)
 
-以下 9 组基础材质贴图（每组含 `albedo` / `normal` / `rough` 共 27 张）来源于 **Poly Haven**，遵循 **CC0 1.0 Universal (Public Domain)** 许可，并经 `blender/scripts/build_textures.py` 调色加工为 Stylized-PBR 成品贴图（输出至 `blender/textures/final/`）：
+The following 9 base material sets (`albedo`, `normal`, and `rough` maps — 27 files total) come from **Poly Haven** under the **CC0 1.0 Universal (Public Domain)** dedication and are color-graded by `blender/scripts/build_textures.py` into Stylized-PBR outputs under `blender/textures/final/`:
 
 - `asphalt`
 - `bark`
@@ -18,28 +18,28 @@
 - `sand`
 - `wood`
 
-### 2. 原创插画与程序化资产
+### 2. Original Illustrations & Procedural Assets
 
-- `blender/textures/art/` 中的广告牌、霓虹招牌、建筑立面与起跑拱门横幅贴图为本项目定制生成的原创美术贴图。
-- `blender/scripts/build_textures.py` 合成的程序化贴图（如角色表情、车衣、加速带箭头、问号箱、轮胎纹路、湿路面粗糙度等）为本项目原创。
-- `blender/{vehicles,props,tracks}/*.blend` 与 `packages/client/public/assets/**/*.glb` 均为本项目构建/导出产物。
+- `blender/textures/art/` contains custom-generated billboard, neon sign, building facade, and start-arch banner artwork created for this project.
+- Procedural textures synthesized by `blender/scripts/build_textures.py` (character face, jersey, boost pad chevrons, mystery box panel, tire tread, wet asphalt roughness, etc.) are original to this project.
+- `blender/{vehicles,props,tracks}/*.blend` and `packages/client/public/assets/**/*.glb` are project-authored source and exported assets.
 
-## 音频资产
+## Audio Assets
 
-- 背景音乐（`packages/client/src/audio/BgmPlayer.ts`）与游戏音效均由 **Web Audio API 实时程序化合成**，不包含任何第三方版权音频文件。
+- Background music (`packages/client/src/audio/BgmPlayer.ts`) and sound effects are synthesized procedurally in real time using the **Web Audio API**. No third-party copyrighted audio files are bundled.
 
-## 主要开源依赖
+## Key Open-Source Dependencies
 
-| 依赖 | 许可证 | 用途 |
+| Dependency | License | Purpose |
 | :--- | :--- | :--- |
-| [three](https://github.com/mrdoob/three.js) | MIT | 3D 渲染与后处理 |
-| [ws](https://github.com/websockets/ws) | MIT | Node.js WebSocket 服务端 |
-| [qrcode](https://github.com/soldair/node-qrcode) | MIT | 局域网加入二维码生成 |
-| [@gltf-transform/core, extensions, functions](https://github.com/donmccurdy/glTF-Transform) | MIT | glTF 优化、去重与纹理压缩 |
-| [meshoptimizer](https://github.com/zeux/meshoptimizer) | MIT | Meshopt 几何压缩与解码 |
-| [sharp](https://github.com/lovell/sharp) | Apache-2.0 | 构建期贴图 WebP/PNG 处理 |
-| [vite](https://github.com/vitejs/vite) | MIT | 前端开发与打包 |
-| [typescript](https://github.com/microsoft/TypeScript) | Apache-2.0 | 类型检查与编译 |
-| [vitest](https://github.com/vitest-dev/vitest) | MIT | 单元测试 |
+| [three](https://github.com/mrdoob/three.js) | MIT | 3D rendering and post-processing |
+| [ws](https://github.com/websockets/ws) | MIT | Node.js WebSocket server |
+| [qrcode](https://github.com/soldair/node-qrcode) | MIT | LAN join QR code generation |
+| [@gltf-transform/core, extensions, functions](https://github.com/donmccurdy/glTF-Transform) | MIT | glTF optimization, dedup, and texture compression |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) | MIT | Meshopt geometry compression and decoding |
+| [sharp](https://github.com/lovell/sharp) | Apache-2.0 | Build-time WebP/PNG texture processing |
+| [vite](https://github.com/vitejs/vite) | MIT | Frontend dev server and bundler |
+| [typescript](https://github.com/microsoft/TypeScript) | Apache-2.0 | Type checking and compilation |
+| [vitest](https://github.com/vitest-dev/vitest) | MIT | Unit test runner |
 
-各依赖的完整版权声明与许可证文本请以对应 npm 包内附带的文件为准。
+Refer to each dependency's installed package directory for full copyright and license texts.

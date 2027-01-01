@@ -5,7 +5,7 @@
 - **类型**：`chore` / `decision`
 - **触发原因 / 关联记录**：用户在 T0.1 完成后明确要求尽可能调用 `pi` 全部能力（测试 `pi` 完整能力栈）。
 - **涉及文件**：
-  - 修改：`../05-implementation-plan.md`、`./README.md`
+  - 修改：`../specs/05-implementation-plan.md`、`./README.md`
   - 新增：`./20261230-04-enable-full-pi-capabilities.md`
 
 ## 一、变更明细

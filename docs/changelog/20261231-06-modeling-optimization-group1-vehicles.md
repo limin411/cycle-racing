@@ -3,11 +3,11 @@
 - **日期**：2026-12-31
 - **序号**：`20261231-06`
 - **类型**：`feat` / `decision` / `test` / `chore`
-- **触发原因 / 关联记录**：用户要求"全面优化建模"。经四轮访谈确认：方向为"更精细、更好看"、范围为全部模型、每组做完先给人工看预览图、造型配色可重做（保持低模风格与双主题）、面数上限取均衡档（车+骑手 10,000 / 道具 1,500 / 头饰 1,200 / 装饰 3,000 / 赛道静态 70,000）、手机端底线放宽为 140 Draw Call 与 20 万面、赛道布局可重新设计且机关加到密集档、可大量新增装饰（会动的做简单循环动作）、骑手动作一起优化、每组确认后本地提交不推送。详见 `../08-modeling-optimization.md`。
+- **触发原因 / 关联记录**：用户要求"全面优化建模"。经四轮访谈确认：方向为"更精细、更好看"、范围为全部模型、每组做完先给人工看预览图、造型配色可重做（保持低模风格与双主题）、面数上限取均衡档（车+骑手 10,000 / 道具 1,500 / 头饰 1,200 / 装饰 3,000 / 赛道静态 70,000）、手机端底线放宽为 140 Draw Call 与 20 万面、赛道布局可重新设计且机关加到密集档、可大量新增装饰（会动的做简单循环动作）、骑手动作一起优化、每组确认后本地提交不推送。详见 `../specs/08-modeling-optimization.md`。
 - **涉及文件**：
-  - 新增：`blender/scripts/{lowpoly.py,formal_vehicle.py,inspect_vehicle.py,render_previews.py}`、`packages/client/src/engine/{crankSync.ts,crankSync.test.ts}`、`docs/tasks/activate/20261230-18-init/08-modeling-optimization.md`、`docs/tasks/activate/20261230-18-init/changelog/20261231-06-modeling-optimization-group1-vehicles.md`
+  - 新增：`blender/scripts/{lowpoly.py,formal_vehicle.py,inspect_vehicle.py,render_previews.py}`、`packages/client/src/engine/{crankSync.ts,crankSync.test.ts}`、`docs/specs/08-modeling-optimization.md`、`docs/changelog/20261231-06-modeling-optimization-group1-vehicles.md`
   - 修改：`blender/scripts/{create_formal_assets.py,test_pipeline.py}`、`blender/scripts/common/validator.py`、`blender/vehicles/{road_bike,mountain_bike}.blend`、`packages/client/src/engine/VehicleView.ts`、`packages/client/public/assets/vehicles/{road_bike,mountain_bike}/*`、`packages/client/public/assets/catalog.json`、`packages/shared/src/assets/catalog.json`
-  - 修改文档：`../02-technical-architecture.md`、`../03-blender-asset-spec.md`、`../07-phase3-implementation-plan.md`、`../README.md`、`./README.md`
+  - 修改文档：`../specs/02-technical-architecture.md`、`../specs/03-blender-asset-spec.md`、`../specs/07-phase3-implementation-plan.md`、`../specs/README.md`、`./README.md`
 
 ## 一、决策与规格变更
 

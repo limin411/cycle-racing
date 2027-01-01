@@ -1,33 +1,35 @@
-# 贡献指南
+# Contributing to Cycle Racing
 
-感谢关注并参与 **Cycle Racing** 的开发！
+Thank you for your interest in contributing to **Cycle Racing**! All contributions are submitted under the repository's [MIT License](./LICENSE).
 
-## 本地开发流程
+## Local Development Workflow
 
-1. Fork 本仓库并创建功能分支：
+1. Fork the repository and create a feature branch:
    ```bash
    git checkout -b feat/your-feature
    ```
-2. 安装依赖并确保基线检查通过：
+2. Install dependencies and run the baseline checks:
    ```bash
    pnpm install
    pnpm typecheck && pnpm test && pnpm build
    ```
-3. 提交 PR 前请确认以上三项检查均通过；若修改了 Blender 建模、导出器或资产管线脚本，请同时运行：
+3. Before opening a pull request, ensure `typecheck`, `test`, and `build` all pass.
+4. If you modify Blender generators, exporters, validators, or asset build scripts, also run:
    ```bash
    BLENDER_PATH=/path/to/blender pnpm assets:build
    pnpm assets:test-pipeline
    ```
 
-## 项目约定
+## Project Conventions
 
-- **UI 组件**：`packages/client` 中所有下拉选择统一使用 `CustomSelect` 组件，避免使用原生 `<select>` 以保持跨端视觉一致性。
-- **灰盒样板保护**：请保留 `blender/` 下的 `graybox_road` 与 `graybox_oval` 资产，供管线自动化测试回归使用。
-- **手工正式模型**：正式 `.blend` 已登记在 `blender/manual_assets.json` 中，`create_formal_assets.py` 默认跳过已存在的登记文件，避免误覆盖手工改动。
-- **本地环境配置**：请勿提交本机绝对路径、局域网私钥、证书、`.agents/` 或 `.pi/` 等个人开发工具配置；如需自定义 Blender 路径，请使用环境变量 `BLENDER_PATH`。
-- **设计文档变更**：如修改 `docs/tasks/activate/20261230-18-init/` 下的规范文档，请同步在对应 `changelog/` 中补充一条变更记录。
-- **第三方素材**：新增贴图、模型或音频请确保许可清晰（优先 CC0 或原创），并同步更新 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+- **UI dropdowns**: Use the custom `CustomSelect` component in `packages/client` instead of native `<select>` elements for consistent cross-browser styling.
+- **Graybox samples**: Keep `graybox_road` and `graybox_oval` intact under `blender/` so automated pipeline tests can regress against them.
+- **Hand-maintained `.blend` assets**: Formal `.blend` files are listed in `blender/manual_assets.json`; `create_formal_assets.py` skips existing entries unless `--force` is passed.
+- **Local tooling & secrets**: Never commit machine-specific paths, private keys, TLS certificates, `.agents/`, or `.pi/` configs. Use `BLENDER_PATH` to point at your local Blender executable.
+- **Design docs & changelog**: When updating specification docs in [`docs/specs/`](./docs/specs/README.md), add a matching record in [`docs/changelog/`](./docs/changelog/README.md) and update its index table.
+- **Multilingual READMEs**: Keep `README.md` (English), `README.zh-CN.md` (Simplified Chinese), and `README.zh-TW.md` (Traditional Chinese) in sync when updating top-level features, controls, or commands.
+- **Third-party assets**: Only introduce clearly licensed assets (prefer CC0 or original work) and document them in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
-## 提交信息风格
+## Commit Style
 
-推荐使用 Conventional Commits 风格，例如：`feat:`、`fix:`、`docs:`、`chore:`、`refactor:`、`test:`。
+We recommend Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).

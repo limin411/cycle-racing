@@ -3,11 +3,11 @@
 - **日期**：2026-12-31
 - **序号**：`20261231-07`
 - **类型**：`feat` / `fix` / `decision`
-- **触发原因 / 关联提交**：`b7237c0`（全面优化建模 G2）；范围与预算见 `../08-modeling-optimization.md`。用户后续指示：不再逐组确认，全部做完后统一通知。
+- **触发原因 / 关联提交**：`b7237c0`（全面优化建模 G2）；范围与预算见 `../specs/08-modeling-optimization.md`。用户后续指示：不再逐组确认，全部做完后统一通知。
 - **涉及文件**：
   - 修改：`blender/scripts/formal_items.py`、`blender/scripts/formal_props.py`、`blender/scripts/formal_vehicle.py`
   - 重新生成：`blender/props/{item_box,item_banana,item_cone,hat_crown,hat_cap,hat_helmet,hat_bunny}.blend`、`blender/vehicles/{road_bike,mountain_bike}.blend`、对应 `packages/client/public/assets/**`
-  - 修改文档：`../03-blender-asset-spec.md`、`../04-blender-export-pipeline.md`、`../08-modeling-optimization.md`
+  - 修改文档：`../specs/03-blender-asset-spec.md`、`../specs/04-blender-export-pipeline.md`、`../specs/08-modeling-optimization.md`
 
 ## 一、变更背景
 

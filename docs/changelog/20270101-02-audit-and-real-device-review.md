@@ -6,7 +6,7 @@
 - **触发原因 / 关联记录**：用户指示按审核建议清理过时文档，并委托代为审核与处理原定人工/真机项。本次完成全量测试、资产管线校验、多视口 `ego-browser` 仿真与逐张截图美术复核，发现并修复 8 项真实缺陷（含赛道量化导致的标线闪烁、栈桥亭屋顶错位、手机自适应分辨率未生效、iOS 音频 `interrupted` 未恢复等）。
 - **涉及文件**：
   - 修改：`blender/scripts/formal_tracks.py`、`blender/tracks/sunny_seaside.blend`、`blender/tracks/neon_city.blend`、`scripts/build-assets.mjs`、`packages/client/public/assets/tracks/*`、`packages/client/src/engine/TrackScene.ts`、`packages/client/src/engine/paletteMaterial.ts`、`packages/client/src/engine/palettePbr.ts`、`packages/client/src/audio/AudioManager.ts`、`packages/client/src/audio/audio.test.ts`、`packages/client/src/input/InputManager.ts`、`packages/client/src/main.ts`、`packages/client/src/styles/main.css`
-  - 文档：`../README.md`、`../07-phase3-implementation-plan.md`、`../08-modeling-optimization.md`、`./20270101-01-visual-overhaul-refined-lowpoly.md`、`./README.md`
+  - 文档：`../specs/README.md`、`../specs/07-phase3-implementation-plan.md`、`../specs/08-modeling-optimization.md`、`./20270101-01-visual-overhaul-refined-lowpoly.md`、`./README.md`
 
 ## 一、发现并修复的缺陷
 

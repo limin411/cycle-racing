@@ -7,8 +7,8 @@
 - **本机验证环境**：Node.js `v24.16.0`、pnpm `12.31.0`、**Blender 5.3.0**（hash `02f0899d78e3`）。
 - **涉及文件**：
   - 新增：`./README.md`、`./20261230-01-init-baseline-and-review.md`
-  - 修改：`../README.md`（补充 `changelog/` 索引入口与强制留痕说明）
-  - 仅评审未修改：`../01-gameplay-and-controls.md`、`../02-technical-architecture.md`、`../03-blender-asset-spec.md`、`../04-blender-export-pipeline.md`
+  - 修改：`../specs/README.md`（补充 `changelog/` 索引入口与强制留痕说明）
+  - 仅评审未修改：`../specs/01-gameplay-and-controls.md`、`../specs/02-technical-architecture.md`、`../specs/03-blender-asset-spec.md`、`../specs/04-blender-export-pipeline.md`
 
 ---
 
@@ -29,7 +29,7 @@
 ## 二、本次实际变更
 
 1. 新建 `changelog/` 目录及 [README.md](./README.md)，确立每次变更必须登记的规则、命名规范、类型标签、记录模板与索引表。
-2. 更新 [../README.md](../README.md)，在文档目录中补充 `changelog/` 入口，并添加强制留痕提醒。
+2. 更新 [../specs/README.md](../specs/README.md)，在文档目录中补充 `changelog/` 入口，并添加强制留痕提醒。
 3. **未改动 `01`~`04` 正文**：本次仅做评审归档，所有修订建议待用户确认后再在下一条变更记录（`20261230-02-...`）中统一落盘。
 
 ---
