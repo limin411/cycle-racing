@@ -63,6 +63,8 @@ function createHarness(mode: 'elimination' | 'team_battle' | 'party_chaos' | 'ti
     send,
     now: () => clock,
     startRace: () => {
+      send(p2, { type: 'ready', ready: true });
+      send(p3, { type: 'ready', ready: true });
       send(host, { type: 'start_race' });
       const cd = host.last('race_countdown')!;
       clock = cd.startAtServerTime;

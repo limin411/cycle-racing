@@ -11,6 +11,7 @@ import {
   DEFAULT_VEHICLE_ID,
   EMOTE_ICONS,
   ITEM_ROLL_DURATION_MS,
+  getLobbyStartReadiness,
   isEmoteId,
 } from '@cycle-racing/shared';
 import type { EmoteId, EventConfig, GhostReplay, PlayerRole, Posture, RoomConfig, RoomPhase, RoomState, TeamId } from '@cycle-racing/shared';
@@ -693,6 +694,14 @@ async function main(): Promise<void> {
   net.onError((error) => {
     if (error.code === 'already_joined') {
       // Duplicate join attempts are harmless; keep the current session/UI.
+      return;
+    }
+    if (error.code === 'players_not_ready') {
+      const count = net.room ? getLobbyStartReadiness(net.room.players).unreadyCount : 0;
+      ui.showToast(
+        count > 0 ? t('toast.playersNotReady', { count }) : error.message || t('toast.connectionError'),
+        'warn',
+      );
       return;
     }
     ui.showToast(error.message || error.code || t('toast.connectionError'), 'warn');

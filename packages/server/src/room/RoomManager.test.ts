@@ -382,6 +382,7 @@ describe('RoomManager lobby & round lifecycle', () => {
     expect(b.last('error')?.code).toBe('not_host');
 
     h.sendTo(a, { ...DEFAULT_ROOM_CONFIG, type: 'room_config', fillToRacers: 0 });
+    h.sendTo(b, { type: 'ready', ready: true });
     const startNow = h.now();
     h.sendTo(a, { type: 'start_race' });
     const countdown = b.last('race_countdown');
@@ -422,6 +423,9 @@ function startAndGo(h: Harness, clients: FakeClient[], trackId?: string): number
     ...(trackId ? { trackId } : {}),
     fillToRacers: 0,
   });
+  for (const guest of clients.slice(1)) {
+    h.sendTo(guest, { type: 'ready', ready: true });
+  }
   h.sendTo(clients[0], { type: 'start_race' });
   const countdown = clients[0].last('race_countdown');
   if (!countdown) throw new Error('missing race_countdown');
@@ -453,6 +457,7 @@ describe('RoomManager racing simulation', () => {
     const b = h.client();
     const wa = h.join(a, 'Alice');
     const wb = h.join(b, 'Bob');
+    h.sendTo(b, { type: 'ready', ready: true });
     h.sendTo(a, { type: 'start_race' });
     const countdown = a.last('race_countdown')!;
     const go = countdown.startAtServerTime;
@@ -1187,6 +1192,9 @@ describe('HTTP + WebSocket server integration', () => {
     alice.send({ type: 'room_config', trackId: 'graybox_oval', laps: 1, itemsEnabled: true, fillToRacers: 0, rubberBand: true });
     await alice.waitFor('room_update', (m) => m.room.config.laps === 1);
 
+    bob.send({ type: 'ready', ready: true });
+    await alice.waitFor('room_update', (m) => m.room.players.some((p) => p.name === 'Bob' && p.ready));
+
     alice.send({ type: 'start_race' });
     const countdown = await alice.waitFor('race_countdown');
     expect(countdown.countdownMs).toBe(80);
@@ -1450,5 +1458,86 @@ describe('T1.4 review regression fixes', () => {
     const state = h.room.getRoomState();
     expect(state.finishDeadlineServerTime).toBeDefined();
     expect(state.finishDeadlineServerTime! - go).toBeGreaterThan(1000);
+  });
+
+  it('waits for all non-host racers to be ready when multiple players join the lobby', () => {
+    const h = createHarness({ countdownMs: 100 });
+    const host = h.client();
+    const bob = h.client();
+    const carol = h.client();
+    h.join(host, 'Alice');
+    h.join(bob, 'Bob');
+
+    // Multiple players: host cannot start while Bob is unready (host stays ready: false)
+    h.sendTo(host, { type: 'start_race' });
+    expect(host.last('error')?.code).toBe('players_not_ready');
+    expect(h.room.getPhase()).toBe('lobby');
+
+    // Bob readies up, then Carol joins unready -> still blocked
+    h.sendTo(bob, { type: 'ready', ready: true });
+    h.join(carol, 'Carol');
+    h.sendTo(host, { type: 'start_race' });
+    expect(host.last('error')?.code).toBe('players_not_ready');
+    expect(h.room.getPhase()).toBe('lobby');
+
+    // Carol readies up, then Bob cancels ready -> still blocked
+    h.sendTo(carol, { type: 'ready', ready: true });
+    h.sendTo(bob, { type: 'ready', ready: false });
+    h.sendTo(host, { type: 'start_race' });
+    expect(host.last('error')?.code).toBe('players_not_ready');
+    expect(h.room.getPhase()).toBe('lobby');
+
+    // Bob readies up again -> host can start without readying up
+    h.sendTo(bob, { type: 'ready', ready: true });
+    expect(h.room.getRoomState().players.find((p) => p.name === 'Alice')?.ready).toBe(false);
+    h.sendTo(host, { type: 'start_race' });
+    expect(h.room.getPhase()).toBe('countdown');
+  });
+
+  it('lets host start immediately after unready guest disconnects or host transfers', () => {
+    const h = createHarness({ countdownMs: 100 });
+    const host = h.client();
+    const bob = h.client();
+    const carol = h.client();
+    h.join(host, 'Alice');
+    h.join(bob, 'Bob');
+    h.join(carol, 'Carol');
+
+    // Carol ready, Bob unready -> Alice disconnects -> Bob becomes host and can start immediately
+    h.sendTo(carol, { type: 'ready', ready: true });
+    h.room.disconnect(host);
+    expect(h.room.getRoomState().players.find((p) => p.name === 'Bob')?.isHost).toBe(true);
+    h.sendTo(bob, { type: 'start_race' });
+    expect(h.room.getPhase()).toBe('countdown');
+
+    // Solo host after disconnecting the only other unready player
+    const h2 = createHarness({ countdownMs: 100 });
+    const solo = h2.client();
+    const quitter = h2.client();
+    h2.join(solo, 'Solo');
+    h2.join(quitter, 'Quitter');
+    h2.sendTo(solo, { type: 'start_race' });
+    expect(solo.last('error')?.code).toBe('players_not_ready');
+    h2.room.disconnect(quitter);
+    h2.sendTo(solo, { type: 'start_race' });
+    expect(h2.room.getPhase()).toBe('countdown');
+  });
+
+  it('allows rematch from results without requiring ready flags', () => {
+    const h = createHarness({ countdownMs: 100 });
+    const host = h.client();
+    const bob = h.client();
+    h.join(host, 'Alice');
+    h.join(bob, 'Bob');
+    const go = startAndGo(h, [host, bob]);
+    for (const r of h.room.getRacers()) {
+      r.finished = true;
+      r.finishTimeMs = 10000;
+    }
+    h.setNow(go + 100);
+    h.room.tick();
+    expect(h.room.getPhase()).toBe('results');
+    h.sendTo(host, { type: 'rematch' });
+    expect(h.room.getPhase()).toBe('countdown');
   });
 });

@@ -6,6 +6,7 @@ import {
   computeTeamBattleScores,
   createSeedRng,
   createStartGrid,
+  getLobbyStartReadiness,
   getTrackMeta,
   interpolateGhostFrame,
   isGameMode,
@@ -13,7 +14,25 @@ import {
   quantizeGhostFrame,
   resolveRacerCollisions,
   rollChaosItem,
+  type RoomPlayer,
 } from './index.js';
+
+function makePlayer(overrides: Partial<RoomPlayer>): RoomPlayer {
+  return {
+    id: 'p1',
+    name: 'Rider',
+    color: '#E63946',
+    hatId: '',
+    vehicleId: 'road_bike',
+    device: 'pc',
+    role: 'racer',
+    isHost: false,
+    isAi: false,
+    ready: false,
+    connected: true,
+    ...overrides,
+  };
+}
 
 describe('v0.4 modes, ghost replay & team battle helpers', () => {
   it('exposes all 6 game modes and validates mode/team ids', () => {
@@ -68,5 +87,52 @@ describe('v0.4 modes, ghost replay & team battle helpers', () => {
     for (let i = 0; i < 100; i++) {
       expect(rollChaosItem(rng)).toBeTruthy();
     }
+  });
+
+  it('evaluates lobby start readiness requiring non-host racers only', () => {
+    expect(getLobbyStartReadiness([])).toEqual({
+      totalRacers: 0,
+      guestsTotal: 0,
+      guestsReady: 0,
+      unreadyCount: 0,
+      canStart: false,
+    });
+    expect(getLobbyStartReadiness([makePlayer({ id: 'h', isHost: true, ready: false })])).toEqual({
+      totalRacers: 1,
+      guestsTotal: 0,
+      guestsReady: 0,
+      unreadyCount: 0,
+      canStart: true,
+    });
+    expect(
+      getLobbyStartReadiness([
+        makePlayer({ id: 'h', isHost: true, ready: false }),
+        makePlayer({ id: 'g1', ready: false }),
+        makePlayer({ id: 'g2', ready: true }),
+        makePlayer({ id: 'ai1', isAi: true, ready: false }),
+        makePlayer({ id: 'spec', role: 'spectator', ready: false }),
+        makePlayer({ id: 'off', connected: false, ready: false }),
+      ]),
+    ).toEqual({
+      totalRacers: 3,
+      guestsTotal: 2,
+      guestsReady: 1,
+      unreadyCount: 1,
+      canStart: false,
+    });
+    expect(
+      getLobbyStartReadiness([
+        makePlayer({ id: 'h', isHost: true, ready: false }),
+        makePlayer({ id: 'g1', ready: true }),
+        makePlayer({ id: 'g2', ready: true }),
+        makePlayer({ id: 'spec', role: 'spectator', ready: false }),
+      ]),
+    ).toEqual({
+      totalRacers: 3,
+      guestsTotal: 2,
+      guestsReady: 2,
+      unreadyCount: 0,
+      canStart: true,
+    });
   });
 });

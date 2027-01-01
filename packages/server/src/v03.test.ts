@@ -72,6 +72,7 @@ function createRaceHarness(trackId = 'forest_trail') {
       clock += ms;
     },
     startRace: () => {
+      send(rival, { type: 'ready', ready: true });
       send(host, { type: 'start_race' });
       const cd = host.last('race_countdown')!;
       clock = cd.startAtServerTime;

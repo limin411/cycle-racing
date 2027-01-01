@@ -158,7 +158,8 @@ describe('v0.2 RoomManager features', () => {
     room.receive(guest.client, { type: 'cheer', targetPlayerId: 'p1' });
     expect(host.events('cheer').length).toBe(1);
 
-    // Cancel countdown
+    // Cancel countdown (guest must be ready when multiple players are in the lobby)
+    room.receive(guest.client, { type: 'ready', ready: true });
     room.receive(host.client, { type: 'start_race' });
     expect(room.getPhase()).toBe('countdown');
     room.receive(host.client, { type: 'cancel_countdown' });

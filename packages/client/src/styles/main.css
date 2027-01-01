@@ -4777,6 +4777,11 @@ input[type='text'] {
   color: #06281c !important;
 }
 
+[data-testid='start-race-btn']:disabled {
+  cursor: not-allowed !important;
+  filter: grayscale(0.55) !important;
+}
+
 .btn-ghost,
 .random-name-btn,
 .copy-lan-btn {

@@ -71,6 +71,7 @@ import {
   createSeedRng,
   createStartGrid,
   getCatalog,
+  getLobbyStartReadiness,
   getTrackMeta,
   getVehicleStats,
   isAiDifficulty,
@@ -898,10 +899,19 @@ export class RoomManager {
       return;
     }
     const participants = [...this.records.values()]
-      .filter((entry) => entry.player.role === 'racer' && entry.player.connected)
+      .filter((entry) => entry.player.role === 'racer' && entry.player.connected && !entry.player.isAi)
       .slice(0, MAX_RACERS);
     if (participants.length === 0) {
       this.sendError(client, 'not_enough_racers', 'At least one connected racer is required');
+      return;
+    }
+    const readiness = getLobbyStartReadiness(participants.map((entry) => entry.player));
+    if (readiness.unreadyCount > 0) {
+      this.sendError(
+        client,
+        'players_not_ready',
+        `Waiting for ${readiness.unreadyCount} player(s) to get ready`,
+      );
       return;
     }
     if (this.config.mode === 'grand_prix') {

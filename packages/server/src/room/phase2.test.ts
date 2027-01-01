@@ -45,6 +45,7 @@ interface Harness {
   advance: (ms: number) => void;
   client: () => FakeClient;
   join: (client: FakeClient, name: string) => { playerId: string; reconnectToken: string };
+  readyGuests: () => void;
   send: (client: FakeClient, msg: C2SMessage | Record<string, unknown>) => void;
 }
 
@@ -57,6 +58,7 @@ function createHarness(): Harness {
     lanUrl: 'http://192.168.1.23:3000',
     countdownMs: 100,
   });
+  const clients = new Map<string, FakeClient>();
   const send = (client: FakeClient, msg: C2SMessage | Record<string, unknown>) => {
     room.receive(client, JSON.stringify(msg));
   };
@@ -79,7 +81,16 @@ function createHarness(): Harness {
         device: 'pc',
       });
       const welcome = client.last('welcome')!;
+      clients.set(welcome.playerId, client);
       return { playerId: welcome.playerId, reconnectToken: welcome.reconnectToken };
+    },
+    readyGuests: () => {
+      for (const player of room.getRoomState().players) {
+        if (!player.isHost && !player.isAi && player.role === 'racer' && player.connected && !player.ready) {
+          const client = clients.get(player.id);
+          if (client) send(client, { type: 'ready', ready: true });
+        }
+      }
     },
     send,
   };
@@ -109,6 +120,7 @@ function configure(
 }
 
 function startRace(h: Harness, host: FakeClient): number {
+  h.readyGuests();
   h.send(host, { type: 'start_race' });
   const countdown = host.last('race_countdown')!;
   const go = countdown.startAtServerTime;

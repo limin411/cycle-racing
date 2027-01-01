@@ -457,6 +457,35 @@ export function isEmoteId(value: unknown): value is EmoteId {
   return value === 'laugh' || value === 'cheer' || value === 'fire' || value === 'shock';
 }
 
+export interface LobbyStartReadiness {
+  totalRacers: number;
+  guestsTotal: number;
+  guestsReady: number;
+  unreadyCount: number;
+  canStart: boolean;
+}
+
+/**
+ * Check whether the host can start a race from the lobby.
+ * When alone, the host may start immediately; when multiple human racers join,
+ * every non-host connected human racer must be ready first.
+ */
+export function getLobbyStartReadiness(players: readonly RoomPlayer[]): LobbyStartReadiness {
+  const racers = players
+    .filter((player) => player.role === 'racer' && player.connected && !player.isAi)
+    .slice(0, MAX_RACERS);
+  const guests = racers.filter((player) => !player.isHost);
+  const guestsReady = guests.filter((player) => player.ready).length;
+  const unreadyCount = guests.length - guestsReady;
+  return {
+    totalRacers: racers.length,
+    guestsTotal: guests.length,
+    guestsReady,
+    unreadyCount,
+    canStart: racers.length >= 1 && unreadyCount === 0,
+  };
+}
+
 export function pointsForRank(rank: number): number {
   if (!Number.isInteger(rank) || rank < 1) return 0;
   return GRAND_PRIX_POINTS[rank - 1] ?? 0;

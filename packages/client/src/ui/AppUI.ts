@@ -14,6 +14,7 @@ import {
   GAME_MODES,
   ITEM_IDS,
   HAT_UNLOCKS,
+  getLobbyStartReadiness,
   getVehicleStatBars,
   isHatUnlocked,
   type AiDifficulty,
@@ -2149,7 +2150,7 @@ export class AppUI {
 
     this.readyBtn.addEventListener('click', () => {
       const localPlayer = this.getLocalPlayer();
-      if (this.role === 'spectator' || localPlayer?.role === 'spectator') return;
+      if (this.isLocalHost() || this.role === 'spectator' || localPlayer?.role === 'spectator') return;
       const current = this.pendingReady ?? localPlayer?.ready ?? false;
       const next = !current;
       this.pendingReady = next;
@@ -2293,12 +2294,6 @@ export class AppUI {
     return this.identity?.isHost ?? false;
   }
 
-  private countConnectedRacers(): number {
-    const room = this.room;
-    if (!room) return 0;
-    return room.players.filter((player) => player.role === 'racer' && player.connected).length;
-  }
-
   private getDefaultConfig(): RoomConfig {
     const track = this.tracks[0];
     const defaultLapsCandidate = track?.defaultLaps ?? 2;
@@ -2385,20 +2380,44 @@ export class AppUI {
     this.configSummaryEl.hidden = isHost;
 
     this.startRaceBtn.hidden = !isHost;
-    const connectedRacers = this.countConnectedRacers();
-    this.startRaceBtn.disabled = !isHost || connectedRacers < 1;
-    this.startRaceBtn.title = this.startRaceBtn.disabled
-      ? t('lobby.startNeedRacer')
-      : t('lobby.startNow');
-    this.guestHint.hidden = isHost;
+    const readiness = getLobbyStartReadiness(this.room?.players ?? []);
+    this.startRaceBtn.disabled = !isHost || !readiness.canStart;
+    if (readiness.totalRacers < 1) {
+      this.startRaceBtn.textContent = t('lobby.startRace');
+      this.startRaceBtn.title = t('lobby.startNeedRacer');
+    } else if (readiness.unreadyCount > 0) {
+      this.startRaceBtn.textContent = t('lobby.waitingReady', {
+        ready: readiness.guestsReady,
+        total: readiness.guestsTotal,
+      });
+      this.startRaceBtn.title = t('lobby.startNeedAllReady', { count: readiness.unreadyCount });
+    } else {
+      this.startRaceBtn.textContent = t('lobby.startRace');
+      this.startRaceBtn.title = t('lobby.startNow');
+    }
+
+    if (isHost) {
+      this.guestHint.hidden = readiness.unreadyCount === 0;
+      if (readiness.unreadyCount > 0) {
+        this.guestHint.textContent = t('lobby.startNeedAllReady', { count: readiness.unreadyCount });
+      }
+    } else {
+      const spectator = this.role === 'spectator' || localPlayer?.role === 'spectator';
+      const localReady = this.pendingReady ?? localPlayer?.ready ?? false;
+      this.guestHint.hidden = false;
+      this.guestHint.textContent =
+        !spectator && !localReady ? t('lobby.guestReadyHint') : t('lobby.guestHint');
+    }
 
     this.updateReadyButton();
   }
 
   private updateReadyButton(): void {
     const localPlayer = this.getLocalPlayer();
+    const isHost = this.isLocalHost();
     const spectator = this.role === 'spectator' || localPlayer?.role === 'spectator';
     const ready = this.pendingReady ?? localPlayer?.ready ?? false;
+    this.readyBtn.hidden = isHost && !spectator;
     this.readyBtn.disabled = spectator;
     this.readyBtn.textContent = spectator
       ? t('lobby.spectating')
@@ -2437,9 +2456,11 @@ export class AppUI {
       const isLocal = localId !== null && player.id === localId;
       const color = safeCssColor(player.color);
       const isSpectator = player.role === 'spectator';
+      const isHostReady = player.isHost && !isSpectator;
+      const showReady = player.ready || isHostReady;
       if (isLocal) card.classList.add('is-local');
       if (player.isHost) card.classList.add('is-host');
-      if (player.ready) card.classList.add('is-ready');
+      if (showReady) card.classList.add('is-ready');
       if (!player.connected) card.classList.add('is-disconnected');
       if (player.isAi) card.classList.add('is-ai');
       if (isSpectator) card.classList.add('is-spectator');
@@ -2485,8 +2506,12 @@ export class AppUI {
       tagRow.appendChild(deviceTag);
 
       const readyTag = document.createElement('span');
-      readyTag.className = `tag ready-tag ${player.ready ? 'is-ready' : 'is-not-ready'}`;
-      readyTag.textContent = player.ready ? t('lobby.readyTag') : t('lobby.notReadyTag');
+      readyTag.className = `tag ready-tag ${showReady ? 'is-ready' : 'is-not-ready'}`;
+      readyTag.textContent = isHostReady
+        ? t('lobby.hostReadyTag')
+        : player.ready
+          ? t('lobby.readyTag')
+          : t('lobby.notReadyTag');
       tagRow.appendChild(readyTag);
 
       main.appendChild(nameRow);
@@ -2495,7 +2520,7 @@ export class AppUI {
       card.appendChild(main);
 
       const readyLight = document.createElement('span');
-      readyLight.className = `player-ready-light ${player.ready ? 'is-ready' : ''}`;
+      readyLight.className = `player-ready-light ${showReady ? 'is-ready' : ''}`;
       readyLight.setAttribute('aria-hidden', 'true');
       card.appendChild(readyLight);
 
