@@ -371,24 +371,24 @@ def _neon_materials() -> dict:
         "MAT_NeonCyan": pk.make_pbr_mat("MAT_NeonCyan", color=(0.12, 0.95, 1.0), emission=(0.06, 0.92, 1.0), emission_strength=4.2, roughness=0.12),
         "MAT_NeonPink": pk.make_pbr_mat("MAT_NeonPink", color=(1.0, 0.24, 0.78), emission=(1.0, 0.20, 0.74), emission_strength=4.2, roughness=0.12),
         "MAT_NeonAmber": pk.make_pbr_mat("MAT_NeonAmber", color=(1.0, 0.76, 0.18), emission=(1.0, 0.70, 0.12), emission_strength=3.6, roughness=0.12),
-        "MAT_Concrete": pk.make_pbr_mat("MAT_Concrete_Neon", albedo="concrete_albedo.png", normal="concrete_normal.png", roughness_map="concrete_rough.png", color=(0.35, 0.38, 0.48), roughness=0.45),
-        "MAT_Steel": pk.make_pbr_mat("MAT_Steel_Neon", color=(0.13, 0.16, 0.24), roughness_map="metal_rough.png", metallic=0.85),
+        "MAT_Concrete": pk.make_pbr_mat("MAT_Concrete_Neon", albedo="concrete_albedo.png", color=(0.35, 0.38, 0.48), roughness=0.45),
+        "MAT_Steel": pk.make_pbr_mat("MAT_Steel_Neon", color=(0.13, 0.16, 0.24), roughness=0.28, metallic=0.85),
         "MAT_Ground": pk.make_pbr_mat(
             "MAT_CityGround",
             albedo="neon_city_ground.png",
             emission_map="neon_city_ground_emissive.png",
-            emission_strength=2.4,
-            roughness=0.28,
-            metallic=0.2,
+            emission_strength=2.6,
+            roughness=0.26,
+            metallic=0.22,
             coat=0.45,
             coat_roughness=0.08,
         ),
         "MAT_FacadeA": pk.make_pbr_mat(
             "MAT_Skyscraper_A",
             albedo="neon_facade_a.png",
-            roughness_map="neon_facade_a_rough.png",
             emission_map="neon_facade_a_emissive.png",
-            emission_strength=2.6,
+            emission_strength=1.75,
+            roughness=0.22,
             metallic=0.45,
             coat=0.65,
             coat_roughness=0.08,
@@ -396,12 +396,30 @@ def _neon_materials() -> dict:
         "MAT_FacadeB": pk.make_pbr_mat(
             "MAT_Skyscraper_B",
             albedo="neon_facade_b.png",
-            roughness_map="neon_facade_b_rough.png",
             emission_map="neon_facade_b_emissive.png",
-            emission_strength=2.6,
+            emission_strength=1.95,
+            roughness=0.22,
             metallic=0.45,
             coat=0.65,
             coat_roughness=0.08,
+        ),
+        "MAT_FacadeC": pk.make_pbr_mat(
+            "MAT_Skyscraper_C",
+            albedo="neon_facade_c.png",
+            emission_map="neon_facade_c_emissive.png",
+            emission_strength=2.15,
+            roughness=0.18,
+            metallic=0.52,
+            coat=0.72,
+            coat_roughness=0.06,
+        ),
+        "MAT_Shopfront": pk.make_pbr_mat(
+            "MAT_NeonShopfront",
+            albedo="neon_shopfront.png",
+            emission_map="neon_shopfront_emissive.png",
+            emission_strength=2.4,
+            roughness=0.24,
+            coat=0.55,
         ),
         "MAT_NeonSign": pk.make_pbr_mat(
             "MAT_TowerNeonSign",
@@ -415,6 +433,14 @@ def _neon_materials() -> dict:
             "MAT_TowerBbCyber",
             albedo="billboard_neon_cyber.png",
             emission_map="billboard_neon_cyber_emissive.png",
+            emission_strength=2.4,
+            roughness=0.14,
+            coat=0.75,
+        ),
+        "MAT_BbCyberB": pk.make_pbr_mat(
+            "MAT_TowerBbCyberB",
+            albedo="neon_billboard_b.png",
+            emission_map="neon_billboard_b_emissive.png",
             emission_strength=2.4,
             roughness=0.14,
             coat=0.75,
@@ -498,9 +524,13 @@ def _add_start_arch(g: pk.PbrGeo, st: dict, theme: str) -> None:
             g.tube([base + Vector((0, 0, 11.7)), base + Vector((0, 0, 13.0))], 0.06, 6, "MAT_Yellow")
             g.tri(base + Vector((0, 0, 12.95)), base + rh * (side * 1.25) + Vector((0, 0, 12.68)), base + Vector((0, 0, 12.35)), "MAT_Coral")
         else:
-            g.beveled_box(base + Vector((0, 0, 4.4)), (0.68, 0.85, 4.8), "MAT_Steel", bevel=0.14, rot_z=rz)
-            g.beveled_box(base + Vector((0, 0, 4.5)) - rh * (side * 0.65), (0.12, 0.14, 4.4), "MAT_NeonCyan", bevel=0.04, rot_z=rz)
-            g.beveled_box(base + Vector((0, 0, 9.3)), (0.85, 0.95, 0.35), "MAT_NeonPink", bevel=0.08, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 4.4)), (0.78, 0.95, 4.9), "MAT_Steel", bevel=0.14, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 4.5)) - rh * (side * 0.72), (0.14, 0.16, 4.5), "MAT_NeonCyan", bevel=0.04, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 4.5)) + rh * (side * 0.72), (0.14, 0.16, 4.5), "MAT_NeonPink", bevel=0.04, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 9.45)), (0.98, 1.10, 0.38), "MAT_NeonPink", bevel=0.08, rot_z=rz)
+            # Twin futuristic antenna spires atop gantry pylons
+            g.tube([base + Vector((0, 0, 9.7)), base + Vector((0, 0, 14.2))], [0.22, 0.06], 6, "MAT_Steel")
+            g.sphere(base + Vector((0, 0, 14.5)), 0.34, 0.34, 0.34, "MAT_Beacon", segs=8, rings=6)
 
     # Overhead banner beam displaying our bespoke checkered/neon arch texture!
     half_h = 2.05
@@ -528,6 +558,13 @@ def _add_start_arch(g: pk.PbrGeo, st: dict, theme: str) -> None:
            "MAT_StartBanner", [(0, 0), (1, 0), (1, 1), (0, 1)])
     for z in (z_mid - half_h - 0.18, z_mid + half_h + 0.18):
         g.tube([L + Vector((0, 0, z)), R + Vector((0, 0, z))], 0.24, 10, "MAT_Yellow" if theme == "seaside" else "MAT_NeonCyan")
+    if theme == "neon":
+        # Cyber starting light pods hanging beneath gantry beam + winged crown fin
+        g.beveled_box(p + Vector((0, 0, z_mid + half_h + 0.56)), (hw * 0.92, 0.32, 0.18), "MAT_NeonPink", bevel=0.05, rot_z=rz)
+        for li in range(-2, 3):
+            lp = p + rh * (li * 2.15) + Vector((0, 0, z_mid - half_h - 0.52))
+            g.beveled_box(lp, (0.38, 0.26, 0.22), "MAT_Steel", bevel=0.04, rot_z=rz)
+            g.sphere(lp + tf * 0.28, 0.16, 0.16, 0.16, "MAT_Beacon" if li % 2 == 0 else "MAT_NeonAmber", segs=6, rings=5)
     # Crisp checkered finish stripe painted flat on the road surface (lift 0.045 m)
     for col_i in range(10):
         d0 = -st["road_width"] * 0.5 + (st["road_width"] * col_i / 10.0)
@@ -1315,47 +1352,99 @@ def _add_skyscraper(
     has_spire: bool = False,
     has_billboard: bool = False,
     has_blade_sign: bool = False,
+    billboard_mat: str = "MAT_BbCyber",
+    has_podium: bool = False,
+    has_fins: bool = False,
 ) -> None:
-    """Multi-tiered stylized rain-slick glass skyscraper with glowing setbacks & crowns."""
-    # Main tower shaft with crisp mapped window facade
-    g.box((cx, cy, h * 0.5), (w * 0.5, d * 0.5, h * 0.5), "MAT_Steel", side_mat=facade_mat, top_mat="MAT_Steel", rot_z=rot_z, uv_scale=0.055)
-    # Glowing crown parapet halo band
-    g.beveled_box((cx, cy, h - 0.6), (w * 0.52, d * 0.52, 0.45), trim_mat, bevel=0.08, rot_z=rot_z)
-    # Setback upper penthouse tier
-    uw, ud, uh = w * 0.68, d * 0.68, max(8.0, h * 0.24)
-    g.box((cx, cy, h + uh * 0.5), (uw * 0.5, ud * 0.5, uh * 0.5), "MAT_Steel", side_mat=facade_mat, top_mat="MAT_Steel", rot_z=rot_z, uv_scale=0.065)
-    g.beveled_box((cx, cy, h + uh + 0.3), (uw * 0.52, ud * 0.52, 0.38), trim_mat, bevel=0.08, rot_z=rot_z)
-    if has_spire:
-        g.tube([(cx, cy, h + uh), (cx, cy, h + uh + 16.0)], [0.85, 0.22], 8, "MAT_Steel")
-        g.sphere((cx, cy, h + uh + 16.5), 0.72, 0.72, 0.72, "MAT_Beacon", segs=8, rings=6)
+    """Multi-tiered stylized rain-slick glass skyscraper with podium storefronts,
+    vertical neon edge fins, setbacks, holographic billboards & beacon spires."""
     czr, szr = math.cos(rot_z), math.sin(rot_z)
 
     def _p(x, y, z):
         return Vector((cx + x * czr - y * szr, cy + x * szr + y * czr, z))
 
+    shaft_z0 = 0.0
+    if has_podium:
+        pod_h = 10.5
+        g.box((cx, cy, pod_h * 0.5), (w * 0.58, d * 0.58, pod_h * 0.5), "MAT_Steel", side_mat="MAT_Shopfront", top_mat="MAT_Steel", side_uvs_fit=True, rot_z=rot_z)
+        g.beveled_box((cx, cy, pod_h + 0.25), (w * 0.60, d * 0.60, 0.32), trim_mat, bevel=0.06, rot_z=rot_z)
+        shaft_z0 = pod_h + 0.4
+
+    shaft_h = max(14.0, h - shaft_z0)
+    # Main tower shaft with crisp mapped window facade
+    g.box((cx, cy, shaft_z0 + shaft_h * 0.5), (w * 0.5, d * 0.5, shaft_h * 0.5), "MAT_Steel", side_mat=facade_mat, top_mat="MAT_Steel", rot_z=rot_z, uv_scale=0.055)
+    # Glowing mid-tower belt & crown parapet halo band
+    g.beveled_box((cx, cy, shaft_z0 + shaft_h * 0.52), (w * 0.515, d * 0.515, 0.32), trim_mat, bevel=0.06, rot_z=rot_z)
+    g.beveled_box((cx, cy, h - 0.6), (w * 0.52, d * 0.52, 0.45), trim_mat, bevel=0.08, rot_z=rot_z)
+    if has_fins:
+        for sx in (-w * 0.505, w * 0.505):
+            for sy in (-d * 0.505, d * 0.505):
+                g.beveled_box(_p(sx, sy, shaft_z0 + shaft_h * 0.5), (0.28, 0.28, shaft_h * 0.48), trim_mat, bevel=0.06, rot_z=rot_z)
+    # Setback upper penthouse tier
+    uw, ud, uh = w * 0.68, d * 0.68, max(8.0, h * 0.24)
+    g.box((cx, cy, h + uh * 0.5), (uw * 0.5, ud * 0.5, uh * 0.5), "MAT_Steel", side_mat=facade_mat, top_mat="MAT_Steel", rot_z=rot_z, uv_scale=0.065)
+    g.beveled_box((cx, cy, h + uh - 0.55), (uw * 0.52, ud * 0.52, 0.34), trim_mat, bevel=0.08, rot_z=rot_z)
+    if has_spire:
+        g.tube([(cx, cy, h + uh), (cx, cy, h + uh + 18.0)], [0.85, 0.22], 8, "MAT_Steel")
+        g.beveled_box((cx, cy, h + uh + 8.5), (1.05, 1.05, 0.28), trim_mat, bevel=0.05, rot_z=rot_z)
+        g.sphere((cx, cy, h + uh + 18.5), 0.78, 0.78, 0.78, "MAT_Beacon", segs=8, rings=6)
+
     if has_billboard:
-        z_bb = h * 0.62
-        g.quad(_p(-w * 0.42, -d * 0.52, z_bb - 5.2), _p(w * 0.42, -d * 0.52, z_bb - 5.2),
-               _p(w * 0.42, -d * 0.52, z_bb + 5.2), _p(-w * 0.42, -d * 0.52, z_bb + 5.2), "MAT_BbCyber", [(0, 0), (1, 0), (1, 1), (0, 1)])
+        z_bb = shaft_z0 + shaft_h * 0.62
+        g.quad(_p(-w * 0.44, -d * 0.52, z_bb - 5.4), _p(w * 0.44, -d * 0.52, z_bb - 5.4),
+               _p(w * 0.44, -d * 0.52, z_bb + 5.4), _p(-w * 0.44, -d * 0.52, z_bb + 5.4), billboard_mat, [(0, 0), (1, 0), (1, 1), (0, 1)])
     if has_blade_sign:
-        z_bs = h * 0.48
+        z_bs = shaft_z0 + shaft_h * 0.48
         g.quad(_p(w * 0.5 + 0.8, -0.35, z_bs - 6.0), _p(w * 0.5 + 4.8, -0.35, z_bs - 6.0),
                _p(w * 0.5 + 4.8, -0.35, z_bs + 6.0), _p(w * 0.5 + 0.8, -0.35, z_bs + 6.0), "MAT_NeonSign", [(0, 0), (1, 0), (1, 1), (0, 1)])
         g.quad(_p(w * 0.5 + 4.8, 0.35, z_bs - 6.0), _p(w * 0.5 + 0.8, 0.35, z_bs - 6.0),
                _p(w * 0.5 + 0.8, 0.35, z_bs + 6.0), _p(w * 0.5 + 4.8, 0.35, z_bs + 6.0), "MAT_NeonSign", [(0, 0), (1, 0), (1, 1), (0, 1)])
 
 
-def _add_neon_arch_ring(g: pk.PbrGeo, st: dict, mat_ring: str) -> None:
-    """Glowing arched holographic checkpoint ring framing the overpass!"""
-    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 0.8
+def _add_skybridge(g: pk.PbrGeo, ax: float, ay: float, bx: float, by: float, z: float, trim_mat: str) -> None:
+    """Elevated illuminated glass skybridge linking neighboring cyber skyscrapers."""
+    dx, dy = bx - ax, by - ay
+    length = math.hypot(dx, dy)
+    if length < 1.0:
+        return
+    rz = _face_dir(dx, dy)
+    cx, cy = (ax + bx) * 0.5, (ay + by) * 0.5
+    g.beveled_box((cx, cy, z), (2.4, length * 0.5, 2.2), "MAT_FacadeC", bevel=0.18, rot_z=rz, uv_scale=0.09)
+    g.beveled_box((cx, cy, z - 2.35), (2.6, length * 0.5, 0.28), trim_mat, bevel=0.06, rot_z=rz)
+    g.beveled_box((cx, cy, z + 2.35), (2.6, length * 0.5, 0.28), trim_mat, bevel=0.06, rot_z=rz)
+
+
+def _add_flying_spinner(g: pk.PbrGeo, pos: Vector, rot_z: float, glow_mat: str) -> None:
+    """Sleek hovering cyberpunk shuttle cruising high above the neon viaduct."""
+    czr, szr = math.cos(rot_z), math.sin(rot_z)
+    def _p(x, y, z):
+        return pos + Vector((x * czr - y * szr, x * szr + y * czr, z))
+    g.beveled_box(pos, (1.4, 3.2, 0.72), "MAT_Steel", bevel=0.25, rot_z=rot_z)
+    g.beveled_box(_p(0, -3.1, 0.0), (1.1, 0.35, 0.25), "MAT_NeonCyan", bevel=0.06, rot_z=rot_z)
+    # Glowing tail light streak behind shuttle
+    g.beveled_box(_p(0, 7.2, 0.0), (0.85, 4.2, 0.14), glow_mat, bevel=0.04, rot_z=rot_z)
+
+
+def _add_neon_arch_ring(g: pk.PbrGeo, st: dict, mat_ring: str, mat_alt: str = "MAT_NeonAmber") -> None:
+    """Glowing double-halo holographic checkpoint gantry framing the overpass!"""
+    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 1.5
     rh = _flat_right(st)
     pts = []
-    for k in range(13):
-        a = math.pi * k / 12.0
-        d = math.cos(a) * hw
-        z = math.sin(a) * (hw * 0.92) + 0.4
+    pts_in = []
+    for k in range(15):
+        a = math.pi * k / 14.0
+        d = math.cos(a) * (hw + 0.7)
+        z = math.sin(a) * ((hw + 0.7) * 0.96) + 0.6
         pts.append(st["pos_b"] + rh * d + Vector((0, 0, z)))
-    g.tube(pts, 0.34, 8, mat_ring)
+        d_in = math.cos(a) * hw
+        z_in = math.sin(a) * (hw * 0.92) + 0.6
+        pts_in.append(st["pos_b"] + rh * d_in + Vector((0, 0, z_in)))
+    g.tube(pts, 0.42, 8, mat_ring)
+    g.tube(pts_in, 0.18, 6, mat_alt)
+    for sd in (-1.0, 1.0):
+        base = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 5.8))
+        g.tube([base, base + Vector((0, 0, hw * 0.55))], 0.45, 6, "MAT_Steel")
+        g.sphere(base + Vector((0, 0, hw * 0.58)), 0.52, 0.52, 0.52, mat_ring, segs=8, rings=6)
 
 
 def build_neon(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> None:
@@ -1439,15 +1528,17 @@ def build_neon(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> Non
         for sd in (-1.0, 1.0):
             base = Vector((p.x + rh.x * sd * 6.5, p.y + rh.y * sd * 6.5, 0.0))
             g.beveled_box(base + Vector((0, 0, (p.z - 1.5) * 0.5)), (1.15, 1.15, (p.z - 1.5) * 0.5), "MAT_Concrete", bevel=0.14)
+            g.beveled_box(base + Vector((0, 0, (p.z - 1.5) * 0.5)), (1.24, 0.22, (p.z - 1.5) * 0.46), "MAT_NeonCyan" if sd < 0 else "MAT_NeonPink", bevel=0.04)
         g.beveled_box(Vector((p.x, p.y, p.z - 1.95)), (8.2, 1.4, 0.65), "MAT_Steel", bevel=0.12, rot_z=_face_dir(st["tangent_b"].x, st["tangent_b"].y))
 
     # 2. Vast patterned city ground grid (`neon_city_ground.png` + emissive!)
-    S_GND = 680.0
+    S_GND = 720.0
     g.quad((-S_GND, -S_GND, 0.0), (S_GND, -S_GND, 0.0), (S_GND, S_GND, 0.0), (-S_GND, S_GND, 0.0),
-           "MAT_Ground", [(0, 0), (20, 0), (20, 20), (0, 20)])
+           "MAT_Ground", [(0, 0), (11, 0), (11, 11), (0, 11)])
 
-    # 3. Dense Multi-Tier Skyscraper Metropolis (60+ varied towers ringing the figure-8 & horizon!)
+    # 3. Dense Multi-Tier Skyscraper Metropolis (70+ varied towers, skybridges & hovering shuttles!)
     trim_cycle = ("MAT_NeonCyan", "MAT_NeonPink", "MAT_NeonAmber")
+    facade_cycle = ("MAT_FacadeA", "MAT_FacadeB", "MAT_FacadeC")
     # Inner hero skyline ring (clear of highway corridor!)
     inner_towers = [
         (-95, -45, 22, 22, 68, 0.2), (-132, -16, 18, 22, 86, 0.0), (-110, 26, 20, 18, 58, 0.4),
@@ -1457,47 +1548,66 @@ def build_neon(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> Non
     for idx, (tx, ty, w, d, h, rz) in enumerate(inner_towers):
         _add_skyscraper(
             g, tx, ty, w, d, h, rz,
-            "MAT_FacadeA" if idx % 2 == 0 else "MAT_FacadeB",
+            facade_cycle[idx % 3],
             trim_cycle[idx % 3],
             has_spire=(idx % 2 == 0),
             has_billboard=(idx in (0, 3, 4, 7)),
             has_blade_sign=(idx in (1, 2, 5, 6)),
+            billboard_mat="MAT_BbCyberB" if idx in (3, 7) else "MAT_BbCyber",
+            has_podium=True,
+            has_fins=(idx % 2 == 1),
         )
-    # Mid skyline ring (20 towers)
-    for i in range(20):
-        a = 2 * math.pi * i / 20.0
+    # High glowing glass skybridges linking inner twin tower pairs!
+    _add_skybridge(g, -95, -45, -132, -16, 44.0, "MAT_NeonCyan")
+    _add_skybridge(g, -110, 26, -75, 22, 38.0, "MAT_NeonPink")
+    _add_skybridge(g, 74, -26, 96, -34, 48.0, "MAT_NeonPink")
+    _add_skybridge(g, 92, 24, 66, 18, 42.0, "MAT_NeonCyan")
+
+    # Mid skyline ring (26 towers with podium storefronts & fins!)
+    for i in range(26):
+        a = 2 * math.pi * i / 26.0
         r = 250.0 + (i % 3) * 28.0
         tx, ty = math.cos(a) * r, math.sin(a) * r * 0.72
         w = 24.0 + (i % 4) * 6.0
         d = 22.0 + ((i + 1) % 3) * 6.0
-        h = 56.0 + (i % 5) * 22.0
+        h = 56.0 + (i % 5) * 24.0
         _add_skyscraper(
             g, tx, ty, w, d, h, a * 0.5,
-            "MAT_FacadeB" if i % 2 == 0 else "MAT_FacadeA",
+            facade_cycle[(i + 1) % 3],
             trim_cycle[i % 3],
             has_spire=(i % 3 == 0),
             has_billboard=(i % 4 == 0),
             has_blade_sign=(i % 3 == 1),
+            billboard_mat="MAT_BbCyberB" if (i % 8 == 4) else "MAT_BbCyber",
+            has_podium=(i % 2 == 0),
+            has_fins=(i % 3 == 2),
         )
-    # Outer towering horizon ring (28 megatowers!)
-    for i in range(28):
-        a = 2 * math.pi * i / 28.0 + 0.11
+    # Outer towering horizon ring (32 megatowers!)
+    for i in range(32):
+        a = 2 * math.pi * i / 32.0 + 0.11
         r = 390.0 + (i % 4) * 35.0
         tx, ty = math.cos(a) * r, math.sin(a) * r * 0.85
         w = 34.0 + (i % 3) * 10.0
         d = 32.0 + ((i + 2) % 3) * 8.0
-        h = 95.0 + (i % 6) * 28.0
+        h = 98.0 + (i % 6) * 28.0
         _add_skyscraper(
             g, tx, ty, w, d, h, a,
-            "MAT_FacadeA" if i % 2 == 0 else "MAT_FacadeB",
+            facade_cycle[i % 3],
             trim_cycle[(i + 1) % 3],
             has_spire=(i % 2 == 0),
+            has_fins=(i % 2 == 1),
         )
+    # Hovering neon traffic spinners soaring high above the skyline!
+    for i in range(10):
+        a = 2 * math.pi * i / 10.0
+        r = 165.0 + (i % 3) * 45.0
+        px, py, pz = math.cos(a) * r, math.sin(a) * r * 0.72, 32.0 + (i % 4) * 9.0
+        _add_flying_spinner(g, Vector((px, py, pz)), a + math.pi * 0.5, "MAT_NeonPink" if i % 2 == 0 else "MAT_NeonCyan")
 
-    # 4. Glowing elevated neon arch rings framing checkpoints + Start/Finish grand gantry!
+    # 4. Glowing elevated neon double-halo checkpoint rings + Start/Finish grand gantry!
     for i in range(1, spec["checkpoints"] + 1):
         st = trk.at(trk.total * i / (spec["checkpoints"] + 1))
-        _add_neon_arch_ring(g, st, "MAT_NeonCyan" if i % 2 == 1 else "MAT_NeonPink")
+        _add_neon_arch_ring(g, st, "MAT_NeonCyan" if i % 2 == 1 else "MAT_NeonPink", "MAT_NeonAmber" if i % 2 == 1 else "MAT_NeonCyan")
     _add_start_arch(g, trk.at(0.0), "neon")
     _add_boost_and_ramps(g, plan)
 
@@ -1649,30 +1759,40 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
         def deck_edge(st, extra: float = 0.9) -> float:
             return st["road_width"] * 0.5 + hw + LANE - extra
 
-        for k, side in [(0.6, -1.0), (2.2, 1.0), (4.0, -1.0), (6.0, 1.0), (8.2, -1.0), (11.2, 1.0), (13.0, -1.0), (15.0, 1.0), (18.2, -1.0), (20.0, 1.0)]:
+        for k, side in [
+            (0.6, -1.0), (1.8, 1.0), (3.0, -1.0), (4.2, 1.0), (5.6, -1.0), (6.6, 1.0),
+            (7.8, -1.0), (9.8, 1.0), (11.2, -1.0), (12.4, 1.0), (13.8, -1.0), (15.2, 1.0),
+            (16.6, -1.0), (18.2, 1.0), (19.6, -1.0), (21.2, 1.0),
+        ]:
             st = trk.at_ctrl(k)
             add("lamp_post", k, side * deck_edge(st, 0.75), 1.08)
-        for i, (k, side) in enumerate([(1.2, 1.0), (3.2, -1.0), (5.2, 1.0), (9.6, -1.0), (14.2, -1.0), (17.2, 1.0), (22.3, 1.0)]):
+        for i, (k, side) in enumerate([
+            (1.2, 1.0), (2.5, -1.0), (3.6, 1.0), (5.1, 1.0), (6.2, -1.0), (8.6, 1.0),
+            (9.6, -1.0), (11.8, 1.0), (14.2, -1.0), (15.8, 1.0), (17.2, 1.0), (22.3, 1.0),
+        ]):
             st = trk.at_ctrl(k)
             add("neon_sign", k, side * shoulder_edge(st, 1.35), 1.05 + 0.08 * (i % 3))
-        for i, (k, side) in enumerate([(0.2, 1.0), (4.8, -1.0), (12.0, 1.0), (18.6, 1.0)]):
+        for i, (k, side) in enumerate([(0.2, 1.0), (4.8, -1.0), (8.0, 1.0), (12.0, 1.0), (16.0, -1.0), (18.6, 1.0)]):
             st = trk.at_ctrl(k)
             add("tree_pine", k, side * deck_edge(st, 0.8), 0.78 + 0.1 * (i % 3), rot=0.8 * i)
-        for k, side in [(2.9, 1.0), (14.9, -1.0)]:
+        for k, side in [(2.9, 1.0), (10.8, -1.0), (14.9, -1.0), (20.4, 1.0)]:
             st = trk.at_ctrl(k)
             add("bus_stop", k, side * deck_edge(st, 1.35), 1.05)
-        for k, side in [(7.0, -1.0), (10.0, -1.0), (16.9, -1.0), (21.5, 1.0)]:
+        for k, side in [(1.0, -1.0), (4.4, 1.0), (7.0, -1.0), (10.0, -1.0), (13.2, 1.0), (16.9, -1.0), (19.4, 1.0), (21.5, 1.0)]:
             st = trk.at_ctrl(k)
             add("billboard", k, side * deck_edge(st, 0.55), 1.05)
-        for s_off, side in [(-28.0, -1.0), (-28.0, 1.0), (46.0, 1.0)]:
+        for s_off, side in [(-28.0, -1.0), (-28.0, 1.0), (46.0, 1.0), (380.0, -1.0), (720.0, 1.0)]:
             st = trk.at(s_off)
             add("spectator_stand", 0.0, side * deck_edge(st, 1.45), 1.05, s=s_off)
-        for i, (k, side) in enumerate([(-0.7, -1.0), (-0.3, 1.0), (0.35, -1.0), (0.9, 1.0), (1.6, -1.0), (2.0, 1.0)]):
+        for i, (k, side) in enumerate([
+            (-0.7, -1.0), (-0.3, 1.0), (0.35, -1.0), (0.9, 1.0), (1.6, -1.0),
+            (2.0, 1.0), (11.5, 1.0), (14.6, -1.0), (20.8, 1.0), (22.0, -1.0),
+        ]):
             st = trk.at_ctrl(k)
             add("pedestrian", k, side * shoulder_edge(st, 1.25), 1.0, anim={
                 "anim_kind": "wave", "anim_speed": 0.55 + 0.07 * i, "anim_phase": 0.9 * i, "anim_amp": 0.55 + 0.05 * (i % 3),
             })
-        for direction, speed, phases in [(1.0, 12.0, [40.0, 320.0, 620.0, 860.0]), (-1.0, 9.5, [180.0, 480.0, 760.0])]:
+        for direction, speed, phases in [(1.0, 12.5, [40.0, 240.0, 440.0, 640.0, 840.0]), (-1.0, 10.0, [110.0, 310.0, 510.0, 710.0, 910.0])]:
             for phase in phases:
                 st = trk.at(phase)
                 d = direction * (st["road_width"] * 0.5 + hw + 3.1)

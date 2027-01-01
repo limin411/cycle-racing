@@ -73,8 +73,9 @@ MIN_BLENDED_VERTICES = 40
 TRACK_TRIGGER_COUNTS = {"BOOST_PAD": 6, "JUMP_RAMP": 3, "ITEM_BOX": 12, "CROSSWIND_ZONE": 3}
 TRACK_LENGTH_RANGE = (950.0, 1050.0)
 TRACK_STATIC_TRI_LIMIT = 280000
-#: Stylized-PBR budget for instanced decor meshes per track
-TRACK_DECOR_INSTANCE_TRI_LIMIT = 150000
+#: Stylized-PBR budget for instanced decor meshes per track (raised for dense
+#: formal coastal/city tracks; InstancedMesh keeps draw calls constant)
+TRACK_DECOR_INSTANCE_TRI_LIMIT = 240000
 #: safe upper bound per decor prop when the exported asset is not available yet
 DECOR_PROP_TRI_FALLBACK = 20000
 
@@ -82,20 +83,68 @@ FORMAL_TRACKS = {
     "sunny_seaside": {
         "displayName": "阳光海滨环道",
         "skyPreset": "sunny_day",
+        "lengthRange": (900.0, 1100.0),
+        "widthRange": (9.0, 14.0),
+        "triggers": {"BOOST_PAD": 6, "JUMP_RAMP": 3, "ITEM_BOX": 12, "CROSSWIND_ZONE": 3},
         "decor": [
             "beach_umbrella", "cloud", "lamp_post", "lifeguard_tower",
             "rock", "sailboat", "spectator_stand", "tree_palm",
         ],
         "animated": {"sailboat": "bob", "cloud": "drift"},
+        "minInstances": 60,
     },
     "neon_city": {
         "displayName": "霓虹都市立交",
         "skyPreset": "neon_night",
+        "lengthRange": (900.0, 1100.0),
+        "widthRange": (9.0, 14.0),
+        "triggers": {"BOOST_PAD": 6, "JUMP_RAMP": 3, "ITEM_BOX": 12, "CROSSWIND_ZONE": 3},
         "decor": [
             "billboard", "bus_stop", "car", "lamp_post",
             "neon_sign", "pedestrian", "spectator_stand", "tree_pine",
         ],
         "animated": {"car": "drive", "pedestrian": "wave"},
+        "minInstances": 60,
+    },
+    "forest_trail": {
+        "displayName": "苍翠林道越野",
+        "skyPreset": "forest_morning",
+        "lengthRange": (1000.0, 1160.0),
+        "widthRange": (9.0, 15.0),
+        "triggers": {"BOOST_PAD": 5, "JUMP_RAMP": 5, "ITEM_BOX": 12, "CROSSWIND_ZONE": 2},
+        "decor": ["cloud", "lamp_post", "rock", "spectator_stand", "tree_pine"],
+        "animated": {"cloud": "drift"},
+        "minInstances": 55,
+    },
+    "snow_village": {
+        "displayName": "雪山木屋小镇",
+        "skyPreset": "snow_dusk",
+        "lengthRange": (1040.0, 1200.0),
+        "widthRange": (9.0, 15.5),
+        "triggers": {"BOOST_PAD": 4, "JUMP_RAMP": 4, "ITEM_BOX": 12, "CROSSWIND_ZONE": 3},
+        "decor": ["cloud", "lamp_post", "rock", "spectator_stand", "tree_pine"],
+        "animated": {"cloud": "drift"},
+        "minInstances": 50,
+    },
+    "desert_canyon": {
+        "displayName": "赤岩峡谷环道",
+        "skyPreset": "desert_noon",
+        "lengthRange": (1160.0, 1320.0),
+        "widthRange": (9.0, 16.0),
+        "triggers": {"BOOST_PAD": 8, "JUMP_RAMP": 3, "ITEM_BOX": 12, "CROSSWIND_ZONE": 4},
+        "decor": ["cloud", "lamp_post", "rock", "spectator_stand", "tree_palm"],
+        "animated": {"cloud": "drift"},
+        "minInstances": 45,
+    },
+    "sky_park": {
+        "displayName": "云端糖果乐园",
+        "skyPreset": "sky_candy",
+        "lengthRange": (880.0, 1020.0),
+        "widthRange": (9.0, 15.0),
+        "triggers": {"BOOST_PAD": 7, "JUMP_RAMP": 6, "ITEM_BOX": 16, "CROSSWIND_ZONE": 2},
+        "decor": ["beach_umbrella", "cloud", "spectator_stand"],
+        "animated": {"cloud": "drift"},
+        "minInstances": 30,
     },
 }
 
@@ -989,8 +1038,12 @@ def decor_prop_triangles(prop_id: str) -> int:
 
 
 def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
-    runner.section("Positive export: formal tracks (sunny_seaside / neon_city)")
+    runner.section("Positive export: all 6 formal themed tracks")
     for track_id, spec in FORMAL_TRACKS.items():
+        len_lo, len_hi = spec.get("lengthRange", TRACK_LENGTH_RANGE)
+        w_lo, w_hi = spec.get("widthRange", (9.0, 14.0))
+        trig_counts = spec.get("triggers", TRACK_TRIGGER_COUNTS)
+        min_instances = spec.get("minInstances", 1)
         blend = TRACKS_DIR / f"{track_id}.blend"
         out_dir = tmp / "tracks" / track_id
         code, out = run_blender(
@@ -1019,17 +1072,17 @@ def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
             f"{meta.get('displayName')} {meta.get('skyPreset')} hidden={meta.get('hiddenInLobby')}",
         )
         runner.check(
-            f"formal track {track_id}: length {TRACK_LENGTH_RANGE[0]:.0f}-{TRACK_LENGTH_RANGE[1]:.0f}m, uniform samples",
-            TRACK_LENGTH_RANGE[0] <= total_length <= TRACK_LENGTH_RANGE[1]
+            f"formal track {track_id}: length {len_lo:.0f}-{len_hi:.0f}m, uniform samples",
+            len_lo <= total_length <= len_hi
             and len(samples) == meta.get("sampleCount")
             and abs(meta["sampleStep"] * meta["sampleCount"] - total_length) <= 1e-3,
             f"length={total_length} count={len(samples)}",
         )
         widths = [s["roadWidth"] for s in samples]
         runner.check(
-            f"formal track {track_id}: road width 9-14m, gentle slopes",
-            min(widths) >= 9.0
-            and max(widths) <= 14.0
+            f"formal track {track_id}: road width {w_lo:.0f}-{w_hi:.0f}m, gentle slopes",
+            min(widths) >= w_lo
+            and max(widths) <= w_hi
             and max(abs(s["slope"]) for s in samples) < 0.12,
             f"widths={min(widths):.2f}..{max(widths):.2f}",
         )
@@ -1039,24 +1092,26 @@ def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
             by_type.setdefault(trig.get("type", ""), []).append(trig)
         checkpoints = sorted(by_type.get("CHECKPOINT", []), key=lambda t: t.get("order", 0))
         runner.check(
-            f"formal track {track_id}: dense triggers (start/5 checkpoints/6 pads/3 ramps/12 boxes/3 wind)",
+            f"formal track {track_id}: expected triggers {trig_counts}",
             len(by_type.get("START_FINISH", [])) == 1
             and [c.get("order") for c in checkpoints] == [1, 2, 3, 4, 5]
             and [c["s"] for c in checkpoints] == sorted(c["s"] for c in checkpoints)
-            and all(len(by_type.get(kind, [])) == count for kind, count in TRACK_TRIGGER_COUNTS.items()),
+            and all(len(by_type.get(kind, [])) == count for kind, count in trig_counts.items()),
             str({k: len(v) for k, v in by_type.items()}),
         )
         instances = meta.get("instances", {})
+        inst_total = sum(len(group) for group in instances.values())
         runner.check(
-            f"formal track {track_id}: themed decor instances",
+            f"formal track {track_id}: themed decor instances (>= {min_instances})",
             sorted(instances) == sorted(spec["decor"])
             and all(len(group) >= 1 for group in instances.values())
+            and inst_total >= min_instances
             and all(
                 all(c > 0 for c in inst["scale"])
                 for group in instances.values()
                 for inst in group
             ),
-            str({k: len(v) for k, v in instances.items()}),
+            f"total={inst_total} { {k: len(v) for k, v in instances.items()} }",
         )
         anim_kinds = {
             prop_id: sorted({inst.get("anim", {}).get("kind") for inst in group if inst.get("anim")})

@@ -120,12 +120,32 @@
     {
       "path": "blender/tracks/neon_city.blend",
       "manual": true,
-      "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+      "note": "Formal asset hand-maintained in Blender after 2027-01-01 visual overhaul; generators skip overwriting unless --force."
     },
     {
       "path": "blender/tracks/sunny_seaside.blend",
       "manual": true,
       "note": "Formal asset hand-maintained in Blender after 2026-12-31 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/tracks/forest_trail.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2027-01-01 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/tracks/snow_village.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2027-01-01 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/tracks/desert_canyon.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2027-01-01 visual overhaul; generators skip overwriting unless --force."
+    },
+    {
+      "path": "blender/tracks/sky_park.blend",
+      "manual": true,
+      "note": "Formal asset hand-maintained in Blender after 2027-01-01 visual overhaul; generators skip overwriting unless --force."
     }
   ]
 }

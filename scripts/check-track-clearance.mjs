@@ -177,6 +177,26 @@ async function auditTrack(io, label, id, glbPath, metaPath, propFootprints) {
   const errors = [];
   const seenBuckets = new Set();
 
+  // 0. Draw-call primitive budget & material richness
+  let primCount = 0;
+  const matNames = new Set();
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      primCount += 1;
+      const mn = prim.getMaterial()?.getName();
+      if (mn) matNames.add(mn);
+    }
+  }
+  if (primCount > 64) {
+    errors.push(`primitive count ${primCount} exceeds <= 64 draw-call budget`);
+  }
+  if (matNames.size < 8) {
+    errors.push(`material count ${matNames.size} is unexpectedly low (< 8)`);
+  }
+  if (!matNames.has('MAT_BoostPad')) {
+    errors.push('missing MAT_BoostPad material');
+  }
+
   // 1. Lateral corridor sweep across [-wall, +wall]
   for (const sp of meta.samples) {
     const wall = sp.roadWidth / 2 + sp.shoulderWidth;

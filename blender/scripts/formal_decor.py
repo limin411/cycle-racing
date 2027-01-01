@@ -157,31 +157,73 @@ def build_tree_palm() -> None:
 def build_tree_pine() -> None:
     gray.reset_scene()
     mats = {
-        "MAT_Bark": pk.make_pbr_mat("MAT_Bark", albedo="bark_albedo.png", normal="bark_normal.png", roughness_map="bark_rough.png"),
-        "MAT_Pine": pk.make_pbr_mat("MAT_Pine", albedo="pine_foliage.png", roughness=0.68, coat=0.1),
+        "MAT_Bark": pk.make_pbr_mat(
+            "MAT_Bark_Pine",
+            albedo="forest_pine_bark.png",
+            roughness=0.78,
+            uv_scale=(1.0, 2.0),
+        ),
+        "MAT_Pine": pk.make_pbr_mat(
+            "MAT_Pine",
+            albedo="forest_pine_foliage.png",
+            roughness=0.62,
+            coat=0.14,
+            double_sided=True,
+        ),
+        "MAT_BaseStone": pk.make_pbr_mat(
+            "MAT_PineStone",
+            albedo="forest_cliff_stone.png",
+            roughness=0.76,
+        ),
+        "MAT_Grass": pk.make_pbr_mat(
+            "MAT_PineGrass",
+            albedo="forest_moss_grass.png",
+            roughness=0.72,
+            double_sided=True,
+        ),
     }
     g = pk.PbrGeo()
-    g.revolve_z([(0.40, 0.0), (0.28, 0.45), (0.22, 1.4), (0.14, 4.2)], 12, "MAT_Bark", cap_bottom=True, cap_top=True, explicit_uv=True)
-    # 5 plump scalloped drooping bough tiers
+    # Gently tapered sculpted pine trunk with flared root collar
+    g.revolve_z(
+        [(0.46, 0.0), (0.34, 0.35), (0.27, 1.1), (0.22, 2.6), (0.14, 4.9)],
+        12, "MAT_Bark", cap_bottom=True, cap_top=True, explicit_uv=True, u_repeat=1.0, v_repeat=2.2,
+    )
+    # Root mossy stones & grass tufts anchoring trunk neatly at Z=0
+    for k in range(3):
+        a = k * (2.0 * math.pi / 3.0) + 0.4
+        g.sphere((math.cos(a) * 0.46, math.sin(a) * 0.46, 0.12), 0.24, 0.20, 0.15, "MAT_BaseStone", segs=7, rings=5)
+    for k in range(6):
+        a = k * (2.0 * math.pi / 6.0) + 0.15
+        ca, sa = math.cos(a), math.sin(a)
+        rx, ry = -sa, ca
+        g.tri(
+            (ca * 0.26 - rx * 0.08, sa * 0.26 - ry * 0.08, 0.02),
+            (ca * 0.26 + rx * 0.08, sa * 0.26 + ry * 0.08, 0.02),
+            (ca * 0.85, sa * 0.85, 0.36),
+            "MAT_Grass",
+        )
+    # 6 plump scalloped drooping spruce bough tiers (richer silhouette, crisp UVs)
     tiers = [
-        (0.95, 2.05, 1.75),
-        (1.90, 1.72, 1.55),
-        (2.75, 1.38, 1.38),
-        (3.52, 1.02, 1.20),
-        (4.18, 0.66, 1.05),
+        (0.92, 2.15, 1.65),
+        (1.80, 1.84, 1.52),
+        (2.62, 1.54, 1.40),
+        (3.38, 1.24, 1.28),
+        (4.06, 0.92, 1.16),
+        (4.68, 0.58, 0.98),
     ]
-    for z0, r0, h in tiers:
-        segs = 14
+    for tier_i, (z0, r0, h) in enumerate(tiers):
+        segs = 12
+        phase = tier_i * 0.26
         rings = []
-        for k, (frac_z, frac_r, wob) in enumerate(((0.0, 1.0, 0.14), (0.35, 0.72, 0.08), (0.72, 0.36, 0.04), (1.0, 0.04, 0.0))):
+        for k, (frac_z, frac_r, wob) in enumerate(((0.0, 1.0, 0.16), (0.38, 0.72, 0.09), (0.76, 0.34, 0.04), (1.0, 0.04, 0.0))):
             row = []
             for s in range(segs):
-                a = 2.0 * math.pi * s / segs
+                a = 2.0 * math.pi * s / segs + phase
                 rr = r0 * frac_r * (1.0 + wob * (1.0 if s % 2 == 0 else -0.65))
-                zz = z0 + h * frac_z - (0.16 if (k == 0 and s % 2 == 0) else 0.0)
+                zz = z0 + h * frac_z - (0.18 if (k == 0 and s % 2 == 0) else 0.0)
                 row.append((math.cos(a) * rr, math.sin(a) * rr, zz))
             rings.append(row)
-        g.loft_rings(rings, "MAT_Pine", cap_start=True, cap_end=True, explicit_uv=True)
+        g.loft_rings(rings, "MAT_Pine", cap_start=True, cap_end=True, explicit_uv=True, u_repeat=2.0, v_repeat=1.0)
     _save([("tree_pine", g, None)], mats, "tree_pine", "松树")
 
 
@@ -779,24 +821,27 @@ def build_pedestrian() -> None:
 def build_bus_stop() -> None:
     gray.reset_scene()
     mats = {
-        "MAT_Metal": pk.make_pbr_mat("MAT_BusMetal", color=(0.18, 0.22, 0.30), roughness_map="metal_rough.png", metallic=0.82),
+        "MAT_Metal": pk.make_pbr_mat("MAT_BusMetal", color=(0.16, 0.20, 0.28), roughness=0.30, metallic=0.82),
         "MAT_Glass": pk.make_pbr_mat("MAT_BusGlass", color=(0.24, 0.62, 0.88), roughness=0.08, metallic=0.3, alpha=0.55, coat=1.0),
-        "MAT_Bench": pk.make_pbr_mat("MAT_BusBench", albedo="wood_albedo.png", normal="wood_normal.png", roughness=0.6),
-        "MAT_Ad": pk.make_pbr_mat("MAT_BusAd", albedo="billboard_neon_cyber.png", emission_map="billboard_neon_cyber_emissive.png", emission_strength=1.8, roughness=0.14),
+        "MAT_Bench": pk.make_pbr_mat("MAT_BusBench", color=(0.56, 0.36, 0.20), roughness=0.56),
+        "MAT_Ad": pk.make_pbr_mat("MAT_BusAd", albedo="neon_billboard_b.png", emission_map="neon_billboard_b_emissive.png", emission_strength=1.9, roughness=0.14, coat=0.75),
         "MAT_Neon": pk.make_pbr_mat("MAT_BusNeon", color=(0.10, 0.94, 1.0), emission=(0.06, 0.90, 1.0), emission_strength=3.8, roughness=0.1),
+        "MAT_NeonPink": pk.make_pbr_mat("MAT_BusNeonPink", color=(1.0, 0.26, 0.78), emission=(1.0, 0.20, 0.74), emission_strength=3.6, roughness=0.1),
     }
     g = pk.PbrGeo()
     g.beveled_box((0, 0, 0.09), (2.4, 1.05, 0.09), "MAT_Metal", bevel=0.03)
     for sx in (-2.1, 2.1):
         g.tube([(sx, 0.82, 0.14), (sx, 0.82, 2.85)], 0.08, 10, "MAT_Metal")
         g.tube([(sx, -0.62, 0.14), (sx, -0.62, 2.68)], 0.06, 10, "MAT_Metal")
-    # Curved roof + glowing front trim
+    # Sleek cantilevered roof + dual cyan/pink glowing cyber trims
     g.beveled_box((0, 0.08, 2.86), (2.48, 1.12, 0.10), "MAT_Metal", bevel=0.06)
     g.beveled_box((0, -1.04, 2.86), (2.46, 0.05, 0.05), "MAT_Neon", bevel=0.02)
-    # Back glass wall + glowing ad poster lightbox
+    g.beveled_box((0, 1.18, 2.86), (2.46, 0.05, 0.05), "MAT_NeonPink", bevel=0.02)
+    # Back glass wall + glowing double-sided cyber poster lightbox
     g.beveled_box((0.45, 0.82, 1.50), (1.45, 0.05, 1.18), "MAT_Glass", bevel=0.02)
     g.beveled_box((-1.32, 0.82, 1.50), (0.68, 0.08, 1.16), "MAT_Metal", bevel=0.03)
     g.quad((-1.92, 0.72, 0.56), (-0.72, 0.72, 0.56), (-0.72, 0.72, 2.44), (-1.92, 0.72, 2.44), "MAT_Ad", [(0, 0), (1, 0), (1, 1), (0, 1)])
+    g.quad((-0.72, 0.92, 0.56), (-1.92, 0.92, 0.56), (-1.92, 0.92, 2.44), (-0.72, 0.92, 2.44), "MAT_Ad", [(0, 0), (1, 0), (1, 1), (0, 1)])
     # Timber bench & trash bin
     g.beveled_box((0.55, 0.25, 0.55), (1.15, 0.28, 0.06), "MAT_Bench", bevel=0.02)
     for sx in (-0.35, 1.45):
