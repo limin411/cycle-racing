@@ -24,7 +24,7 @@
   - 2 條主題賽道：**陽光海濱環道**（`sunny_seaside`）與**霓虹都市立交**（`neon_city`），包含動態海面、天氣粒子、輝光後製與自適應解析度。
   - 完整 `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` 自動化驗證與建置管線（已內建建置好的 `.glb` 資產，執行遊戲**無須**安裝 Blender）。
 - **程序化 Web Audio 音樂與音效**：零外部版權音訊檔案，內建 4 首原創 64 步循環合成 BGM（大廳、陽光海濱、霓虹夜賽、頒獎台結算），支援**最後一圈自動加速升調**、獨立靜音/音量與點唱機切換。
-- **糖果風自訂 UI 與跨裝置適配**：自訂彈出式下拉選單（`CustomSelect`，零原生 `<select>`）、PC 鍵位提示欄、**全螢幕模式**、畫質與音樂設定持久化；手機端預設開啟自動踩踏巡航，直向與橫向即時自適應。
+- **糖果風自訂 UI 與多語言**：內建 **English / 简体中文 / 繁體中文** 即時國際化切換與自動偵測，自訂彈出式下拉選單（`CustomSelect`，零原生 `<select>`）、PC 鍵位提示欄、**全螢幕模式**、畫質與音樂設定持久化；手機端預設開啟自動踩踏巡航，直向與橫向即時自適應。
 
 ## 快速開始
 
@@ -66,7 +66,15 @@ HOST=192.168.1.25 PORT=8080 pnpm start
 pnpm dev
 ```
 
-`pnpm dev` 會並行啟動 `@cycle-racing/server`（`tsx watch`）與 `@cycle-racing/client`（Vite，預設連接埠 `5173`）。驗證完整區域網路單一連接埠與靜態資源服務時，建議執行 `pnpm build && pnpm start`。
+`pnpm dev` 會並行啟動 `@cycle-racing/server`（`tsx watch`）與 `@cycle-racing/client`（Vite 連接埠 `5173`，已代理 `/ws`、`/api`、`/health` 至 `127.0.0.1:3000`）。驗證完整單一連接埠區域網路建置時，建議執行 `pnpm build && pnpm start`。
+
+### Docker 部署
+
+```bash
+HOST=192.168.1.25 docker compose up --build
+```
+
+請將 `HOST` 設為宿主機區域網路 IP，確保產生的 QR Code 指向宿主機而非容器橋接位址。
 
 ## 操作說明
 
@@ -121,6 +129,9 @@ cycle-racing/
 
 | 指令 | 說明 |
 | :--- | :--- |
+| `pnpm check` | 執行全部檢查：文件斷鏈、禁原生 `<select>`、`typecheck`、`test` 與 `build` |
+| `pnpm check:docs` | 驗證倉庫內全部 Markdown 相對連結 |
+| `pnpm check:ui` | 檢查 `packages/client` 無原生 `<select>` |
 | `pnpm typecheck` | 全倉庫 TypeScript 型別檢查（`shared` / `client` / `server`） |
 | `pnpm test` | 執行全部 Vitest 單元測試 |
 | `pnpm build` | 建置 `shared`、`server` 與 `client` 正式產物 |
@@ -129,6 +140,7 @@ cycle-racing/
 | `pnpm assets:generate-formal` | 執行正式資產程序化產生腳本（受 `blender/manual_assets.json` 保護） |
 | `pnpm assets:generate-graybox` | 產生灰盒測試樣板資產 |
 | `pnpm assets:test-pipeline` | 執行 `blender/scripts/test_pipeline.py` 資產管線驗證測試 |
+| `pnpm git:sync-remotes` | 將目前分支同步推送到全部已設定遠端（`-- --tags` 同步標籤） |
 
 > 在 Linux / Windows 或自訂安裝位置使用 Blender 時，請透過環境變數 `BLENDER_PATH` 指定路徑，例如：
 > `BLENDER_PATH=/path/to/blender pnpm assets:build`
@@ -139,6 +151,9 @@ cycle-racing/
 
 - [設計規範與技術架構（`docs/specs/`）](./docs/specs/README.md)（簡體中文）
 - [歷史變更紀錄（`docs/changelog/`）](./docs/changelog/README.md)（簡體中文）
+- [版本更新日誌（`CHANGELOG.md`）](./CHANGELOG.md)
+- [行為準則（英文）](./CODE_OF_CONDUCT.md)
+- [安全政策（英文）](./SECURITY.md)
 - [貢獻指南（英文）](./CONTRIBUTING.md)
 - [第三方聲明與素材歸屬（英文）](./THIRD_PARTY_NOTICES.md)
 

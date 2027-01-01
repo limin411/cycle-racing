@@ -4,7 +4,6 @@ import {
   ALLOWED_LAPS,
   FILL_TO_RACERS_OPTIONS,
   AI_DIFFICULTIES,
-  AI_DIFFICULTY_LABELS,
   DEFAULT_AI_DIFFICULTY,
   DEFAULT_TRACK_ID,
   DEFAULT_VEHICLE_ID,
@@ -22,11 +21,28 @@ import {
 } from '@cycle-racing/shared';
 import type { QualityTier } from '../engine/TrackScene';
 import {
-  BGM_TRACK_LABELS,
   BGM_TRACK_MODES,
   isBgmTrackMode,
   type BgmTrackMode,
 } from '../audio/BgmPlayer';
+import {
+  LOCALE_LABELS,
+  SUPPORTED_LOCALES,
+  getAiDifficultyLabel,
+  getAwardDisplay,
+  getBgmTrackLabel,
+  getFunNames,
+  getHatLabel,
+  getItemLabel,
+  getLocale,
+  getTrackName,
+  getVehicleName,
+  isLocale,
+  onLocaleChange,
+  setLocale,
+  t,
+  type MessageKey,
+} from '../i18n';
 import { isFullscreenActive, isFullscreenSupported, onFullscreenChange, toggleFullscreen } from './fullscreen';
 import { CustomSelect, closeAnyOpenCustomSelect } from './CustomSelect';
 import { MiniMap, type MiniMapRacer } from './MiniMap';
@@ -173,31 +189,6 @@ interface HudCache {
   boosting: boolean | null;
 }
 
-const FUN_NAMES: readonly string[] = [
-  '追风少年',
-  '香蕉骑士',
-  '摇车之王',
-  '尾流猎人',
-  '氮气小王子',
-  '弯道超车王',
-  '不掉链车神',
-  '冲线小旋风',
-  '道具大魔王',
-  '破风小可爱',
-  '极速小蜗牛',
-  '终点线杀手',
-  '轮胎冒火星',
-  '铃铛响叮当',
-  '山坡飞人',
-  '快乐踩踏者',
-  '风火轮少侠',
-  '加速度达人',
-  '车把指挥官',
-  '最后一圈王',
-  '彩虹冲刺者',
-  '车库小霸王',
-];
-
 const FALLBACK_COLORS: readonly string[] = [
   '#ef4444',
   '#f97316',
@@ -209,37 +200,25 @@ const FALLBACK_COLORS: readonly string[] = [
   '#ec4899',
 ];
 
-const ITEM_META: Record<ItemId, { label: string; icon: string }> = {
-  energy_drink: { label: '功能能量水壶', icon: '💧' },
-  banana_peel: { label: '香蕉皮', icon: '🍌' },
-  traffic_cone: { label: '路障雪糕筒', icon: '🚧' },
-  crosswind_gust: { label: '横风干扰', icon: '🌪️' },
-  aero_shield: { label: '破风护盾', icon: '🛡️' },
-  slipstream_magnet: { label: '超能吸风钩', icon: '🧲' },
+const ITEM_ICONS: Record<ItemId, string> = {
+  energy_drink: '💧',
+  banana_peel: '🍌',
+  traffic_cone: '🚧',
+  crosswind_gust: '🌪️',
+  aero_shield: '🛡️',
+  slipstream_magnet: '🧲',
 };
 
 const KNOWN_ITEM_IDS: readonly string[] = (() => {
   const ids = toArray<unknown>(ITEM_IDS as unknown).filter((v): v is string => typeof v === 'string');
-  return ids.length > 0 ? ids : Object.keys(ITEM_META);
+  return ids.length > 0 ? ids : Object.keys(ITEM_ICONS);
 })();
 
-const HAT_LABELS: Record<string, string> = {
-  hat_crown: '皇冠 👑',
-  hat_cap: '鸭舌帽 🧢',
-  hat_helmet: '骑行头盔 ⛑️',
-  hat_bunny: '兔耳发箍 🐰',
-};
-
-const DEFAULT_LAN_NOTICE =
-  '若手机扫码无法访问，请确认手机与电脑连接同一 Wi-Fi，并关闭路由器 AP 隔离 / 允许防火墙放行端口。';
-
-const WECHAT_BANNER_TEXT = '请点击右上角…选择「在浏览器打开」以获得更流畅的全屏游戏体验';
-
-const CONNECTION_LABELS: Record<ConnectionState, string> = {
-  connecting: '连接中…',
-  connected: '已连接',
-  disconnected: '连接已断开',
-  reconnecting: '重连中…',
+const CONNECTION_KEYS: Record<ConnectionState, MessageKey> = {
+  connecting: 'conn.connecting',
+  connected: 'conn.connected',
+  disconnected: 'conn.disconnected',
+  reconnecting: 'conn.reconnecting',
 };
 
 function toArray<T>(value: unknown): T[] {
@@ -370,17 +349,16 @@ function readHatOptions(catalog: AssetCatalog): HatOption[] {
     if (!id) continue;
     const displayName = readStringField(raw, 'displayName');
     const pretty = id.replace(/^hat[_-]?/i, '').replace(/[_-]+/g, ' ').trim();
-    const fallbackLabel = HAT_LABELS[id] ?? (pretty || id);
-    list.push({ id, label: displayName ?? fallbackLabel });
+    list.push({ id, label: displayName ?? (pretty || id) });
   }
   return list;
 }
 
 function getItemMeta(id: ItemId | null): { label: string; icon: string } | null {
   if (!id) return null;
-  if (!KNOWN_ITEM_IDS.includes(id)) return { label: id, icon: '🎁' };
-  const meta = ITEM_META[id] as { label: string; icon: string } | undefined;
-  return meta ?? { label: id, icon: '🎁' };
+  if (!KNOWN_ITEM_IDS.includes(id)) return { label: getItemLabel(id, id), icon: '🎁' };
+  const icon = ITEM_ICONS[id] ?? '🎁';
+  return { label: getItemLabel(id, id), icon };
 }
 
 function isQualityTier(value: unknown): value is QualityTier {
@@ -423,65 +401,68 @@ const BOLT_ICON_SVG = `<svg class="pc-inline-icon pc-bolt-icon" viewBox="0 0 24 
 const SHELL_HTML = `
 <div id="connection-status" class="connection-status" data-state="connecting" role="status" aria-live="polite">
   <span class="conn-dot" aria-hidden="true"></span>
-  <span id="connection-status-text">连接中…</span>
+  <span id="connection-status-text"></span>
 </div>
 
 <div id="global-actions" class="global-actions">
-  <button id="global-bgm-btn" class="global-settings-btn global-action-btn" type="button" aria-label="背景音乐" aria-pressed="true" title="背景音乐 (M)">🎵</button>
-  <button id="global-fullscreen-btn" class="global-settings-btn global-action-btn" type="button" aria-label="全屏模式" aria-pressed="false" title="全屏模式 (F)">⛶</button>
-  <button id="global-settings-btn" class="global-settings-btn global-action-btn" type="button" aria-label="设置" aria-expanded="false" title="设置">⚙️</button>
+  <button id="global-bgm-btn" class="global-settings-btn global-action-btn" type="button" data-i18n-aria="global.bgm" aria-pressed="true" data-i18n-title="global.bgmTitle">🎵</button>
+  <button id="global-fullscreen-btn" class="global-settings-btn global-action-btn" type="button" data-i18n-aria="global.fullscreen" aria-pressed="false" data-i18n-title="global.fullscreenTitle">⛶</button>
+  <button id="global-settings-btn" class="global-settings-btn global-action-btn" type="button" data-i18n-aria="global.settings" aria-expanded="false" data-i18n-title="global.settings">⚙️</button>
 </div>
 
-<section id="join-panel" class="panel join-panel" aria-label="加入房间">
+<section id="join-panel" class="panel join-panel" data-i18n-aria="join.aria">
   <div class="join-card glass-card">
+    <div class="join-lang-row">
+      <button id="join-language-select" type="button" class="select-input" data-i18n-aria="common.language"></button>
+    </div>
     <div class="brand">
       <div class="brand-badge" aria-hidden="true">🚴</div>
-      <h1 class="brand-title">Cycle Racing 局域网派对</h1>
-      <p class="brand-subtitle">同一 Wi-Fi 扫码即玩 · 吸尾流、摇车冲刺、道具互坑，和朋友们来一场街机自行车派对！</p>
+      <h1 class="brand-title" data-i18n="join.title"></h1>
+      <p class="brand-subtitle" data-i18n="join.subtitle"></p>
     </div>
 
     <div class="field">
-      <label class="field-label" for="nickname-input">昵称</label>
+      <label class="field-label" for="nickname-input" data-i18n="join.nickname"></label>
       <div class="nickname-row">
-        <input id="nickname-input" class="text-input" type="text" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入昵称（留空随机）" />
-        <button id="random-name-btn" type="button" class="btn btn-ghost random-name-btn">🎲 随机</button>
+        <input id="nickname-input" class="text-input" type="text" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-placeholder="join.nicknamePlaceholder" />
+        <button id="random-name-btn" type="button" class="btn btn-ghost random-name-btn" data-i18n="join.random"></button>
       </div>
     </div>
 
     <div class="field">
-      <span class="field-label">车队配色</span>
-      <div id="color-swatches" class="color-swatches" role="group" aria-label="车队配色"></div>
+      <span class="field-label" data-i18n="join.teamColor"></span>
+      <div id="color-swatches" class="color-swatches" role="group" data-i18n-aria="join.teamColor"></div>
     </div>
 
     <div class="field">
-      <label class="field-label" for="hat-select">车手头饰</label>
+      <label class="field-label" for="hat-select" data-i18n="join.hat"></label>
       <button id="hat-select" type="button" class="select-input"></button>
     </div>
 
     <div class="join-meta">
-      <span id="device-badge" class="device-badge">🖥 PC 端</span>
+      <span id="device-badge" class="device-badge"></span>
       <span id="join-connection" class="conn-indicator" data-state="connecting">
         <span class="conn-dot" aria-hidden="true"></span>
-        <span id="join-connection-text">连接中…</span>
+        <span id="join-connection-text"></span>
       </span>
     </div>
 
-    <button type="button" class="btn btn-primary btn-join" data-testid="join-btn">加入房间</button>
-    <p class="join-tip">局域网联机 · 最多 8 人同场 · 手机横竖屏均可游玩</p>
+    <button type="button" class="btn btn-primary btn-join" data-testid="join-btn" data-i18n="join.submit"></button>
+    <p class="join-tip" data-i18n="join.tip"></p>
   </div>
 </section>
 
-<section id="lobby-panel" class="panel lobby-panel" aria-label="房间大厅">
+<section id="lobby-panel" class="panel lobby-panel" data-i18n-aria="lobby.aria">
   <div class="lobby-layout">
     <aside class="lobby-side">
       <div id="lan-card" class="glass-card lan-card" hidden>
-        <h2 class="card-title">📡 扫码加入</h2>
+        <h2 class="card-title" data-i18n="lan.title"></h2>
         <div id="lan-qr-wrap" class="lan-qr-wrap">
-          <img id="lan-qr" class="lan-qr" alt="局域网二维码" />
+          <img id="lan-qr" class="lan-qr" data-i18n-alt="lan.qrAlt" />
         </div>
         <div id="lan-url-row" class="lan-url-row">
           <code id="lan-url" class="lan-url"></code>
-          <button id="copy-lan-btn" type="button" class="btn btn-small btn-ghost copy-lan-btn">复制链接</button>
+          <button id="copy-lan-btn" type="button" class="btn btn-small btn-ghost copy-lan-btn" data-i18n="lan.copy"></button>
         </div>
         <p id="lan-notice" class="lan-notice"></p>
         <p id="lan-candidates" class="lan-candidates" hidden></p>
@@ -490,120 +471,120 @@ const SHELL_HTML = `
       <div class="glass-card lobby-identity-card">
         <div class="lobby-identity">
           <span id="lobby-identity-dot" class="color-dot" aria-hidden="true"></span>
-          <span id="lobby-identity-name" class="lobby-identity-name">未命名车手</span>
-          <span id="lobby-host-badge" class="badge host-badge" hidden>👑 房主</span>
+          <span id="lobby-identity-name" class="lobby-identity-name"></span>
+          <span id="lobby-host-badge" class="badge host-badge" hidden>👑 <span data-i18n="common.host"></span></span>
         </div>
         <div id="lobby-connection" class="conn-indicator" data-state="connecting">
           <span class="conn-dot" aria-hidden="true"></span>
-          <span id="lobby-connection-text">连接中…</span>
+          <span id="lobby-connection-text"></span>
         </div>
       </div>
     </aside>
 
     <main class="lobby-main">
       <header class="lobby-header">
-        <h2 class="lobby-title">房间大厅</h2>
-        <span id="players-count" class="players-count">等待玩家加入…</span>
+        <h2 class="lobby-title" data-i18n="lobby.title"></h2>
+        <span id="players-count" class="players-count"></span>
       </header>
 
       <div class="glass-card players-card">
         <div class="card-head">
-          <h3 class="card-title">玩家列表</h3>
-          <span class="card-hint">房主可随时发车</span>
+          <h3 class="card-title" data-i18n="lobby.playersListTitle"></h3>
+          <span class="card-hint" data-i18n="lobby.playersListHint"></span>
         </div>
         <div id="players-list" class="players-list"></div>
       </div>
 
       <div class="glass-card vehicle-card">
         <div class="vehicle-row">
-          <label class="field-label" for="vehicle-select">选择爱车</label>
+          <label class="field-label" for="vehicle-select" data-i18n="lobby.vehicleLabel"></label>
           <button id="vehicle-select" type="button" class="select-input"></button>
         </div>
         <p id="vehicle-hint" class="hint-text" hidden></p>
       </div>
 
       <div id="host-config" class="glass-card host-config" hidden>
-        <h3 class="card-title">房间配置（房主）</h3>
+        <h3 class="card-title" data-i18n="lobby.hostConfigTitle"></h3>
         <div class="config-grid">
           <label class="config-field" for="track-select">
-            <span class="config-label">赛道</span>
+            <span class="config-label" data-i18n="lobby.track"></span>
             <button id="track-select" type="button" class="select-input"></button>
           </label>
           <label class="config-field" for="laps-select">
-            <span class="config-label">圈数</span>
+            <span class="config-label" data-i18n="lobby.laps"></span>
             <button id="laps-select" type="button" class="select-input"></button>
           </label>
           <label class="config-field" for="fill-select">
-            <span class="config-label">AI补位目标人数</span>
+            <span class="config-label" data-i18n="lobby.fillTarget"></span>
             <button id="fill-select" type="button" class="select-input"></button>
           </label>
           <label class="config-field" for="ai-difficulty-select">
-            <span class="config-label">AI 难度</span>
+            <span class="config-label" data-i18n="lobby.aiDifficulty"></span>
             <button id="ai-difficulty-select" type="button" class="select-input"></button>
           </label>
           <label class="config-toggle" for="items-toggle">
             <input id="items-toggle" type="checkbox" />
-            <span>开启聚会道具</span>
+            <span data-i18n="lobby.itemsToggle"></span>
           </label>
           <label class="config-toggle" for="rubberband-toggle">
             <input id="rubberband-toggle" type="checkbox" />
-            <span>聚会平衡（温和橡皮筋）</span>
+            <span data-i18n="lobby.rubberBandToggle"></span>
           </label>
         </div>
       </div>
 
       <div id="config-summary" class="glass-card config-summary">
-        <h3 class="card-title">房间配置</h3>
+        <h3 class="card-title" data-i18n="lobby.configTitle"></h3>
         <ul id="config-summary-list" class="config-summary-list"></ul>
       </div>
 
       <div class="lobby-actions">
-        <button id="ready-btn" type="button" class="btn btn-ready" data-testid="ready-btn">准备</button>
-        <button id="start-race-btn" type="button" class="btn btn-primary btn-start" data-testid="start-race-btn">开始比赛</button>
-        <p id="guest-hint" class="guest-hint">等待房主开始比赛…</p>
+        <button id="ready-btn" type="button" class="btn btn-ready" data-testid="ready-btn"></button>
+        <button id="start-race-btn" type="button" class="btn btn-primary btn-start" data-testid="start-race-btn" data-i18n="lobby.startRace"></button>
+        <p id="guest-hint" class="guest-hint" data-i18n="lobby.guestHint"></p>
       </div>
 
-      <div class="lobby-controls-hint" aria-label="PC 键位提示">
-        <span class="lobby-hint-title">${KEYBOARD_ICON_SVG}<span>键盘操作</span></span>
-        <span class="pc-hint-item"><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span>转向</span>
+      <div class="lobby-controls-hint" data-i18n-aria="hint.lobbyAria">
+        <span class="lobby-hint-title">${KEYBOARD_ICON_SVG}<span data-i18n="hint.keyboardTitle"></span></span>
+        <span class="pc-hint-item"><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span><span data-i18n="hint.steer"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item"><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span>加/刹</span>
+        <span class="pc-hint-item"><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span><span data-i18n="hint.gasBrake"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item is-accent-boost"><kbd>Shift</kbd>冲刺 / 起步</span>
+        <span class="pc-hint-item is-accent-boost"><kbd>Shift</kbd><span data-i18n="hint.boostStart"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item is-accent-item"><kbd>Space</kbd>道具</span>
+        <span class="pc-hint-item is-accent-item"><kbd>Space</kbd><span data-i18n="hint.item"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item"><kbd>C</kbd>后视</span>
+        <span class="pc-hint-item"><kbd>C</kbd><span data-i18n="hint.rear"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item"><kbd>T</kbd>巡航</span>
+        <span class="pc-hint-item"><kbd>T</kbd><span data-i18n="hint.cruise"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item"><kbd>F</kbd>全屏</span>
+        <span class="pc-hint-item"><kbd>F</kbd><span data-i18n="hint.fullscreen"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item"><kbd>M</kbd>音乐</span>
+        <span class="pc-hint-item"><kbd>M</kbd><span data-i18n="hint.music"></span></span>
       </div>
     </main>
   </div>
 </section>
 
-<section id="race-hud" class="race-hud" aria-label="比赛信息">
+<section id="race-hud" class="race-hud" data-i18n-aria="hud.aria">
   <div class="hud-top">
     <div class="hud-top-left">
       <div class="hud-chip hud-rank-chip">
-        <span class="hud-label">名次</span>
+        <span class="hud-label" data-i18n="hud.rank"></span>
         <strong id="hud-rank" class="hud-value">– / –</strong>
       </div>
       <div class="hud-chip hud-lap-chip">
-        <span class="hud-label">圈数</span>
+        <span class="hud-label" data-i18n="hud.lap"></span>
         <strong id="hud-lap" class="hud-value">1 / 1</strong>
       </div>
       <div class="hud-chip hud-speed-chip">
-        <span class="hud-label">速度</span>
+        <span class="hud-label" data-i18n="hud.speed"></span>
         <strong id="hud-speed" class="hud-value">0 km/h</strong>
       </div>
     </div>
 
     <div class="hud-top-center">
-      <div id="hud-boost" class="hud-boost" role="progressbar" aria-label="氮气能量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="hud-boost" class="hud-boost" role="progressbar" data-i18n-aria="hud.boostAria" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div id="hud-boost-fill" class="hud-boost-fill"></div>
         <span class="hud-boost-icon" aria-hidden="true">⚡</span>
         <kbd class="hud-kbd hud-kbd-boost" aria-hidden="true">Shift</kbd>
@@ -613,38 +594,38 @@ const SHELL_HTML = `
     </div>
 
     <div class="hud-top-right">
-      <div id="hud-item" class="hud-chip hud-item-chip is-empty" data-item-id="" aria-label="当前无道具">
+      <div id="hud-item" class="hud-chip hud-item-chip is-empty" data-item-id="">
         <span id="hud-item-icon" class="hud-item-icon" aria-hidden="true">🎁</span>
-        <span id="hud-item-label" class="hud-item-label">无道具</span>
+        <span id="hud-item-label" class="hud-item-label"></span>
         <kbd class="hud-kbd hud-kbd-item" aria-hidden="true">Space</kbd>
       </div>
       <div id="hud-perf" class="hud-perf">0 FPS · 0 DC</div>
-      <button id="bgm-btn" type="button" class="hud-icon-btn" aria-label="背景音乐" aria-pressed="true" title="背景音乐 (M)">🎵</button>
-      <button id="fullscreen-btn" type="button" class="hud-icon-btn" aria-label="全屏模式" aria-pressed="false" title="全屏模式 (F)">⛶</button>
-      <button id="settings-btn" type="button" class="hud-icon-btn" aria-label="设置" title="设置" aria-expanded="false">⚙️</button>
+      <button id="bgm-btn" type="button" class="hud-icon-btn" data-i18n-aria="global.bgm" aria-pressed="true" data-i18n-title="global.bgmTitle">🎵</button>
+      <button id="fullscreen-btn" type="button" class="hud-icon-btn" data-i18n-aria="global.fullscreen" aria-pressed="false" data-i18n-title="global.fullscreenTitle">⛶</button>
+      <button id="settings-btn" type="button" class="hud-icon-btn" data-i18n-aria="global.settings" data-i18n-title="global.settings" aria-expanded="false">⚙️</button>
     </div>
   </div>
-  <canvas id="hud-minimap" class="hud-minimap" width="240" height="240" aria-label="赛道小地图"></canvas>
+  <canvas id="hud-minimap" class="hud-minimap" width="240" height="240" data-i18n-aria="hud.minimapAria"></canvas>
   <div id="hud-rank-delta" class="hud-rank-delta" aria-live="polite"></div>
-  <div id="pc-controls-hint" class="pc-controls-hint" aria-label="键盘按键提示">
+  <div id="pc-controls-hint" class="pc-controls-hint" data-i18n-aria="hint.hudAria">
     <div class="pc-hud-left">
-      <span class="pc-hint-item"><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span><span class="pc-hint-or">/</span><span class="kbd-pair"><kbd>←</kbd><kbd>→</kbd></span>转向</span>
+      <span class="pc-hint-item"><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span><span class="pc-hint-or">/</span><span class="kbd-pair"><kbd>←</kbd><kbd>→</kbd></span><span data-i18n="hint.steer"></span></span>
       <span class="pc-hint-sep" aria-hidden="true"></span>
-      <span class="pc-hint-item"><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span>加/刹</span>
+      <span class="pc-hint-item"><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span><span data-i18n="hint.gasBrake"></span></span>
       <span class="pc-hint-sep" aria-hidden="true"></span>
-      <span class="pc-hint-item"><kbd>C</kbd>后视</span>
+      <span class="pc-hint-item"><kbd>C</kbd><span data-i18n="hint.rear"></span></span>
       <span class="pc-hint-sep" aria-hidden="true"></span>
-      <span id="pc-hint-cruise" class="pc-hint-item pc-hint-cruise"><kbd>T</kbd><span id="pc-hint-cruise-label">巡航开</span></span>
+      <span id="pc-hint-cruise" class="pc-hint-item pc-hint-cruise"><kbd>T</kbd><span id="pc-hint-cruise-label"></span></span>
     </div>
     <div class="pc-hud-right">
       <div id="pc-hint-item" class="pc-action-card pc-action-use">
         <span id="pc-hint-item-icon" class="pc-action-icon" aria-hidden="true">🎁</span>
-        <span class="pc-action-text">道具</span>
+        <span class="pc-action-text" data-i18n="hint.item"></span>
         <kbd>Space</kbd>
       </div>
       <div id="pc-hint-boost" class="pc-action-card pc-action-boost">
         <span class="pc-action-icon" aria-hidden="true">${BOLT_ICON_SVG}</span>
-        <span id="pc-hint-boost-label" class="pc-action-text">冲刺</span>
+        <span id="pc-hint-boost-label" class="pc-action-text"></span>
         <kbd>Shift</kbd>
       </div>
     </div>
@@ -658,118 +639,122 @@ const SHELL_HTML = `
 <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
 
 <div id="spectator-banner" class="spectator-banner">
-  <span class="spectator-text">观战模式 · 本局结束后自动入座</span>
-  <button type="button" class="btn btn-small btn-primary spectator-btn" data-testid="cycle-spectator-btn">切换观战视角</button>
+  <span class="spectator-text" data-i18n="spectator.banner"></span>
+  <button type="button" class="btn btn-small btn-primary spectator-btn" data-testid="cycle-spectator-btn" data-i18n="spectator.switch"></button>
 </div>
 
-<section id="results-panel" class="panel results-panel" aria-label="本局结算">
+<section id="results-panel" class="panel results-panel" data-i18n-aria="results.aria">
   <div class="results-card glass-card">
     <header class="results-header">
-      <h2 class="results-title">本局结算</h2>
+      <h2 class="results-title" data-i18n="results.title"></h2>
       <span id="results-subtitle" class="results-subtitle"></span>
     </header>
 
     <div class="results-body">
       <div class="results-rankings">
-        <h3 class="card-title">🏆 最终排名</h3>
+        <h3 class="card-title" data-i18n="results.rankingsTitle"></h3>
         <ol id="rankings-list" class="rankings-list"></ol>
       </div>
       <div class="results-awards">
-        <h3 class="card-title">🎉 趣味称号</h3>
+        <h3 class="card-title" data-i18n="results.awardsTitle"></h3>
         <div id="awards-list" class="awards-list"></div>
       </div>
     </div>
 
     <footer class="results-actions">
-      <button id="rematch-btn" type="button" class="btn btn-primary" data-testid="rematch-btn">再来一局</button>
-      <button id="return-lobby-btn" type="button" class="btn btn-ghost" data-testid="return-lobby-btn">返回大厅</button>
-      <p id="results-guest-hint" class="guest-hint">等待房主开始下一局…</p>
-      <p id="results-spectator-hint" class="guest-hint spectator-hint">你正在观战 · 本局结束后将自动入座，下一局即可参赛！</p>
+      <button id="rematch-btn" type="button" class="btn btn-primary" data-testid="rematch-btn" data-i18n="results.rematch"></button>
+      <button id="return-lobby-btn" type="button" class="btn btn-ghost" data-testid="return-lobby-btn" data-i18n="results.returnLobby"></button>
+      <p id="results-guest-hint" class="guest-hint" data-i18n="results.guestHint"></p>
+      <p id="results-spectator-hint" class="guest-hint spectator-hint" data-i18n="results.spectatorHint"></p>
     </footer>
   </div>
 </section>
 
 <div id="settings-backdrop" class="settings-backdrop" hidden></div>
-<aside id="settings-drawer" class="settings-drawer" aria-label="游戏设置" hidden>
+<aside id="settings-drawer" class="settings-drawer" data-i18n-aria="settings.aria" hidden>
   <div class="settings-header">
-    <h3 class="settings-title">⚙️ 游戏设置</h3>
-    <button id="settings-close-btn" type="button" class="icon-btn" aria-label="关闭设置" title="关闭">×</button>
+    <h3 class="settings-title" data-i18n="settings.title"></h3>
+    <button id="settings-close-btn" type="button" class="icon-btn" data-i18n-aria="common.close" data-i18n-title="common.close">×</button>
   </div>
   <div class="settings-body">
+    <label class="setting-row" for="settings-language-select">
+      <span class="setting-label" data-i18n="common.language"></span>
+      <button id="settings-language-select" type="button" class="select-input"></button>
+    </label>
     <label class="setting-row" for="quality-select">
-      <span class="setting-label">画质</span>
+      <span class="setting-label" data-i18n="settings.quality"></span>
       <button id="quality-select" type="button" class="select-input"></button>
     </label>
     <label class="setting-row" for="autocruise-toggle">
-      <span class="setting-label">自动巡航</span>
+      <span class="setting-label" data-i18n="settings.autoCruise"></span>
       <input id="autocruise-toggle" type="checkbox" class="toggle-input" />
     </label>
     <label class="setting-row" for="steer-mode-select">
-      <span class="setting-label">手机转向模式</span>
+      <span class="setting-label" data-i18n="settings.steerMode"></span>
       <button id="steer-mode-select" type="button" class="select-input"></button>
     </label>
     <label class="setting-row" for="sound-toggle">
-      <span class="setting-label">游戏音效</span>
+      <span class="setting-label" data-i18n="settings.sound"></span>
       <input id="sound-toggle" type="checkbox" class="toggle-input" checked />
     </label>
     <label class="setting-row" for="volume-slider">
-      <span class="setting-label">总音量</span>
+      <span class="setting-label" data-i18n="settings.masterVolume"></span>
       <input id="volume-slider" type="range" class="range-input" min="0" max="100" step="5" value="70" />
     </label>
     <label class="setting-row" for="bgm-toggle">
-      <span class="setting-label">背景音乐 (BGM)</span>
+      <span class="setting-label" data-i18n="settings.bgm"></span>
       <input id="bgm-toggle" type="checkbox" class="toggle-input" checked />
     </label>
     <label class="setting-row" for="bgm-volume-slider">
-      <span class="setting-label">BGM 音量</span>
+      <span class="setting-label" data-i18n="settings.bgmVolume"></span>
       <input id="bgm-volume-slider" type="range" class="range-input" min="0" max="100" step="5" value="42" />
     </label>
     <label class="setting-row" for="bgm-mode-select">
-      <span class="setting-label">BGM 曲目</span>
+      <span class="setting-label" data-i18n="settings.bgmTrack"></span>
       <button id="bgm-mode-select" type="button" class="select-input"></button>
     </label>
     <div class="setting-row">
-      <span class="setting-label">全屏模式</span>
-      <button id="settings-fullscreen-btn" type="button" class="btn btn-small btn-ghost settings-fs-btn">⛶ 进入全屏</button>
+      <span class="setting-label" data-i18n="settings.fullscreen"></span>
+      <button id="settings-fullscreen-btn" type="button" class="btn btn-small btn-ghost settings-fs-btn"></button>
     </div>
-    <div class="pc-keymap-section" aria-label="键盘与手柄操控说明">
-      <div class="pc-keymap-title">${KEYBOARD_ICON_SVG}<span>键位说明</span></div>
+    <div class="pc-keymap-section" data-i18n-aria="settings.keymapAria">
+      <div class="pc-keymap-title">${KEYBOARD_ICON_SVG}<span data-i18n="settings.keymapTitle"></span></div>
       <dl class="pc-keymap-grid">
-        <dt>转向</dt><dd><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span><span class="pc-hint-or">或</span><span class="kbd-pair"><kbd>←</kbd><kbd>→</kbd></span></dd>
-        <dt>加速 / 刹车</dt><dd><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span><span class="pc-hint-or">或</span><span class="kbd-pair"><kbd>↑</kbd><kbd>↓</kbd></span></dd>
-        <dt>冲刺 / 起步</dt><dd class="is-accent-boost"><kbd>Shift</kbd><kbd>J</kbd><kbd>K</kbd></dd>
-        <dt>使用道具</dt><dd class="is-accent-item"><kbd>Space</kbd><kbd>E</kbd><kbd>Enter</kbd></dd>
-        <dt>后视镜</dt><dd><kbd>C</kbd><kbd>B</kbd></dd>
-        <dt>自动巡航</dt><dd><kbd>T</kbd></dd>
-        <dt>全屏 / 音乐</dt><dd><kbd>F</kbd><kbd>M</kbd></dd>
+        <dt data-i18n="settings.keySteer"></dt><dd><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span><span class="pc-hint-or" data-i18n="hint.or"></span><span class="kbd-pair"><kbd>←</kbd><kbd>→</kbd></span></dd>
+        <dt data-i18n="settings.keyGasBrake"></dt><dd><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span><span class="pc-hint-or" data-i18n="hint.or"></span><span class="kbd-pair"><kbd>↑</kbd><kbd>↓</kbd></span></dd>
+        <dt data-i18n="settings.keyBoost"></dt><dd class="is-accent-boost"><kbd>Shift</kbd><kbd>J</kbd><kbd>K</kbd></dd>
+        <dt data-i18n="settings.keyItem"></dt><dd class="is-accent-item"><kbd>Space</kbd><kbd>E</kbd><kbd>Enter</kbd></dd>
+        <dt data-i18n="settings.keyRear"></dt><dd><kbd>C</kbd><kbd>B</kbd></dd>
+        <dt data-i18n="settings.keyCruise"></dt><dd><kbd>T</kbd></dd>
+        <dt data-i18n="settings.keyFullBgm"></dt><dd><kbd>F</kbd><kbd>M</kbd></dd>
       </dl>
-      <p class="pc-keymap-note">倒计时 1→GO 按 <kbd>Shift</kbd> 完美起步，腾空按 <kbd>Shift</kbd> 摆姿特技</p>
+      <p class="pc-keymap-note"><span data-i18n="settings.keymapNotePrefix"></span> <kbd>Shift</kbd> <span data-i18n="settings.keymapNoteMid"></span></p>
       <div class="pc-gamepad-strip">
-        <span class="pc-gamepad-label">${GAMEPAD_ICON_SVG}<span>手柄</span></span>
-        <span class="pc-gp-pill">左摇杆 转向</span>
-        <span class="pc-gp-pill">A / RT 冲刺</span>
-        <span class="pc-gp-pill">X / LB 道具</span>
-        <span class="pc-gp-pill">B / LT 刹车</span>
+        <span class="pc-gamepad-label">${GAMEPAD_ICON_SVG}<span data-i18n="settings.gamepadLabel"></span></span>
+        <span class="pc-gp-pill" data-i18n="settings.gpSteer"></span>
+        <span class="pc-gp-pill" data-i18n="settings.gpBoost"></span>
+        <span class="pc-gp-pill" data-i18n="settings.gpItem"></span>
+        <span class="pc-gp-pill" data-i18n="settings.gpBrake"></span>
       </div>
     </div>
-    <p class="settings-tip">画质、音效与自动巡航实时生效；手机转向模式仅触屏操控时生效。</p>
+    <p class="settings-tip" data-i18n="settings.tip"></p>
   </div>
 </aside>
 
-<div id="mobile-controls" class="mobile-controls" data-steer-mode="buttons" aria-label="触屏操控">
+<div id="mobile-controls" class="mobile-controls" data-steer-mode="buttons" data-i18n-aria="touch.aria">
   <div class="touch-cluster touch-cluster-left">
     <div class="touch-steer-buttons">
-      <button type="button" class="touch-btn steer-btn" data-touch-action="steer-left" aria-label="左转">◀</button>
-      <button type="button" class="touch-btn steer-btn" data-touch-action="steer-right" aria-label="右转">▶</button>
+      <button type="button" class="touch-btn steer-btn" data-touch-action="steer-left" data-i18n-aria="touch.left">◀</button>
+      <button type="button" class="touch-btn steer-btn" data-touch-action="steer-right" data-i18n-aria="touch.right">▶</button>
     </div>
-    <div class="touch-joystick" data-touch-joystick="true" aria-label="滑动摇杆">
+    <div class="touch-joystick" data-touch-joystick="true" data-i18n-aria="touch.joystick">
       <div id="touch-stick-knob" class="touch-stick-knob"></div>
     </div>
   </div>
   <div class="touch-cluster touch-cluster-right">
-    <button type="button" class="touch-btn brake-btn" data-touch-action="brake">刹车</button>
-    <button type="button" class="touch-btn item-btn" data-touch-action="item">道具</button>
-    <button type="button" class="touch-btn boost-btn" data-touch-action="boost">冲刺⚡</button>
+    <button type="button" class="touch-btn brake-btn" data-touch-action="brake" data-i18n="touch.brake"></button>
+    <button type="button" class="touch-btn item-btn" data-touch-action="item" data-i18n="touch.item"></button>
+    <button type="button" class="touch-btn boost-btn" data-touch-action="boost" data-i18n="touch.boost"></button>
   </div>
 </div>
 `;
@@ -858,6 +843,7 @@ export class AppUI {
   private connectionStatusEl!: HTMLElement;
   private connectionStatusText!: HTMLElement;
 
+  private joinLanguageSelect!: CustomSelect;
   private joinPanel!: HTMLElement;
   private nicknameInput!: HTMLInputElement;
   private randomNameBtn!: HTMLButtonElement;
@@ -927,7 +913,9 @@ export class AppUI {
   private fullscreenBtn!: HTMLButtonElement;
   private globalFullscreenBtn!: HTMLButtonElement;
   private settingsFullscreenBtn!: HTMLButtonElement;
+  private settingsLanguageSelect!: CustomSelect;
   private removeFullscreenListener: (() => void) | null = null;
+  private removeLocaleListener: (() => void) | null = null;
   private joinPending = false;
   private joinPendingTimer: number | null = null;
 
@@ -1001,12 +989,13 @@ export class AppUI {
     if (options.lanInfo) this.lanInfo = options.lanInfo;
 
     this.buildDom();
+    this.applyTranslations();
     this.populateStaticOptions();
     this.nicknameInput.maxLength = 24;
     this.nicknameInput.value = (options.defaultName ?? '').slice(0, 24);
     this.hatSelect.value = this.selectedHatId;
     this.renderColorSwatches();
-    this.deviceBadge.textContent = this.device === 'mobile' ? '📱 手机端' : '🖥 PC 端';
+    this.syncDeviceBadge();
 
     this.initListeners();
     this.refreshTouchMode();
@@ -1021,6 +1010,7 @@ export class AppUI {
     window.addEventListener('orientationchange', this.onWindowOrientationChange, { passive: true });
     document.addEventListener('keydown', this.onDocumentKeyDown);
     this.removeFullscreenListener = onFullscreenChange(() => this.syncFullscreenUi());
+    this.removeLocaleListener = onLocaleChange(() => this.handleLocaleChanged());
     this.syncFullscreenUi();
   }
 
@@ -1037,7 +1027,7 @@ export class AppUI {
   setConnectionState(state: 'connecting' | 'connected' | 'disconnected' | 'reconnecting', detail?: string): void {
     if (this.disposed) return;
     this.connectionState = state;
-    const base = CONNECTION_LABELS[state] ?? state;
+    const base = t(CONNECTION_KEYS[state] ?? 'conn.connecting');
     const trimmed = (detail ?? '').trim();
     const text = trimmed ? `${base} · ${trimmed}` : base;
     this.root.dataset.connection = state;
@@ -1268,8 +1258,8 @@ export class AppUI {
     this.hudItem.style.removeProperty('--roll-progress');
     this.hudItem.dataset.itemId = '';
     this.hudItemIcon.textContent = '🎁';
-    this.hudItemLabel.textContent = '无道具';
-    this.hudItem.setAttribute('aria-label', '当前无道具');
+    this.hudItemLabel.textContent = t('hud.noItem');
+    this.hudItem.setAttribute('aria-label', t('hud.noItemAria'));
 
     const perfDefault = '0 FPS · 0 DC';
     this.hudCache.perf = perfDefault;
@@ -1336,6 +1326,8 @@ export class AppUI {
     document.removeEventListener('keydown', this.onDocumentKeyDown);
     this.removeFullscreenListener?.();
     this.removeFullscreenListener = null;
+    this.removeLocaleListener?.();
+    this.removeLocaleListener = null;
     for (const select of this.customSelects) select.dispose();
     this.customSelects.length = 0;
 
@@ -1425,7 +1417,7 @@ export class AppUI {
 
     const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
     if (/MicroMessenger/i.test(userAgent) && this.wechatBanner) {
-      this.wechatBanner.textContent = WECHAT_BANNER_TEXT;
+      this.wechatBanner.textContent = t('wechat.banner');
       this.wechatBanner.hidden = false;
       this.wechatBanner.style.removeProperty('display');
       this.wechatBanner.classList.add('is-visible');
@@ -1442,6 +1434,7 @@ export class AppUI {
     this.connectionStatusEl = requireEl<HTMLElement>(this.root, '#connection-status');
     this.connectionStatusText = requireEl<HTMLElement>(this.root, '#connection-status-text');
 
+    this.joinLanguageSelect = this.createCustomSelect('#join-language-select');
     this.joinPanel = requireEl<HTMLElement>(this.root, '#join-panel');
     this.nicknameInput = requireEl<HTMLInputElement>(this.root, '#nickname-input');
     this.randomNameBtn = requireEl<HTMLButtonElement>(this.root, '#random-name-btn');
@@ -1521,6 +1514,7 @@ export class AppUI {
     this.settingsBackdrop = requireEl<HTMLElement>(this.root, '#settings-backdrop');
     this.settingsDrawer = requireEl<HTMLElement>(this.root, '#settings-drawer');
     this.settingsCloseBtn = requireEl<HTMLButtonElement>(this.root, '#settings-close-btn');
+    this.settingsLanguageSelect = this.createCustomSelect('#settings-language-select');
     this.qualitySelect = this.createCustomSelect('#quality-select');
     this.autocruiseToggle = requireEl<HTMLInputElement>(this.root, '#autocruise-toggle');
     this.steerModeSelect = this.createCustomSelect('#steer-mode-select');
@@ -1558,55 +1552,159 @@ export class AppUI {
     return select;
   }
 
+  private applyTranslations(): void {
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-i18n]')) {
+      const key = el.dataset.i18n as MessageKey | undefined;
+      if (key) el.textContent = t(key);
+    }
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-i18n-aria]')) {
+      const key = el.dataset.i18nAria as MessageKey | undefined;
+      if (key) el.setAttribute('aria-label', t(key));
+    }
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-i18n-title]')) {
+      const key = el.dataset.i18nTitle as MessageKey | undefined;
+      if (key) el.setAttribute('title', t(key));
+    }
+    for (const el of this.root.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]')) {
+      const key = el.dataset.i18nPlaceholder as MessageKey | undefined;
+      if (key) el.placeholder = t(key);
+    }
+    for (const el of this.root.querySelectorAll<HTMLImageElement>('[data-i18n-alt]')) {
+      const key = el.dataset.i18nAlt as MessageKey | undefined;
+      if (key) el.alt = t(key);
+    }
+    if (this.wechatBanner?.classList.contains('is-visible')) {
+      this.wechatBanner.textContent = t('wechat.banner');
+    }
+  }
+
+  private syncDeviceBadge(): void {
+    this.deviceBadge.textContent =
+      this.device === 'mobile' ? t('common.deviceMobileLong') : t('common.devicePcLong');
+  }
+
+  private handleLocaleChanged(): void {
+    if (this.disposed) return;
+    this.applyTranslations();
+    this.populateStaticOptions();
+    this.syncDeviceBadge();
+    this.renderColorSwatches();
+    this.setConnectionState(this.connectionState);
+    this.syncFullscreenUi();
+    this.syncSettingsUi();
+    this.updateRootState();
+    this.renderLobby();
+    this.renderResults();
+    this.hudCache.itemId = '__unset__';
+    this.hudCache.status = '__unset__';
+    if (this.lastSnapshot) {
+      this.updateSnapshotHud(this.lastSnapshot, this.clockAnchor?.serverNow ?? 0);
+    } else {
+      this.hudItemLabel.textContent = t('hud.noItem');
+      this.hudItem.setAttribute('aria-label', t('hud.noItemAria'));
+    }
+  }
+
   private populateStaticOptions(): void {
-    this.hatSelect.setOptions([
-      { value: '', label: '无头饰' },
-      ...this.hats.map((hat) => ({ value: hat.id, label: hat.label })),
-    ]);
+    const locale = getLocale();
+    const localeOptions = SUPPORTED_LOCALES.map((code) => ({
+      value: code,
+      label: LOCALE_LABELS[code],
+    }));
+    const setWithPreserve = (
+      select: CustomSelect,
+      options: Array<{ value: string; label: string; disabled?: boolean }>,
+      fallback?: string,
+    ): void => {
+      const prev = select.value || fallback || '';
+      select.setOptions(options);
+      if (prev) select.setValue(prev);
+    };
 
-    this.vehicleSelect.setOptions(
+    setWithPreserve(this.joinLanguageSelect, localeOptions, locale);
+    this.joinLanguageSelect.value = locale;
+    setWithPreserve(this.settingsLanguageSelect, localeOptions, locale);
+    this.settingsLanguageSelect.value = locale;
+
+    setWithPreserve(
+      this.hatSelect,
+      [
+        { value: '', label: t('join.noHat') },
+        ...this.hats.map((hat) => ({
+          value: hat.id,
+          label: getHatLabel(hat.id, hat.label),
+        })),
+      ],
+      this.selectedHatId,
+    );
+
+    setWithPreserve(
+      this.vehicleSelect,
       this.vehicles.length === 0
-        ? [{ value: '', label: '默认车辆', disabled: true }]
-        : this.vehicles.map((vehicle) => ({ value: vehicle.id, label: vehicle.displayName })),
+        ? [{ value: '', label: t('lobby.vehicleDefault'), disabled: true }]
+        : this.vehicles.map((vehicle) => ({
+            value: vehicle.id,
+            label: getVehicleName(vehicle.id, vehicle.displayName),
+          })),
     );
 
-    this.trackSelect.setOptions(
+    setWithPreserve(
+      this.trackSelect,
       this.tracks.length === 0
-        ? [{ value: '', label: '默认赛道' }]
-        : this.tracks.map((track) => ({ value: track.id, label: track.displayName })),
+        ? [{ value: '', label: t('lobby.defaultTrack') }]
+        : this.tracks.map((track) => ({
+            value: track.id,
+            label: getTrackName(track.id, track.displayName),
+          })),
     );
 
-    this.lapsSelect.setOptions(
-      this.lapsOptions.map((lap) => ({ value: String(lap), label: `${lap} 圈` })),
+    setWithPreserve(
+      this.lapsSelect,
+      this.lapsOptions.map((lap) => ({
+        value: String(lap),
+        label: lap === 1 ? t('lobby.lapsValueOne') : t('lobby.lapsValue', { count: lap }),
+      })),
     );
 
-    this.fillSelect.setOptions(
+    setWithPreserve(
+      this.fillSelect,
       this.fillOptions.map((fill) => ({
         value: String(fill),
-        label: fill === 0 ? '关闭（仅真人）' : `补满至 ${fill} 人`,
+        label: fill === 0 ? t('lobby.fillOff') : t('lobby.fillCount', { count: fill }),
       })),
     );
 
-    this.aiDifficultySelect.setOptions(
+    setWithPreserve(
+      this.aiDifficultySelect,
       AI_DIFFICULTIES.map((difficulty) => ({
         value: difficulty,
-        label: AI_DIFFICULTY_LABELS[difficulty],
+        label: getAiDifficultyLabel(difficulty),
       })),
     );
 
-    this.qualitySelect.setOptions([
-      { value: 'high', label: '高' },
-      { value: 'medium', label: '中' },
-      { value: 'low', label: '低' },
-    ]);
+    setWithPreserve(
+      this.qualitySelect,
+      [
+        { value: 'high', label: t('settings.qualityHigh') },
+        { value: 'medium', label: t('settings.qualityMedium') },
+        { value: 'low', label: t('settings.qualityLow') },
+      ],
+      this.settings.quality,
+    );
 
-    this.steerModeSelect.setOptions([
-      { value: 'buttons', label: '双按键' },
-      { value: 'joystick', label: '滑动摇杆' },
-    ]);
+    setWithPreserve(
+      this.steerModeSelect,
+      [
+        { value: 'buttons', label: t('settings.steerButtons') },
+        { value: 'joystick', label: t('settings.steerJoystick') },
+      ],
+      this.settings.mobileSteerMode,
+    );
 
-    this.bgmModeSelect.setOptions(
-      BGM_TRACK_MODES.map((mode) => ({ value: mode, label: BGM_TRACK_LABELS[mode] })),
+    setWithPreserve(
+      this.bgmModeSelect,
+      BGM_TRACK_MODES.map((mode) => ({ value: mode, label: getBgmTrackLabel(mode) })),
+      this.settings.bgmTrackMode,
     );
   }
 
@@ -1618,7 +1716,7 @@ export class AppUI {
       swatch.className = 'color-swatch';
       swatch.dataset.color = color;
       swatch.style.setProperty('--swatch', color);
-      swatch.setAttribute('aria-label', `车队配色 ${index + 1}`);
+      swatch.setAttribute('aria-label', t('join.teamColorAria', { index: index + 1 }));
       swatch.setAttribute('aria-pressed', color === this.selectedColor ? 'true' : 'false');
       swatch.classList.toggle('selected', color === this.selectedColor);
       this.colorSwatchesEl.appendChild(swatch);
@@ -1686,35 +1784,49 @@ export class AppUI {
     const res = await toggleFullscreen();
     this.syncFullscreenUi();
     if (res === 'unsupported') {
-      this.showToast('当前浏览器不支持网页全屏，可「添加到主屏幕」体验全屏', 'warn');
+      this.showToast(t('global.fullscreenUnsupportedToast'), 'warn');
     } else if (res === 'failed') {
-      this.showToast('无法切换全屏模式，请稍后重试', 'warn');
+      this.showToast(t('global.fullscreenFailedToast'), 'warn');
     }
   }
 
   private toggleBgmQuick(): void {
     const next = !this.settings.bgmEnabled;
     this.applyUserSettings({ bgmEnabled: next });
-    this.showToast(next ? `🎵 BGM 已开启 · ${BGM_TRACK_LABELS[this.settings.bgmTrackMode]}` : '🔇 BGM 已静音', 'info');
+    this.showToast(
+      next
+        ? t('toast.bgmOn', { track: getBgmTrackLabel(this.settings.bgmTrackMode) })
+        : t('toast.bgmOff'),
+      'info',
+    );
   }
 
   private syncFullscreenUi(): void {
     const supported = isFullscreenSupported();
     const active = isFullscreenActive();
     const icon = active ? '⤡' : '⛶';
-    const label = active ? '退出全屏 (F)' : '全屏模式 (F)';
+    const label = active ? t('global.exitFullscreenTitle') : t('global.fullscreenTitle');
     for (const btn of [this.fullscreenBtn, this.globalFullscreenBtn]) {
       btn.textContent = icon;
-      btn.title = supported ? label : '当前浏览器不支持网页全屏';
+      btn.title = supported ? label : t('global.fullscreenUnsupported');
       btn.setAttribute('aria-label', label);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       btn.classList.toggle('is-active', active);
     }
-    this.settingsFullscreenBtn.textContent = active ? '⤡ 退出全屏' : '⛶ 进入全屏';
+    this.settingsFullscreenBtn.textContent = active
+      ? t('settings.exitFullscreen')
+      : t('settings.enterFullscreen');
     this.settingsFullscreenBtn.disabled = !supported;
   }
 
   private initListeners(): void {
+    this.joinLanguageSelect.onChange((value) => {
+      if (isLocale(value)) setLocale(value);
+    });
+    this.settingsLanguageSelect.onChange((value) => {
+      if (isLocale(value)) setLocale(value);
+    });
+
     this.randomNameBtn.addEventListener('click', () => {
       const current = this.nicknameInput.value.trim();
       const name = this.pickRandomName(current);
@@ -1825,7 +1937,7 @@ export class AppUI {
     this.bgmModeSelect.onChange((value) => {
       if (isBgmTrackMode(value)) {
         this.applyUserSettings({ bgmTrackMode: value });
-        this.showToast(`🎵 BGM 切换为：${BGM_TRACK_LABELS[value]}`, 'info');
+        this.showToast(t('toast.bgmSwitched', { track: getBgmTrackLabel(value) }), 'info');
       }
     });
 
@@ -1848,10 +1960,11 @@ export class AppUI {
   /* ---------------------------------------------------------------------- */
 
   private pickRandomName(exclude?: string): string {
-    const pool = exclude ? FUN_NAMES.filter((name) => name !== exclude) : FUN_NAMES;
-    const source = pool.length > 0 ? pool : FUN_NAMES;
+    const names = getFunNames();
+    const pool = exclude ? names.filter((name) => name !== exclude) : names;
+    const source = pool.length > 0 ? pool : names;
     const index = Math.floor(Math.random() * source.length);
-    return source[index] ?? '追风少年';
+    return source[index] ?? names[0] ?? 'Rider';
   }
 
   private clearJoinPending(): void {
@@ -1940,7 +2053,7 @@ export class AppUI {
     const displayName = localPlayer?.name ?? this.identity?.name ?? '';
     const displayColor = localPlayer?.color ?? this.identity?.color ?? this.selectedColor;
 
-    this.lobbyIdentityName.textContent = displayName || '未命名车手';
+    this.lobbyIdentityName.textContent = displayName || t('common.unnamed');
     this.lobbyIdentityDot.style.background = safeCssColor(displayColor);
     this.lobbyHostBadge.hidden = !isHost;
 
@@ -1955,7 +2068,9 @@ export class AppUI {
     this.startRaceBtn.hidden = !isHost;
     const connectedRacers = this.countConnectedRacers();
     this.startRaceBtn.disabled = !isHost || connectedRacers < 1;
-    this.startRaceBtn.title = this.startRaceBtn.disabled ? '至少需要 1 名在线参赛者' : '立即发车';
+    this.startRaceBtn.title = this.startRaceBtn.disabled
+      ? t('lobby.startNeedRacer')
+      : t('lobby.startNow');
     this.guestHint.hidden = isHost;
 
     this.updateReadyButton();
@@ -1966,7 +2081,11 @@ export class AppUI {
     const spectator = this.role === 'spectator' || localPlayer?.role === 'spectator';
     const ready = this.pendingReady ?? localPlayer?.ready ?? false;
     this.readyBtn.disabled = spectator;
-    this.readyBtn.textContent = spectator ? '观战中' : ready ? '取消准备' : '准备';
+    this.readyBtn.textContent = spectator
+      ? t('lobby.spectating')
+      : ready
+        ? t('lobby.unready')
+        : t('lobby.ready');
     this.readyBtn.classList.toggle('is-ready', !spectator && ready);
     this.readyBtn.setAttribute('aria-pressed', ready ? 'true' : 'false');
   }
@@ -1977,15 +2096,19 @@ export class AppUI {
     const racerCount = players.filter((player) => player.role === 'racer').length;
     const spectatorCount = players.length - racerCount;
     if (players.length === 0) {
-      this.playersCountEl.textContent = '等待玩家加入…';
+      this.playersCountEl.textContent = t('lobby.waitingPlayers');
       const empty = document.createElement('div');
       empty.className = 'players-empty';
-      empty.textContent = '还没有玩家，快把链接或二维码分享给朋友吧！';
+      empty.textContent = t('lobby.playersEmpty');
       this.playersList.appendChild(empty);
       return;
     }
     this.playersCountEl.textContent =
-      spectatorCount > 0 ? `${racerCount} 名参赛者 · ${spectatorCount} 名观战` : `${racerCount} 名参赛者`;
+      spectatorCount > 0
+        ? t('lobby.playersCountWithSpec', { racers: racerCount, spectators: spectatorCount })
+        : racerCount === 1
+          ? t('lobby.playersCountOne')
+          : t('lobby.playersCount', { racers: racerCount });
 
     const localId = this.getLocalPlayerId();
     for (const player of players) {
@@ -2016,32 +2139,35 @@ export class AppUI {
 
       const nameEl = document.createElement('span');
       nameEl.className = 'player-name';
-      nameEl.textContent = player.name || '未命名车手';
+      nameEl.textContent = player.name || t('common.unnamed');
       nameRow.appendChild(nameEl);
 
-      if (isLocal) nameRow.appendChild(makeBadge('local-badge', '你'));
+      if (isLocal) nameRow.appendChild(makeBadge('local-badge', t('common.you')));
       if (player.isHost) {
-        const crown = makeBadge('host-crown', '👑', '房主');
-        crown.setAttribute('aria-label', '房主');
+        const crown = makeBadge('host-crown', '👑', t('common.host'));
+        crown.setAttribute('aria-label', t('common.host'));
         nameRow.appendChild(crown);
       }
-      if (player.isAi) nameRow.appendChild(makeBadge('ai-badge', '🤖 AI'));
+      if (player.isAi) nameRow.appendChild(makeBadge('ai-badge', `🤖 ${t('common.ai')}`));
       nameRow.appendChild(
-        makeBadge(isSpectator ? 'role-badge role-spectator' : 'role-badge role-racer', isSpectator ? '观战' : '参赛者'),
+        makeBadge(
+          isSpectator ? 'role-badge role-spectator' : 'role-badge role-racer',
+          isSpectator ? t('common.spectator') : t('common.racer'),
+        ),
       );
-      if (!player.connected) nameRow.appendChild(makeBadge('disconnected-badge', '已断线'));
+      if (!player.connected) nameRow.appendChild(makeBadge('disconnected-badge', t('common.disconnected')));
 
       const tagRow = document.createElement('div');
       tagRow.className = 'player-tags';
 
       const deviceTag = document.createElement('span');
       deviceTag.className = 'tag device-tag';
-      deviceTag.textContent = player.device === 'mobile' ? '📱 手机' : '🖥 PC';
+      deviceTag.textContent = player.device === 'mobile' ? t('common.deviceMobile') : t('common.devicePc');
       tagRow.appendChild(deviceTag);
 
       const readyTag = document.createElement('span');
       readyTag.className = `tag ready-tag ${player.ready ? 'is-ready' : 'is-not-ready'}`;
-      readyTag.textContent = player.ready ? '已准备' : '未准备';
+      readyTag.textContent = player.ready ? t('lobby.readyTag') : t('lobby.notReadyTag');
       tagRow.appendChild(readyTag);
 
       main.appendChild(nameRow);
@@ -2068,7 +2194,7 @@ export class AppUI {
     const target = localPlayer?.vehicleId || this.vehicles[0]?.id || '';
     if (target) this.syncSelectValue(this.vehicleSelect, target, target);
     this.vehicleHint.hidden = !spectator;
-    this.vehicleHint.textContent = spectator ? '观战中，本局结束后自动入座即可选择爱车' : '';
+    this.vehicleHint.textContent = spectator ? t('lobby.vehicleSpectatorHint') : '';
   }
 
   private syncSelectValue(select: CustomSelect, value: string, fallbackLabel?: string): void {
@@ -2081,17 +2207,23 @@ export class AppUI {
 
   private syncConfigControls(): void {
     const config = this.getActiveConfig();
-    this.syncSelectValue(this.trackSelect, config.trackId, config.trackId || '默认赛道');
-    this.syncSelectValue(this.lapsSelect, String(config.laps), `${config.laps} 圈`);
+    this.syncSelectValue(this.trackSelect, config.trackId, config.trackId || t('lobby.defaultTrack'));
+    this.syncSelectValue(
+      this.lapsSelect,
+      String(config.laps),
+      config.laps === 1 ? t('lobby.lapsValueOne') : t('lobby.lapsValue', { count: config.laps }),
+    );
     this.syncSelectValue(
       this.fillSelect,
       String(config.fillToRacers),
-      config.fillToRacers === 0 ? '关闭（仅真人）' : `补满至 ${config.fillToRacers} 人`,
+      config.fillToRacers === 0
+        ? t('lobby.fillOff')
+        : t('lobby.fillCount', { count: config.fillToRacers }),
     );
     this.syncSelectValue(
       this.aiDifficultySelect,
       config.aiDifficulty,
-      AI_DIFFICULTY_LABELS[config.aiDifficulty] ?? config.aiDifficulty,
+      getAiDifficultyLabel(config.aiDifficulty),
     );
     if (this.itemsToggle.checked !== config.itemsEnabled) this.itemsToggle.checked = config.itemsEnabled;
     if (this.rubberbandToggle.checked !== config.rubberBand) this.rubberbandToggle.checked = config.rubberBand;
@@ -2102,20 +2234,25 @@ export class AppUI {
     this.configSummaryList.innerHTML = '';
     const track = this.tracks.find((item) => item.id === config.trackId);
     const entries: Array<[string, string]> = [
-      ['赛道', track?.displayName ?? config.trackId ?? '默认赛道'],
-      ['圈数', `${config.laps} 圈`],
-      ['道具', config.itemsEnabled ? '开启 · 聚会互坑' : '关闭'],
+      [t('lobby.track'), getTrackName(config.trackId, track?.displayName ?? t('lobby.defaultTrack'))],
+      [t('lobby.laps'), config.laps === 1 ? t('lobby.lapsValueOne') : t('lobby.lapsValue', { count: config.laps })],
+      [t('lobby.itemsLabel'), config.itemsEnabled ? t('lobby.itemsOn') : t('lobby.itemsOff')],
       [
-        'AI 补位目标',
-        config.fillToRacers === 0 ? '关闭（仅真人）' : `补满至 ${config.fillToRacers} 人（自动补入 AI）`,
-      ],
-      [
-        'AI 难度',
+        t('lobby.fillTargetShort'),
         config.fillToRacers === 0
-          ? '未启用（仅真人）'
-          : (AI_DIFFICULTY_LABELS[config.aiDifficulty] ?? config.aiDifficulty),
+          ? t('lobby.fillOff')
+          : t('lobby.fillCountSummary', { count: config.fillToRacers }),
       ],
-      ['聚会平衡', config.rubberBand ? '开启 · 温和橡皮筋' : '关闭 · 纯竞技'],
+      [
+        t('lobby.aiDifficulty'),
+        config.fillToRacers === 0
+          ? t('lobby.aiDifficultyOff')
+          : getAiDifficultyLabel(config.aiDifficulty),
+      ],
+      [
+        t('lobby.rubberBandLabel'),
+        config.rubberBand ? t('lobby.rubberBandOn') : t('lobby.rubberBandOff'),
+      ],
     ];
     for (const [label, value] of entries) {
       const li = document.createElement('li');
@@ -2191,15 +2328,16 @@ export class AppUI {
     }
 
     this.lanUrlRow.hidden = false;
-    this.lanUrl.textContent = url || '请查看房主终端显示的局域网地址';
+    this.lanUrl.textContent = url || t('lan.urlFallback');
     this.copyLanBtn.disabled = !url;
 
-    this.lanNotice.textContent = notice || DEFAULT_LAN_NOTICE;
+    this.lanNotice.textContent = t('lan.notice', { port: info.port || 3000 });
 
     const candidates = toArray<unknown>(info.candidates as unknown).filter(
       (value): value is string => typeof value === 'string' && value.trim().length > 0,
     );
-    const candidatesText = candidates.length > 1 ? `备选地址：${candidates.join(' · ')}` : '';
+    const candidatesText =
+      candidates.length > 1 ? t('lan.candidates', { list: candidates.join(' · ') }) : '';
     this.lanCandidates.textContent = candidatesText;
     this.lanCandidates.hidden = !candidatesText;
   }
@@ -2208,15 +2346,15 @@ export class AppUI {
     if (this.disposed) return;
     const url = (this.lanInfo?.lanUrl ?? '').trim();
     if (!url) {
-      this.showToast('暂无可复制的局域网链接', 'warn');
+      this.showToast(t('lan.copyEmpty'), 'warn');
       return;
     }
     const ok = await this.copyTextToClipboard(url);
     if (this.disposed) return;
     if (ok) {
-      this.setCopyButtonFeedback('已复制 ✓');
+      this.setCopyButtonFeedback(t('lan.copied'));
     } else {
-      this.showToast('复制失败，请手动选中链接复制', 'warn');
+      this.showToast(t('lan.copyFailed'), 'warn');
     }
   }
 
@@ -2258,7 +2396,7 @@ export class AppUI {
     this.copyLanBtn.textContent = label;
     this.copyFeedbackTimer = window.setTimeout(() => {
       this.copyFeedbackTimer = null;
-      if (!this.disposed) this.copyLanBtn.textContent = '复制链接';
+      if (!this.disposed) this.copyLanBtn.textContent = t('lan.copy');
     }, 1500);
   }
 
@@ -2307,7 +2445,7 @@ export class AppUI {
     this.root.dataset.connection = this.connectionState;
     this.root.dataset.settingsOpen = this.settingsOpen ? 'true' : 'false';
     this.root.dataset.steerMode = this.settings.mobileSteerMode;
-    this.pcHintBoostLabel.textContent = this.phase === 'countdown' ? '起步' : '冲刺';
+    this.pcHintBoostLabel.textContent = this.phase === 'countdown' ? t('hint.launch') : t('hint.boost');
     if (this.hudCache.boosting === null) this.root.dataset.boosting = 'false';
   }
 
@@ -2420,7 +2558,7 @@ export class AppUI {
         this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
         this.hudItemLabel.textContent = meta.label;
-        this.hudItem.setAttribute('aria-label', `持有道具：${meta.label}`);
+        this.hudItem.setAttribute('aria-label', t('hud.heldItemAria', { item: meta.label }));
         this.hudItem.style.removeProperty('--roll-progress');
       } else if (itemSlot.mode === 'rolling' && meta && activeItem) {
         this.hudItem.classList.remove('is-empty', 'has-item');
@@ -2430,8 +2568,8 @@ export class AppUI {
         this.pcHintItemIcon.textContent = meta.icon;
         this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
-        this.hudItemLabel.textContent = '抽取中…';
-        this.hudItem.setAttribute('aria-label', `道具抽取中：${meta.label}`);
+        this.hudItemLabel.textContent = t('hud.rolling');
+        this.hudItem.setAttribute('aria-label', t('hud.rollingAria', { item: meta.label }));
         this.hudItem.style.setProperty('--roll-progress', `${rollPct}%`);
       } else {
         this.hudItem.classList.add('is-empty');
@@ -2440,8 +2578,8 @@ export class AppUI {
         this.pcHintItemIcon.textContent = '🎁';
         this.hudItem.dataset.itemId = '';
         this.hudItemIcon.textContent = '🎁';
-        this.hudItemLabel.textContent = '无道具';
-        this.hudItem.setAttribute('aria-label', '当前无道具');
+        this.hudItemLabel.textContent = t('hud.noItem');
+        this.hudItem.setAttribute('aria-label', t('hud.noItemAria'));
         this.hudItem.style.removeProperty('--roll-progress');
       }
     }
@@ -2471,19 +2609,19 @@ export class AppUI {
     let status = '';
     let statusClass = '';
     if (spinning) {
-      status = '🌀 打滑!';
+      status = t('hud.statusSpin');
       statusClass = 'is-danger';
     } else if (crosswind) {
-      status = '💨 横风!';
+      status = t('hud.statusCrosswind');
       statusClass = 'is-danger';
     } else if (shielded) {
-      status = '🛡️ 护盾';
+      status = t('hud.statusShield');
       statusClass = 'is-shield';
     } else if (superSprint) {
-      status = '🚀 超级冲刺';
+      status = t('hud.statusSuperSprint');
       statusClass = 'is-sprint';
     } else if (drafting) {
-      status = '🔥 吸尾流';
+      status = t('hud.statusDraft');
       statusClass = 'is-draft';
     }
     if (status !== this.hudCache.status) {
@@ -2716,7 +2854,9 @@ export class AppUI {
       btn.classList.toggle('is-muted', !bgmActive);
     }
 
-    this.pcHintCruiseLabel.textContent = this.settings.autoCruise ? '巡航开' : '巡航关';
+    this.pcHintCruiseLabel.textContent = this.settings.autoCruise
+      ? t('hint.cruiseOn')
+      : t('hint.cruiseOff');
     this.pcHintCruise.classList.toggle('is-active', this.settings.autoCruise);
 
     const previousMode = this.mobileControls.dataset.steerMode;
@@ -2764,10 +2904,10 @@ export class AppUI {
     }
     const trackId = room.activeTrackId || room.config.trackId;
     const track = this.tracks.find((item) => item.id === trackId);
-    const trackLabel = track?.displayName ?? trackId ?? '';
+    const trackLabel = getTrackName(trackId, track?.displayName ?? trackId ?? '');
     const parts: string[] = [];
-    if (trackLabel) parts.push(`赛道：${trackLabel}`);
-    parts.push(`${room.config.laps} 圈`);
+    if (trackLabel) parts.push(t('results.trackPrefix', { track: trackLabel }));
+    parts.push(room.config.laps === 1 ? t('lobby.lapsValueOne') : t('lobby.lapsValue', { count: room.config.laps }));
     this.resultsSubtitle.textContent = parts.join(' · ');
   }
 
@@ -2777,7 +2917,7 @@ export class AppUI {
     if (rows.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'ranking-empty';
-      empty.textContent = this.resultsData ? '本局没有完赛数据' : '结算统计中…';
+      empty.textContent = this.resultsData ? t('results.empty') : t('results.loading');
       this.rankingsList.appendChild(empty);
       return;
     }
@@ -2813,26 +2953,26 @@ export class AppUI {
 
       const nameEl = document.createElement('span');
       nameEl.className = 'ranking-name';
-      nameEl.textContent = row.name || '未命名车手';
+      nameEl.textContent = row.name || t('common.unnamed');
       nameWrap.appendChild(nameEl);
 
-      if (row.isAi) nameWrap.appendChild(makeBadge('ai-badge', '🤖 AI'));
-      if (localId !== null && row.playerId === localId) nameWrap.appendChild(makeBadge('local-badge', '你'));
-      if (row.disconnected) nameWrap.appendChild(makeBadge('disconnected-badge', '已断线'));
+      if (row.isAi) nameWrap.appendChild(makeBadge('ai-badge', `🤖 ${t('common.ai')}`));
+      if (localId !== null && row.playerId === localId) nameWrap.appendChild(makeBadge('local-badge', t('common.you')));
+      if (row.disconnected) nameWrap.appendChild(makeBadge('disconnected-badge', t('common.disconnected')));
 
       const timeEl = document.createElement('span');
       timeEl.className = 'ranking-time';
       if (row.finishTimeMs != null && Number.isFinite(row.finishTimeMs)) {
         timeEl.textContent = `${(row.finishTimeMs / 1000).toFixed(1)} s`;
       } else {
-        timeEl.textContent = '未完赛';
+        timeEl.textContent = t('results.dnf');
         timeEl.classList.add('is-dnf');
       }
 
       const speedEl = document.createElement('span');
       speedEl.className = 'ranking-speed';
       const maxSpeed = Number.isFinite(row.maxSpeedKmh) ? Math.round(row.maxSpeedKmh) : 0;
-      speedEl.textContent = `极速 ${maxSpeed} km/h`;
+      speedEl.textContent = t('results.topSpeed', { speed: maxSpeed });
 
       li.appendChild(rankEl);
       li.appendChild(dot);
@@ -2849,7 +2989,7 @@ export class AppUI {
     if (awards.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'award-empty';
-      empty.textContent = this.resultsData ? '本局暂无趣味称号，下一局再来争夺！' : '等待称号颁发…';
+      empty.textContent = this.resultsData ? t('results.awardsEmpty') : t('results.awardsLoading');
       this.awardsList.appendChild(empty);
       return;
     }
@@ -2857,10 +2997,11 @@ export class AppUI {
       const card = document.createElement('article');
       card.className = 'award-card';
       card.dataset.awardId = award.id;
+      const localized = getAwardDisplay(award);
 
       const title = document.createElement('h4');
       title.className = 'award-title';
-      title.textContent = award.title || '趣味称号';
+      title.textContent = localized.title;
 
       const player = document.createElement('span');
       player.className = 'award-player';
@@ -2868,11 +3009,11 @@ export class AppUI {
 
       const desc = document.createElement('p');
       desc.className = 'award-desc';
-      desc.textContent = award.description || '';
+      desc.textContent = localized.description;
 
       const value = document.createElement('span');
       value.className = 'award-value';
-      value.textContent = award.valueLabel || '';
+      value.textContent = localized.valueLabel;
 
       card.appendChild(title);
       card.appendChild(player);

@@ -24,7 +24,7 @@
   - 2 条主题赛道：**阳光海滨环道**（`sunny_seaside`）与**霓虹都市立交**（`neon_city`），包含动态海面、天气粒子、辉光后处理与自适应分辨率。
   - 完整 `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` 自动化校验与构建管线（已内置构建好的 `.glb` 资产，运行游戏**无需**安装 Blender）。
 - **程序化 Web Audio 音乐与音效**：零外部版权音频文件，内置 4 首原创 64 步循环合成 BGM（大厅、阳光海滨、霓虹夜赛、领奖台结算），支持**最后一圈自动加速升调**、独立静音/音量与点唱机切换。
-- **糖果风自定义 UI 与跨端适配**：自定义弹出式下拉菜单（`CustomSelect`，零原生 `<select>`）、PC 键位提示栏、**全屏模式**、画质与音乐设置持久化；手机端默认开启自动踩踏巡航，横竖屏实时自适应。
+- **糖果风自定义 UI 与多语言**：内置 **English / 简体中文 / 繁體中文** 实时国际化切换与自动识别，自定义弹出式下拉菜单（`CustomSelect`，零原生 `<select>`）、PC 键位提示栏、**全屏模式**、画质与音乐设置持久化；手机端默认开启自动踩踏巡航，横竖屏实时自适应。
 
 ## 快速开始
 
@@ -66,7 +66,15 @@ HOST=192.168.1.25 PORT=8080 pnpm start
 pnpm dev
 ```
 
-`pnpm dev` 会并行启动 `@cycle-racing/server`（`tsx watch`）与 `@cycle-racing/client`（Vite，默认端口 `5173`）。联调完整局域网单端口与静态资源服务时，建议运行 `pnpm build && pnpm start`。
+`pnpm dev` 会并行启动 `@cycle-racing/server`（`tsx watch`）与 `@cycle-racing/client`（Vite 端口 `5173`，已代理 `/ws`、`/api`、`/health` 至 `127.0.0.1:3000`）。联调完整单端口局域网构建时，建议运行 `pnpm build && pnpm start`。
+
+### Docker 部署
+
+```bash
+HOST=192.168.1.25 docker compose up --build
+```
+
+请将 `HOST` 设为宿主机局域网 IP，确保生成的二维码指向宿主机而非容器网桥地址。
 
 ## 操作说明
 
@@ -121,6 +129,9 @@ cycle-racing/
 
 | 命令 | 说明 |
 | :--- | :--- |
+| `pnpm check` | 运行全部门禁：文档断链、禁原生 `<select>`、`typecheck`、`test` 与 `build` |
+| `pnpm check:docs` | 校验仓库内全部 Markdown 相对链接 |
+| `pnpm check:ui` | 检查 `packages/client` 无原生 `<select>` |
 | `pnpm typecheck` | 全仓库 TypeScript 类型检查（`shared` / `client` / `server`） |
 | `pnpm test` | 运行全部 Vitest 单元测试 |
 | `pnpm build` | 构建 `shared`、`server` 与 `client` 生产产物 |
@@ -129,6 +140,7 @@ cycle-racing/
 | `pnpm assets:generate-formal` | 运行正式资产程序化生成脚本（受 `blender/manual_assets.json` 保护） |
 | `pnpm assets:generate-graybox` | 生成灰盒测试样板资产 |
 | `pnpm assets:test-pipeline` | 运行 `blender/scripts/test_pipeline.py` 资产管线校验测试 |
+| `pnpm git:sync-remotes` | 将当前分支同步推送到全部已配置远端（`-- --tags` 同步标签） |
 
 > 在 Linux / Windows 或自定义安装位置使用 Blender 时，请通过环境变量 `BLENDER_PATH` 指定路径，例如：
 > `BLENDER_PATH=/path/to/blender pnpm assets:build`
@@ -139,6 +151,9 @@ cycle-racing/
 
 - [设计规范与技术架构（`docs/specs/`）](./docs/specs/README.md)（简体中文）
 - [历史变更记录（`docs/changelog/`）](./docs/changelog/README.md)（简体中文）
+- [版本更新日志（`CHANGELOG.md`）](./CHANGELOG.md)
+- [行为准则（英文）](./CODE_OF_CONDUCT.md)
+- [安全策略（英文）](./SECURITY.md)
 - [贡献指南（英文）](./CONTRIBUTING.md)
 - [第三方声明与素材归属（英文）](./THIRD_PARTY_NOTICES.md)
 

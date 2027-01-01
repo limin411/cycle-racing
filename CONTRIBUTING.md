@@ -11,9 +11,9 @@ Thank you for your interest in contributing to **Cycle Racing**! All contributio
 2. Install dependencies and run the baseline checks:
    ```bash
    pnpm install
-   pnpm typecheck && pnpm test && pnpm build
+   pnpm check
    ```
-3. Before opening a pull request, ensure `typecheck`, `test`, and `build` all pass.
+3. Before opening a pull request, ensure `pnpm check` (`check:docs`, `check:ui`, `typecheck`, `test`, and `build`) passes.
 4. If you modify Blender generators, exporters, validators, or asset build scripts, also run:
    ```bash
    BLENDER_PATH=/path/to/blender pnpm assets:build

@@ -273,7 +273,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
   });
   const activeRoom = room;
 
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: 64 * 1024,
+  });
+  const WS_RATE_WINDOW_MS = 1000;
+  const WS_MAX_MESSAGES_PER_WINDOW = 120;
   wss.on('connection', (ws) => {
     const client: RoomClient = {
       send: (message) => {
@@ -282,7 +288,19 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
         }
       },
     };
+    let windowStart = Date.now();
+    let messageCount = 0;
     ws.on('message', (data) => {
+      const now = Date.now();
+      if (now - windowStart >= WS_RATE_WINDOW_MS) {
+        windowStart = now;
+        messageCount = 0;
+      }
+      messageCount += 1;
+      if (messageCount > WS_MAX_MESSAGES_PER_WINDOW) {
+        ws.close(1008, 'rate_limit_exceeded');
+        return;
+      }
       try {
         activeRoom.receive(client, data.toString());
       } catch (error) {

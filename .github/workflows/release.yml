@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify
+        run: pnpm check
+
+      - name: Package release archive
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p release/cycle-racing-${TAG}
+          cp package.json pnpm-lock.yaml pnpm-workspace.yaml LICENSE README.md README.zh-CN.md README.zh-TW.md THIRD_PARTY_NOTICES.md CHANGELOG.md release/cycle-racing-${TAG}/
+          mkdir -p release/cycle-racing-${TAG}/packages/shared release/cycle-racing-${TAG}/packages/server release/cycle-racing-${TAG}/packages/client
+          cp packages/shared/package.json release/cycle-racing-${TAG}/packages/shared/
+          cp packages/server/package.json release/cycle-racing-${TAG}/packages/server/
+          cp packages/client/package.json release/cycle-racing-${TAG}/packages/client/
+          cp -r packages/shared/dist release/cycle-racing-${TAG}/packages/shared/
+          cp -r packages/server/dist release/cycle-racing-${TAG}/packages/server/
+          cp -r packages/client/dist release/cycle-racing-${TAG}/packages/client/
+          tar -czf cycle-racing-${TAG}.tar.gz -C release cycle-racing-${TAG}
+          (cd release && zip -qr ../cycle-racing-${TAG}.zip cycle-racing-${TAG})
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            cycle-racing-${{ github.ref_name }}.tar.gz
+            cycle-racing-${{ github.ref_name }}.zip

@@ -172,8 +172,8 @@ export function parseLanConfig(
 /** AP isolation + firewall troubleshooting notice shown in terminal and LAN API. */
 export function buildLanNotice(port: number): string {
   return (
-    `若手机无法打开页面：请确认手机与电脑连接同一 Wi-Fi，关闭路由器「AP 隔离」，` +
-    `并允许本机防火墙放行 TCP ${port} 端口（AP isolation / firewall）。`
+    `If phones cannot open the page, connect to the same Wi-Fi, disable router "AP isolation", ` +
+    `and allow TCP port ${port} in your firewall.`
   );
 }
 

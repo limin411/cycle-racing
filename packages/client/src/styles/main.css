@@ -5168,6 +5168,26 @@ body.has-wechat-banner .global-actions {
   white-space: nowrap;
 }
 
+.join-lang-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.join-lang-row .candy-select {
+  width: 132px;
+  flex: 0 0 auto;
+}
+
+.join-lang-row .candy-select-trigger {
+  min-height: 34px !important;
+  padding: 4px 10px !important;
+  font-size: 13px !important;
+  border-radius: 999px !important;
+}
+
 /* Crisp contrast in Settings drawer, Lobby header & room config labels */
 .setting-label,
 .setting-row,
@@ -5190,6 +5210,18 @@ body.has-wechat-banner .global-actions {
   justify-content: flex-start !important;
   gap: 10px !important;
   padding-right: 156px !important;
+  flex-wrap: nowrap !important;
+}
+
+.lobby-title {
+  white-space: nowrap !important;
+  font-size: clamp(19px, 2vw, 24px) !important;
+}
+
+.config-field .candy-select-trigger {
+  font-size: 13.5px !important;
+  padding-left: 12px !important;
+  padding-right: 10px !important;
 }
 
 .pc-keymap-section {

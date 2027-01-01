@@ -34,6 +34,7 @@ import {
 } from './ui/AppUI';
 import { loadSavedSettings, saveSettings } from './ui/settingsStorage';
 import { FINISH_SLOW_MO_DURATION_SEC, nextSlowMoTimer } from './ui/hudState';
+import { applyDocumentLocale, t } from './i18n';
 
 interface CycleRacingAppDebug {
   assetManager: AssetManager;
@@ -54,8 +55,6 @@ declare global {
 const INPUT_STEP_SEC = 1 / 30;
 const FPS_PROBE_SECONDS = 3;
 const LOW_FPS_THRESHOLD = 45;
-const FALLBACK_NOTICE =
-  '若手机无法打开页面：请确认手机与电脑处于同一 Wi-Fi，关闭路由器「AP 隔离」，并允许本机防火墙放行端口。';
 
 function detectMobileDevice(): boolean {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -76,7 +75,7 @@ function buildFallbackLanInfo(): UiLanInfo {
     port: Number.isFinite(port) ? port : 3000,
     candidates: [],
     qrDataUrl: '',
-    notice: FALLBACK_NOTICE,
+    notice: t('lan.notice', { port: Number.isFinite(port) ? port : 3000 }),
   };
 }
 
@@ -107,9 +106,11 @@ function requireElement<T extends HTMLElement>(selector: string): T {
 }
 
 async function main(): Promise<void> {
+  applyDocumentLocale();
   const sceneRoot = requireElement<HTMLElement>('#scene-root');
   const uiRoot = requireElement<HTMLElement>('#ui-root');
   const bootPlaceholder = document.querySelector<HTMLElement>('#boot-placeholder');
+  if (bootPlaceholder) bootPlaceholder.textContent = t('meta.bootLoading');
 
   const isMobile = detectMobileDevice();
   const device: 'pc' | 'mobile' = isMobile ? 'mobile' : 'pc';
@@ -241,7 +242,7 @@ async function main(): Promise<void> {
     }
     // Socket still connecting/reconnecting: queue the join and send once open.
     pendingJoinPayload = payload;
-    ui?.showToast('正在连接服务器，请稍候…', 'info');
+    ui?.showToast(t('join.connectingToast'), 'info');
   };
 
   const handlers: AppUIHandlers = {
@@ -269,7 +270,10 @@ async function main(): Promise<void> {
     onCycleSpectator: () => {
       const targetId = trackScene.cycleSpectatorTarget();
       const player = targetId ? net.room?.players.find((entry) => entry.id === targetId) : null;
-      ui?.showToast(player ? `观战目标：${player.name}` : '切换观战视角', 'info');
+      ui?.showToast(
+        player ? t('spectator.switchedTo', { name: player.name }) : t('spectator.switched'),
+        'info',
+      );
     },
     onSettingsChange: (settings: UiSettings) => {
       if (settings.quality !== ui.getSettings().quality) userChangedQuality = true;
@@ -331,7 +335,7 @@ async function main(): Promise<void> {
       .catch((error) => {
         if (requestId !== trackRequestSeq || disposed) return;
         console.warn(`[cycle-racing] failed to load track ${trackId}`, error);
-        ui.showToast(`赛道加载失败：${trackId}`, 'warn');
+        ui.showToast(t('toast.trackLoadFailed', { track: trackId }), 'warn');
       });
   };
 
@@ -483,59 +487,66 @@ async function main(): Promise<void> {
     if (cue) audio.play(cue);
     if (event.kind === 'boost_start') {
       if (relevant) {
-        ui.showToast('完美起步! ⚡', 'success');
+        ui.showToast(t('toast.perfectStart'), 'success');
         input.vibrate(30);
       }
     } else if (event.kind === 'boost_stall') {
       if (relevant) {
-        ui.showToast('链条打滑!', 'warn');
+        ui.showToast(t('toast.chainStall'), 'warn');
         input.vibrate(30);
       }
     } else if (event.kind === 'boost_pad') {
       if (relevant) {
-        ui.showToast('加速带!', 'success');
+        ui.showToast(t('toast.boostPad'), 'success');
         input.vibrate(25);
       }
     } else if (event.kind === 'lap_complete') {
       if (relevant) {
         const lap = typeof payload.lap === 'number' ? payload.lap : 0;
         const totalLaps = net.room?.config.laps ?? 0;
-        if (!totalLaps || lap <= totalLaps) ui.showToast(`第 ${lap} 圈!`, 'info');
+        if (!totalLaps || lap <= totalLaps) ui.showToast(t('toast.lap', { lap }), 'info');
       }
     } else if (event.kind === 'finish') {
       if (relevant) {
-        ui.showToast('冲线! 🏁', 'success');
+        ui.showToast(t('toast.finish'), 'success');
         input.vibrate(40);
         ui.flashEffect('finish');
         finishSlowMoRemaining = FINISH_SLOW_MO_DURATION_SEC;
       }
     } else if (event.kind === 'item_pickup') {
       if (relevant) {
-        ui.showToast('获得道具!', 'success');
+        ui.showToast(t('toast.itemPickup'), 'success');
         input.vibrate(30);
       }
     } else if (event.kind === 'item_hit') {
       if (relevant) {
         const blocked = payload.blocked === true;
         const isVictim = victimId !== null && victimId === localId;
-        ui.showToast(blocked ? '护盾抵挡!' : isVictim ? '被道具命中!' : '道具命中!', blocked ? 'success' : 'warn');
+        ui.showToast(
+          blocked
+            ? t('toast.itemBlocked')
+            : isVictim
+              ? t('toast.itemHitVictim')
+              : t('toast.itemHitOther'),
+          blocked ? 'success' : 'warn',
+        );
         input.vibrate(35);
         ui.flashEffect(blocked ? 'shield' : 'hit');
       }
     } else if (event.kind === 'shield_break') {
       if (relevant) {
-        ui.showToast('护盾碎裂!', 'warn');
+        ui.showToast(t('toast.shieldBreak'), 'warn');
         ui.flashEffect('shield');
       }
     } else if (event.kind === 'item_roll_start') {
       if (relevant) {
-        ui.showToast('道具抽取中…', 'info');
+        ui.showToast(t('toast.itemRolling'), 'info');
         audio.startRoulette(ITEM_ROLL_DURATION_MS);
       }
     } else if (event.kind === 'item_roll_ready') {
       if (relevant) {
         audio.stopRoulette();
-        ui.showToast('道具就绪!', 'success');
+        ui.showToast(t('toast.itemReady'), 'success');
         input.vibrate(25);
       }
     } else if (event.kind === 'item_use') {
@@ -562,7 +573,7 @@ async function main(): Promise<void> {
       // Duplicate join attempts are harmless; keep the current session/UI.
       return;
     }
-    ui.showToast(error.message || error.code || '连接出错', 'warn');
+    ui.showToast(error.message || error.code || t('toast.connectionError'), 'warn');
     if (error.code === 'invalid_reconnect') {
       // Stored session rejected: fall back cleanly to the join view on the same socket.
       phase = 'lobby';
@@ -697,7 +708,7 @@ async function main(): Promise<void> {
         if (nextQuality) {
           ui.setSettings({ quality: nextQuality });
           applySettings(ui.getSettings(), false);
-          ui.showToast('帧率偏低，已自动调整画质', 'info');
+          ui.showToast(t('toast.lowFpsQuality'), 'info');
         }
       }
     }
@@ -883,6 +894,8 @@ main().catch((error) => {
   console.error('[cycle-racing] boot failed', error);
   const placeholder = document.querySelector<HTMLElement>('#boot-placeholder');
   if (placeholder) {
-    placeholder.textContent = `启动失败：${error instanceof Error ? error.message : String(error)}`;
+    placeholder.textContent = t('meta.bootFailed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 });

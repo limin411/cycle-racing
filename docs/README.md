@@ -11,6 +11,9 @@ Welcome to the **Cycle Racing** documentation hub.
 ## Governance & Legal
 
 - [MIT License](../LICENSE)
+- [Changelog](../CHANGELOG.md)
+- [Code of Conduct](../CODE_OF_CONDUCT.md)
+- [Security Policy](../SECURITY.md)
 - [Contributing Guide](../CONTRIBUTING.md)
 - [Third-Party Notices & Asset Attribution](../THIRD_PARTY_NOTICES.md)
 

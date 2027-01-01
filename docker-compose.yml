@@ -1,0 +1,12 @@
+services:
+  cycle-racing:
+    build: .
+    container_name: cycle-racing
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      # Set HOST to your LAN IP so the QR code points to your host machine
+      # instead of the container's internal bridge address.
+      HOST: "${HOST:-}"
+    restart: unless-stopped

@@ -24,7 +24,7 @@ A LAN multiplayer 3D arcade party cycling game built with **Three.js**, **Blende
   - 2 themed tracks: **Sunny Seaside Loop** (`sunny_seaside`) and **Neon City Overpass** (`neon_city`), featuring custom ocean shaders, weather particles, bloom post-processing, and adaptive resolution.
   - Automated `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` pipeline. Pre-built `.glb` assets are committed, so **Blender is not required** to run the game.
 - **Procedural Web Audio BGM & SFX**: Zero external copyrighted audio files. Includes 4 original 64-step synthesized loops (Lobby, Sunny Seaside, Neon Night, Results) with **final-lap tempo and pitch boost**, independent mute/volume controls, and manual jukebox mode.
-- **Candy-party custom UI**: Custom portal dropdowns (`CustomSelect`, zero native `<select>` elements), desktop keybind legend, **fullscreen mode**, persisted quality/audio preferences, and responsive portrait/landscape mobile controls.
+- **Candy-party custom UI & i18n**: Full in-game localization (**English / 简体中文 / 繁體中文**) with auto-detection and live language switching, custom portal dropdowns (`CustomSelect`, zero native `<select>` elements), desktop keybind legend, **fullscreen mode**, persisted quality/audio preferences, and responsive portrait/landscape mobile controls.
 
 ## Quick Start
 
@@ -66,7 +66,15 @@ HOST=192.168.1.25 PORT=8080 pnpm start
 pnpm dev
 ```
 
-`pnpm dev` starts `@cycle-racing/server` (`tsx watch`) and `@cycle-racing/client` (Vite, default port `5173`) in parallel. To test the unified single-port HTTP + WebSocket + static client build over LAN, run `pnpm build && pnpm start`.
+`pnpm dev` starts `@cycle-racing/server` (`tsx watch`) and `@cycle-racing/client` (Vite on port `5173`, with `/ws`, `/api`, and `/health` proxied to `127.0.0.1:3000`). To test the unified single-port build over LAN, run `pnpm build && pnpm start`.
+
+### Docker
+
+```bash
+HOST=192.168.1.25 docker compose up --build
+```
+
+Set `HOST` to your host machine's LAN IP so the generated QR code points phones to your computer rather than the container bridge address.
 
 ## Controls
 
@@ -121,6 +129,9 @@ cycle-racing/
 
 | Command | Description |
 | :--- | :--- |
+| `pnpm check` | Run all checks: docs links, no native `<select>`, `typecheck`, `test`, and `build` |
+| `pnpm check:docs` | Validate relative Markdown links across the repository |
+| `pnpm check:ui` | Ensure zero native `<select>` elements exist in `packages/client` |
 | `pnpm typecheck` | Run TypeScript checks across `shared`, `client`, and `server` |
 | `pnpm test` | Run all Vitest unit tests |
 | `pnpm build` | Build production bundles for `shared`, `server`, and `client` |
@@ -129,6 +140,7 @@ cycle-racing/
 | `pnpm assets:generate-formal` | Run formal procedural asset generators (respects `blender/manual_assets.json`) |
 | `pnpm assets:generate-graybox` | Regenerate graybox sample assets |
 | `pnpm assets:test-pipeline` | Run `blender/scripts/test_pipeline.py` asset pipeline tests |
+| `pnpm git:sync-remotes` | Push the current branch to all configured Git remotes (`-- --tags` for tags) |
 
 > On Linux, Windows, or custom macOS installs, specify Blender via `BLENDER_PATH`, e.g.:
 > `BLENDER_PATH=/path/to/blender pnpm assets:build`
@@ -139,6 +151,9 @@ Browse the documentation index in [docs/README.md](./docs/README.md):
 
 - [Design Specs & Architecture (`docs/specs/`)](./docs/specs/README.md) *(in Simplified Chinese)*
 - [Changelog (`docs/changelog/`)](./docs/changelog/README.md) *(in Simplified Chinese)*
+- [Changelog](./CHANGELOG.md)
+- [Code of Conduct](./CODE_OF_CONDUCT.md)
+- [Security Policy](./SECURITY.md)
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Third-Party Notices & Asset Attribution](./THIRD_PARTY_NOTICES.md)
 

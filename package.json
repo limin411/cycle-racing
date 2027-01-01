@@ -13,17 +13,25 @@
   },
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
   "packageManager": "pnpm@12.31.0",
   "scripts": {
-    "assets:generate-graybox": "\"${BLENDER_PATH:-/Applications/Blender.app/Contents/MacOS/Blender}\" --background --factory-startup --python blender/scripts/create_graybox_samples.py -- --only base",
+    "assets:generate-graybox": "node scripts/run-blender.mjs --background --factory-startup --python blender/scripts/create_graybox_samples.py -- --only base",
+    "assets:generate-formal": "node scripts/run-blender.mjs --background --factory-startup --python blender/scripts/create_formal_assets.py",
     "assets:build": "node scripts/build-assets.mjs",
+    "assets:test-pipeline": "python3 blender/scripts/test_pipeline.py",
+    "check:docs": "node scripts/check-docs-links.mjs",
+    "check:ui": "node scripts/check-no-native-select.mjs",
+    "check": "pnpm check:docs && pnpm check:ui && pnpm typecheck && pnpm test && pnpm build",
+    "git:sync-remotes": "node scripts/sync-remotes.mjs",
     "dev": "pnpm --parallel --filter @cycle-racing/server --filter @cycle-racing/client dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "start": "pnpm --filter @cycle-racing/server start",
-    "assets:generate-formal": "\"${BLENDER_PATH:-/Applications/Blender.app/Contents/MacOS/Blender}\" --background --factory-startup --python blender/scripts/create_formal_assets.py",
-    "assets:test-pipeline": "python3 blender/scripts/test_pipeline.py"
+    "start": "pnpm --filter @cycle-racing/server start"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",

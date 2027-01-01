@@ -1,0 +1,14 @@
+target-version = "py311"
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+"blender/scripts/create_*.py" = ["E402"]
+"blender/scripts/export_*.py" = ["E402"]
+"blender/scripts/formal_*.py" = ["E402"]
+"blender/scripts/inspect_*.py" = ["E402"]
+"blender/scripts/render_*.py" = ["E402"]
+"blender/scripts/test_pipeline.py" = ["E402"]
