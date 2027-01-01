@@ -37,6 +37,7 @@ import {
   isAnimatedInstance,
 } from './decorAnimation';
 import { LobbyShowcase, type ShowcaseOptions } from './lobbyShowcase';
+import { PodiumShowcase, type PodiumRacerEntry } from './podiumShowcase';
 import { createOceanMaterial } from './oceanShader';
 import { resolveSkyPreset, type SkyPresetConfig } from './skyPresets';
 import { VehicleView, type VehicleVisualState } from './VehicleView';
@@ -261,10 +262,20 @@ export class TrackScene {
   private lastSceneTriangles = 0;
   private readonly weatherVfx: WeatherVfx;
   private readonly lobbyShowcase: LobbyShowcase;
+  private readonly podiumShowcase: PodiumShowcase;
   private showcaseActive = false;
+  private podiumActive = false;
+  private podiumAngle = 0;
   private readonly _showcaseAnchor = new THREE.Vector3(0, 14, 0);
   private readonly _showcaseCamPos = new THREE.Vector3(0, 15.2, 5.2);
   private readonly _showcaseLook = new THREE.Vector3(0.8, 14.9, 0);
+  private readonly _podiumAnchor = new THREE.Vector3(0, 14, 0);
+  private readonly _podiumCamPos = new THREE.Vector3(0, 16.5, 9.2);
+  private readonly _podiumLook = new THREE.Vector3(0, 15.4, 0);
+  private readonly emoteBubbles = new Map<
+    string,
+    { sprite: THREE.Sprite; material: THREE.SpriteMaterial; texture: THREE.CanvasTexture; ttl: number; maxTtl: number }
+  >();
 
   private latestWorldItems: WorldHazard[] = [];
   private readonly hazardViews = new Map<string, THREE.Object3D>();
@@ -422,6 +433,8 @@ export class TrackScene {
     this.scene.add(this.weatherVfx.group);
     this.lobbyShowcase = new LobbyShowcase(this.assetManager);
     this.scene.add(this.lobbyShowcase.group);
+    this.podiumShowcase = new PodiumShowcase(this.assetManager);
+    this.scene.add(this.podiumShowcase.group);
     this.setupComposer();
 
     if (typeof window !== 'undefined') {
@@ -486,6 +499,7 @@ export class TrackScene {
     }
     this.weatherVfx.setPreset(config.key, this.quality !== 'low');
     this.lobbyShowcase.setTheme(config.key);
+    this.podiumShowcase.setTheme(config.key);
     if (config.fogColor !== null) {
       this.scene.fog = new THREE.FogExp2(config.fogColor, config.fogDensity);
     } else {
@@ -1135,6 +1149,83 @@ export class TrackScene {
     this.lobbyShowcase.configure(opts);
   }
 
+  /** Toggle and populate the 3D victory podium on the results screen. */
+  setPodiumShowcase(active: boolean, entries: readonly PodiumRacerEntry[] = []): void {
+    this.podiumActive = active;
+    this.podiumShowcase.configure(active, entries);
+  }
+
+  /** Spawn a lightweight floating 3D emoji bubble above a racer's head. */
+  showEmoteBubble(playerId: string, icon: string, isCheer = false): void {
+    if (this.disposed || typeof document === 'undefined') return;
+    const prev = this.emoteBubbles.get(playerId);
+    if (prev) {
+      prev.sprite.removeFromParent();
+      prev.material.dispose();
+      prev.texture.dispose();
+      this.emoteBubbles.delete(playerId);
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.beginPath();
+    ctx.arc(64, 58, 48, 0, Math.PI * 2);
+    ctx.fillStyle = isCheer ? 'rgba(250, 204, 21, 0.94)' : 'rgba(255, 255, 255, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = isCheer ? '#f97316' : '#38bdf8';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(52, 102);
+    ctx.lineTo(64, 122);
+    ctx.lineTo(76, 102);
+    ctx.closePath();
+    ctx.fillStyle = isCheer ? '#f97316' : '#38bdf8';
+    ctx.fill();
+    ctx.font = '60px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(icon, 64, 60);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(material);
+    sprite.scale.set(1.15, 1.15, 1);
+    sprite.renderOrder = 20;
+    this.scene.add(sprite);
+    this.emoteBubbles.set(playerId, { sprite, material, texture, ttl: 2.3, maxTtl: 2.3 });
+  }
+
+  private updateEmoteBubbles(dt: number): void {
+    if (this.emoteBubbles.size === 0) return;
+    for (const [playerId, bubble] of [...this.emoteBubbles.entries()]) {
+      bubble.ttl -= dt;
+      if (bubble.ttl <= 0) {
+        bubble.sprite.removeFromParent();
+        bubble.material.dispose();
+        bubble.texture.dispose();
+        this.emoteBubbles.delete(playerId);
+        continue;
+      }
+      const view = this.views.get(playerId);
+      if (view) {
+        const floatY = (1 - bubble.ttl / bubble.maxTtl) * 0.65;
+        bubble.sprite.position.set(
+          view.root.position.x,
+          view.root.position.y + 2.45 + floatY,
+          view.root.position.z,
+        );
+      } else {
+        bubble.sprite.visible = false;
+      }
+      bubble.material.opacity = Math.min(1, bubble.ttl / 0.55);
+    }
+  }
+
   private setupComposer(): void {
     try {
       const size = new THREE.Vector2();
@@ -1409,7 +1500,31 @@ export class TrackScene {
       this.camera.updateProjectionMatrix();
     }
 
-    if (focus && meta) {
+    if (this.podiumActive && this.phase === 'results' && this.meta) {
+      const st = this.meta.samples[0];
+      const baseH = st ? st.pos[1] : 6;
+      const px = this.skyPreset === 'neon_night' ? 0 : -12;
+      const pz = this.skyPreset === 'neon_night' ? 20 : 12;
+      const py = baseH + (this.skyPreset === 'neon_night' ? 14.5 : 13.5);
+      const portrait = this.camera.aspect < 0.85;
+      this._podiumAnchor.set(px, py, pz);
+      this.podiumAngle += dt * 0.25;
+      const sway = Math.sin(this.podiumAngle) * 1.15;
+      if (portrait) {
+        this._podiumCamPos.set(px + sway * 0.6, py + 2.4, pz + 11.4);
+        this._podiumLook.set(px, py + 0.1, pz);
+      } else {
+        this._podiumCamPos.set(px + sway, py + 2.5, pz + 8.8);
+        this._podiumLook.set(px, py - 0.15, pz);
+      }
+      this.camera.position.lerp(this._podiumCamPos, 1 - Math.exp(-5.5 * dt));
+      this.camera.up.set(0, 1, 0);
+      this.camera.lookAt(this._podiumLook);
+      this.dirLight.position.copy(this._podiumAnchor).add(this.sunOffset);
+      this.dirLight.target.position.copy(this._podiumAnchor);
+      this.dirLight.target.updateMatrixWorld();
+      this.lastCameraTargetId = null;
+    } else if (focus && meta) {
       const transform = computeVehicleTransform(meta, focus);
       this._pos.set(transform.position[0], transform.position[1], transform.position[2]);
       this._fwd.set(
@@ -1545,6 +1660,12 @@ export class TrackScene {
     } else {
       this.lobbyShowcase.group.visible = false;
     }
+    if (this.podiumActive && this.phase === 'results') {
+      this.podiumShowcase.update(dt, this._podiumAnchor);
+    } else {
+      this.podiumShowcase.group.visible = false;
+    }
+    this.updateEmoteBubbles(dt);
     this.weatherVfx.update(dt, this.camera.position);
 
     // Phones keep full effects and adapt render resolution instead of dropping
@@ -1633,6 +1754,13 @@ export class TrackScene {
     this.fillLight.target.removeFromParent();
     this.weatherVfx.dispose();
     this.lobbyShowcase.dispose();
+    this.podiumShowcase.dispose();
+    for (const bubble of this.emoteBubbles.values()) {
+      bubble.sprite.removeFromParent();
+      bubble.material.dispose();
+      bubble.texture.dispose();
+    }
+    this.emoteBubbles.clear();
     this.composer?.dispose();
     this.composer = null;
     this.bloomPass = null;

@@ -295,6 +295,9 @@ describe('RoomManager lobby & round lifecycle', () => {
       fillToRacers: 4,
       rubberBand: false,
       aiDifficulty: 'medium',
+      vehicleStatsEnabled: true,
+      mode: 'single',
+      gpTracks: ['sunny_seaside', 'neon_city'],
     });
   });
 
@@ -1065,8 +1068,13 @@ describe('HTTP + WebSocket server integration', () => {
     const healthRes = await fetch(`${base}/health`);
     expect(healthRes.status).toBe(200);
     expect(healthRes.headers.get('content-type')).toContain('application/json');
-    const health = (await healthRes.json()) as { ok: boolean; phase: string; players: number };
-    expect(health).toEqual({ ok: true, phase: 'lobby', players: 0 });
+    const health = (await healthRes.json()) as {
+      ok: boolean;
+      phase: string;
+      players: number;
+      db: string;
+    };
+    expect(health).toEqual({ ok: true, phase: 'lobby', players: 0, db: 'memory' });
 
     const lanRes = await fetch(`${base}/api/lan-info`);
     expect(lanRes.status).toBe(200);

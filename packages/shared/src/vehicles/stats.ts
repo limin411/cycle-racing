@@ -1,0 +1,95 @@
+/**
+ * Light arcade vehicle stat differentiation (09-product-roadmap.md §3.1, 10-v0.2 §1).
+ *
+ * When `RoomConfig.vehicleStatsEnabled` is false (fair cosmetic mode), every
+ * racer uses `NEUTRAL_VEHICLE_STATS` so handling is 100% identical.
+ */
+
+export interface VehicleStats {
+  /** Multiplier applied to BASE_MAX_SPEED (e.g. 1.03 = +3% top speed). */
+  topSpeedMult: number;
+  /** Fraction of off-road/shoulder speed penalty absorbed (0..1; 0.55 = 55% softer penalty). */
+  offroadResist: number;
+  /** Multiplier applied to the bonus part of drafting speed gain (1.0 = normal, 1.15 = +15% stronger draft bonus). */
+  draftBonusMult: number;
+  /** Multiplier applied to jump landing & air-trick energy gains (1.0 = normal). */
+  landingEnergyMult: number;
+  /** Multiplier applied to incoming lateral collision push (1.0 = normal, 0.78 = steadier). */
+  collisionPushMult: number;
+}
+
+/** 0..100 display ratings for the lobby vehicle card stat bars. */
+export interface VehicleStatBars {
+  speed: number;
+  offroad: number;
+  air: number;
+  stability: number;
+}
+
+export const NEUTRAL_VEHICLE_STATS: Readonly<VehicleStats> = {
+  topSpeedMult: 1.0,
+  offroadResist: 0.0,
+  draftBonusMult: 1.0,
+  landingEnergyMult: 1.0,
+  collisionPushMult: 1.0,
+};
+
+export const VEHICLE_STATS: Record<string, VehicleStats> = {
+  road_bike: {
+    topSpeedMult: 1.03,
+    offroadResist: 0.0,
+    draftBonusMult: 1.15,
+    landingEnergyMult: 1.0,
+    collisionPushMult: 1.0,
+  },
+  mountain_bike: {
+    topSpeedMult: 0.985,
+    offroadResist: 0.55,
+    draftBonusMult: 1.0,
+    landingEnergyMult: 1.15,
+    collisionPushMult: 0.78,
+  },
+  graybox_road: { ...NEUTRAL_VEHICLE_STATS },
+};
+
+export const VEHICLE_STAT_BARS: Record<string, VehicleStatBars> = {
+  road_bike: {
+    speed: 90,
+    offroad: 42,
+    air: 65,
+    stability: 60,
+  },
+  mountain_bike: {
+    speed: 68,
+    offroad: 94,
+    air: 88,
+    stability: 86,
+  },
+  graybox_road: {
+    speed: 70,
+    offroad: 70,
+    air: 70,
+    stability: 70,
+  },
+};
+
+export function getVehicleStats(vehicleId: string, enabled: boolean): Readonly<VehicleStats> {
+  if (!enabled) return NEUTRAL_VEHICLE_STATS;
+  return VEHICLE_STATS[vehicleId] ?? NEUTRAL_VEHICLE_STATS;
+}
+
+export function getVehicleStatBars(vehicleId: string, enabled = true): VehicleStatBars {
+  if (!enabled) {
+    return { speed: 75, offroad: 75, air: 75, stability: 75 };
+  }
+  return VEHICLE_STAT_BARS[vehicleId] ?? { speed: 75, offroad: 75, air: 75, stability: 75 };
+}
+
+/**
+ * Compute effective draft multiplier with vehicle bonus applied only to the
+ * extra speed above 1.0 (e.g. 1.15 with 1.15 bonus => 1.1725).
+ */
+export function applyDraftBonus(baseDraftMult: number, stats?: Readonly<VehicleStats>): number {
+  if (baseDraftMult <= 1 || !stats) return baseDraftMult;
+  return 1 + (baseDraftMult - 1) * stats.draftBonusMult;
+}

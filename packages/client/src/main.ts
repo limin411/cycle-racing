@@ -9,9 +9,11 @@
 import {
   DEFAULT_TRACK_ID,
   DEFAULT_VEHICLE_ID,
+  EMOTE_ICONS,
   ITEM_ROLL_DURATION_MS,
+  isEmoteId,
 } from '@cycle-racing/shared';
-import type { PlayerRole, Posture, RoomConfig, RoomPhase, RoomState } from '@cycle-racing/shared';
+import type { EmoteId, PlayerRole, Posture, RoomConfig, RoomPhase, RoomState } from '@cycle-racing/shared';
 
 import { AssetManager } from './engine/AssetManager';
 import {
@@ -33,7 +35,7 @@ import {
   type UiSettings,
 } from './ui/AppUI';
 import { loadSavedSettings, saveSettings } from './ui/settingsStorage';
-import { FINISH_SLOW_MO_DURATION_SEC, nextSlowMoTimer } from './ui/hudState';
+import { FINISH_SLOW_MO_DURATION_SEC, formatRaceTimeMs, nextSlowMoTimer } from './ui/hudState';
 import { applyDocumentLocale, t } from './i18n';
 
 interface CycleRacingAppDebug {
@@ -174,6 +176,7 @@ async function main(): Promise<void> {
     unlockAllAudio();
     window.removeEventListener('pointerdown', onFirstGesture, true);
     window.removeEventListener('keydown', onFirstGesture, true);
+    window.removeEventListener('keydown', onBellKey);
   };
   window.addEventListener('pointerdown', onFirstGesture, true);
   window.addEventListener('keydown', onFirstGesture, true);
@@ -254,6 +257,7 @@ async function main(): Promise<void> {
       attemptJoin(payload);
     },
     onSelectVehicle: (vehicleId: string) => net.selectVehicle(vehicleId),
+    onUpdateProfile: (patch) => net.updateProfile(patch),
     onReady: (ready: boolean) => {
       unlockAllAudio();
       audio.play('ui_ready');
@@ -265,6 +269,8 @@ async function main(): Promise<void> {
       audio.play('ui_start');
       net.startRace();
     },
+    onCancelCountdown: () => net.cancelCountdown(),
+    onHostKick: (targetPlayerId: string) => net.hostKick(targetPlayerId),
     onRematch: () => net.rematch(),
     onReturnToLobby: () => net.returnToLobby(),
     onCycleSpectator: () => {
@@ -275,6 +281,19 @@ async function main(): Promise<void> {
         'info',
       );
     },
+    onSendEmote: (emoteId: EmoteId, bell = false) => {
+      unlockAllAudio();
+      net.sendEmote(emoteId, bell);
+    },
+    onCheer: () => {
+      unlockAllAudio();
+      const targetId = trackScene.getFocusRacerId() ?? net.room?.players.find((p) => p.role === 'racer')?.id;
+      if (targetId) net.sendCheer(targetId);
+    },
+    onProfileRecovered: (profileId: string) => {
+      net.setProfileId(profileId);
+    },
+    getProfileId: () => net.getProfileId(),
     onSettingsChange: (settings: UiSettings) => {
       if (settings.quality !== ui.getSettings().quality) userChangedQuality = true;
       if (settings.soundEnabled || settings.bgmEnabled) {
@@ -368,6 +387,7 @@ async function main(): Promise<void> {
     preloadVehicles(room);
     if (phase === 'lobby' || phase === 'countdown') {
       ui.setResults(null);
+      trackScene.setPodiumShowcase(false);
       if (phase === 'lobby') ui.setCountdown(null);
     }
     const trackId =
@@ -467,6 +487,7 @@ async function main(): Promise<void> {
     });
     trackScene.setPhase('countdown');
     trackScene.setRole(role);
+    trackScene.setPodiumShowcase(false);
     syncShowcase();
     preloadVehicles(net.room);
     ensureTrack(countdown.trackId);
@@ -551,6 +572,40 @@ async function main(): Promise<void> {
       }
     } else if (event.kind === 'item_use') {
       if (relevant) input.vibrate(25);
+    } else if (event.kind === 'emote') {
+      const emoteId = typeof payload.emoteId === 'string' && isEmoteId(payload.emoteId) ? payload.emoteId : 'cheer';
+      const icon = payload.bell === true ? '🔔' : EMOTE_ICONS[emoteId];
+      if (playerId) trackScene.showEmoteBubble(playerId, icon, false);
+    } else if (event.kind === 'cheer') {
+      const targetId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : null;
+      const fromName = typeof payload.fromName === 'string' ? payload.fromName : '';
+      if (targetId) trackScene.showEmoteBubble(targetId, '🎉', true);
+      if (fromName) ui.showToast(t('toast.cheered', { name: fromName }), 'success');
+    } else if (event.kind === 'air_trick') {
+      if (relevant) {
+        ui.showToast(t('toast.airTrick'), 'success');
+        input.vibrate(25);
+      }
+    } else if (event.kind === 'perfect_landing') {
+      if (relevant) {
+        const energy = typeof payload.energy === 'number' ? Math.round(payload.energy) : 40;
+        ui.showToast(t('toast.perfectLanding', { energy }), 'success');
+        input.vibrate(35);
+      }
+    } else if (event.kind === 'new_record') {
+      const name = typeof payload.playerName === 'string' ? payload.playerName : '';
+      const timeMs = typeof payload.timeMs === 'number' ? payload.timeMs : 0;
+      if (name && timeMs > 0) {
+        ui.showToast(t('toast.newRecord', { name, time: formatRaceTimeMs(timeMs) }), 'success');
+      }
+    } else if (event.kind === 'countdown_cancelled') {
+      clearCountdownAudio();
+      ui.setCountdown(null);
+      ui.showToast(t('toast.countdownCancelled'), 'info');
+    } else if (event.kind === 'player_kicked' && playerId === localId) {
+      ui.showToast(t('toast.kicked'), 'warn');
+    } else if (event.kind === 'cup_complete') {
+      ui.showToast(t('toast.cupComplete'), 'success');
     }
   });
 
@@ -566,6 +621,17 @@ async function main(): Promise<void> {
     ui.setRole(role, net.playerId);
     trackScene.setPhase('results');
     trackScene.setRole(role);
+    const podiumEntries = result.rankings
+      .filter((row) => row.rank >= 1 && row.rank <= 3)
+      .map((row) => ({
+        playerId: row.playerId,
+        name: row.name,
+        vehicleId: row.vehicleId || defaultVehicleId,
+        color: row.color || '#E63946',
+        hatId: row.hatId || null,
+        rank: row.rank,
+      }));
+    trackScene.setPodiumShowcase(true, podiumEntries);
   });
 
   net.onError((error) => {
@@ -856,6 +922,7 @@ async function main(): Promise<void> {
     }
     window.removeEventListener('pointerdown', onFirstGesture, true);
     window.removeEventListener('keydown', onFirstGesture, true);
+    window.removeEventListener('keydown', onBellKey);
     clearCountdownAudio();
     bgm.dispose();
     audio.dispose();
@@ -865,6 +932,19 @@ async function main(): Promise<void> {
     ui.dispose();
     assetManager.dispose();
   };
+
+  // PC bell shortcut (Q / H) — ignored while typing in inputs.
+  const onBellKey = (event: KeyboardEvent): void => {
+    if (disposed || event.repeat || phase !== 'racing') return;
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName?.toUpperCase() ?? '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+    if (event.code === 'KeyQ' || event.code === 'KeyH') {
+      unlockAllAudio();
+      net.sendEmote(event.code === 'KeyQ' ? 'fire' : 'laugh', true);
+    }
+  };
+  window.addEventListener('keydown', onBellKey);
 
   // Re-request wake lock when returning to a visible tab (auto-released on hide).
   document.addEventListener('visibilitychange', () => {

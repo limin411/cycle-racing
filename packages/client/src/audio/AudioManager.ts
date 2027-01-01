@@ -31,7 +31,14 @@ export type SoundName =
   | 'item_expire'
   | 'ui_ready'
   | 'ui_start'
-  | 'ui_click';
+  | 'ui_click'
+  | 'bell'
+  | 'emote'
+  | 'cheer'
+  | 'air_trick'
+  | 'perfect_landing'
+  | 'new_record'
+  | 'cup_win';
 
 export interface EngineState {
   speed: number;
@@ -106,6 +113,18 @@ export function soundForGameEvent(
       const relevant = relevantToLocal || (local !== null && ownerId === local) || local === null;
       return relevant ? 'item_expire' : null;
     }
+    case 'emote':
+      return payload.bell === true ? 'bell' : 'emote';
+    case 'cheer':
+      return 'cheer';
+    case 'air_trick':
+      return relevantToLocal ? 'air_trick' : null;
+    case 'perfect_landing':
+      return relevantToLocal ? 'perfect_landing' : null;
+    case 'new_record':
+      return 'new_record';
+    case 'cup_complete':
+      return 'cup_win';
     default:
       return null;
   }
@@ -278,6 +297,34 @@ export class AudioManager {
         case 'ui_start':
         case 'ui_click':
           this.blip(ctx, 620, 620, 0.08, 'triangle', 0.16, t);
+          break;
+        case 'bell':
+          // Crisp dual-ring classic bicycle bell!
+          this.blip(ctx, 2093, 2093, 0.16, 'sine', 0.22, t);
+          this.blip(ctx, 2637, 2637, 0.14, 'triangle', 0.14, t);
+          this.blip(ctx, 2093, 2093, 0.22, 'sine', 0.22, t + 0.14);
+          this.blip(ctx, 2637, 2637, 0.2, 'triangle', 0.14, t + 0.14);
+          break;
+        case 'emote':
+          this.blip(ctx, 680, 920, 0.1, 'sine', 0.16, t);
+          break;
+        case 'cheer':
+          this.blip(ctx, 587, 880, 0.12, 'triangle', 0.14, t);
+          this.blip(ctx, 880, 1175, 0.16, 'sine', 0.12, t + 0.08);
+          break;
+        case 'air_trick':
+          this.blip(ctx, 620, 1240, 0.16, 'triangle', 0.22, t);
+          break;
+        case 'perfect_landing':
+          this.blip(ctx, 523, 784, 0.12, 'triangle', 0.24, t);
+          this.blip(ctx, 784, 1318, 0.22, 'sine', 0.22, t + 0.08);
+          break;
+        case 'new_record':
+        case 'cup_win':
+          this.blip(ctx, 523, 523, 0.12, 'triangle', 0.24, t);
+          this.blip(ctx, 659, 659, 0.12, 'triangle', 0.24, t + 0.11);
+          this.blip(ctx, 784, 784, 0.14, 'triangle', 0.24, t + 0.22);
+          this.blip(ctx, 1046, 1046, 0.42, 'sine', 0.26, t + 0.34);
           break;
         default:
           break;

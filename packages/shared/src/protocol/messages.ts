@@ -6,6 +6,8 @@
 export type RoomPhase = 'lobby' | 'countdown' | 'racing' | 'results';
 export type PlayerRole = 'racer' | 'spectator';
 export type Posture = 'sit' | 'sprint' | 'tuck' | 'air' | 'spin' | 'celebrate';
+export type GameMode = 'single' | 'grand_prix';
+export type EmoteId = 'laugh' | 'cheer' | 'fire' | 'shock';
 export type ItemId =
   | 'energy_drink'
   | 'banana_peel'
@@ -52,10 +54,40 @@ export interface RoomConfig {
   rubberBand: boolean;
   /** Phase 3: AI skill profile applied when fillToRacers > 0 or a disconnected racer is taken over. */
   aiDifficulty: AiDifficulty;
+  /** v0.2: enable light per-vehicle trait differences (false = pure cosmetic fair mode). */
+  vehicleStatsEnabled: boolean;
+  /** v0.2: single race or multi-track Grand Prix cup. */
+  mode: GameMode;
+  /** v0.2: ordered track IDs for Grand Prix mode. */
+  gpTracks: string[];
+}
+
+export interface CupStandingRow {
+  playerId: string;
+  name: string;
+  color: string;
+  vehicleId: string;
+  hatId: string;
+  isAi: boolean;
+  totalPoints: number;
+  wins: number;
+  lastRoundPoints: number;
+  rank: number;
+}
+
+export interface CupState {
+  id: string;
+  roundIndex: number;
+  totalRounds: number;
+  trackIds: string[];
+  finished: boolean;
+  standings: CupStandingRow[];
 }
 
 export interface RoomPlayer {
   id: string;
+  /** v0.2: persistent anonymous profile ID (optional for backwards compatibility). */
+  profileId?: string;
   name: string;
   color: string;
   hatId: string;
@@ -80,6 +112,8 @@ export interface RoomState {
   raceStartedAtServerTime?: number;
   /** Deadline after the first finisher's 15s finish grace window. */
   finishDeadlineServerTime?: number;
+  /** v0.2: active or completed Grand Prix cup snapshot. */
+  cup?: CupState;
 }
 
 export interface RacerSnapshot {
@@ -128,6 +162,11 @@ export interface RacerSnapshot {
   maxSpeedSeen: number;
   airTimeTotal: number;
   offroadTimeTotal: number;
+  /** v0.2: lap timing and air-trick telemetry. */
+  currentLapMs?: number;
+  lastLapMs?: number | null;
+  bestLapMs?: number | null;
+  airTrickCount?: number;
 }
 
 export interface WorldHazard {
@@ -149,6 +188,7 @@ export interface BoxState {
 
 export interface RaceResultRow {
   playerId: string;
+  profileId?: string;
   name: string;
   color: string;
   vehicleId: string;
@@ -160,6 +200,13 @@ export interface RaceResultRow {
   isAi: boolean;
   maxSpeedKmh: number;
   airTimeSec: number;
+  /** v0.2: optional lap & Grand Prix summary fields. */
+  bestLapMs?: number | null;
+  airTrickCount?: number;
+  pointsEarned?: number;
+  totalPoints?: number;
+  isNewPersonalBest?: boolean;
+  isNewTrackRecord?: boolean;
 }
 
 export interface PartyAward {
@@ -173,10 +220,18 @@ export interface PartyAward {
 
 // Client -> Server
 export type C2SMessage =
-  | { type: 'join'; name: string; color: string; hatId: string; device: DeviceType }
+  | {
+      type: 'join';
+      name: string;
+      color: string;
+      hatId: string;
+      device: DeviceType;
+      profileId?: string;
+    }
   | { type: 'reconnect'; playerId: string; reconnectToken: string }
   | { type: 'ping'; clientTime: number }
   | { type: 'select_vehicle'; vehicleId: string }
+  | { type: 'update_profile'; name?: string; color?: string; hatId?: string }
   | { type: 'ready'; ready: boolean }
   | {
       type: 'room_config';
@@ -187,10 +242,17 @@ export type C2SMessage =
       rubberBand: boolean;
       /** Optional for backward compatibility; omitted keeps the current/default difficulty. */
       aiDifficulty?: AiDifficulty;
+      vehicleStatsEnabled?: boolean;
+      mode?: GameMode;
+      gpTracks?: string[];
     }
   | { type: 'start_race' }
+  | { type: 'cancel_countdown' }
+  | { type: 'host_kick'; targetPlayerId: string }
   | { type: 'rematch' }
   | { type: 'return_to_lobby' }
+  | { type: 'emote'; emoteId: EmoteId; bell?: boolean }
+  | { type: 'cheer'; targetPlayerId: string }
   | { type: 'input'; data: PlayerInput };
 
 // Server -> Client
@@ -198,6 +260,7 @@ export type S2CMessage =
   | {
       type: 'welcome';
       playerId: string;
+      profileId?: string;
       reconnectToken: string;
       isHost: boolean;
       role: PlayerRole;
@@ -237,10 +300,18 @@ export type S2CMessage =
         | 'item_roll_ready'
         | 'item_use'
         | 'shield_break'
-        | 'item_expire';
+        | 'item_expire'
+        | 'emote'
+        | 'cheer'
+        | 'air_trick'
+        | 'perfect_landing'
+        | 'new_record'
+        | 'cup_complete'
+        | 'countdown_cancelled'
+        | 'player_kicked';
       payload: Record<string, unknown>;
     }
-  | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[] };
+  | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState };
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -253,6 +324,19 @@ export const ALLOWED_LAPS = [1, 2, 3] as const;
 export const FILL_TO_RACERS_OPTIONS = [0, 4, 6, 8] as const;
 export const DEFAULT_TRACK_ID = 'sunny_seaside';
 export const DEFAULT_VEHICLE_ID = 'road_bike';
+export const DEFAULT_GAME_MODE: GameMode = 'single';
+export const GAME_MODES: readonly GameMode[] = ['single', 'grand_prix'];
+export const DEFAULT_GP_TRACKS: readonly string[] = ['sunny_seaside', 'neon_city'];
+export const GRAND_PRIX_POINTS: readonly number[] = [15, 12, 10, 8, 6, 4, 2, 1];
+export const EMOTE_IDS: readonly EmoteId[] = ['laugh', 'cheer', 'fire', 'shock'];
+export const EMOTE_ICONS: Record<EmoteId, string> = {
+  laugh: '😂',
+  cheer: '🎉',
+  fire: '🔥',
+  shock: '😱',
+};
+export const EMOTE_COOLDOWN_MS = 1500;
+export const CHEER_COOLDOWN_MS = 1000;
 
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   trackId: DEFAULT_TRACK_ID,
@@ -261,10 +345,26 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   fillToRacers: 8,
   rubberBand: true,
   aiDifficulty: DEFAULT_AI_DIFFICULTY,
+  vehicleStatsEnabled: true,
+  mode: DEFAULT_GAME_MODE,
+  gpTracks: [...DEFAULT_GP_TRACKS],
 };
 
 export function isAiDifficulty(value: unknown): value is AiDifficulty {
   return value === 'easy' || value === 'medium' || value === 'hard';
+}
+
+export function isGameMode(value: unknown): value is GameMode {
+  return value === 'single' || value === 'grand_prix';
+}
+
+export function isEmoteId(value: unknown): value is EmoteId {
+  return value === 'laugh' || value === 'cheer' || value === 'fire' || value === 'shock';
+}
+
+export function pointsForRank(rank: number): number {
+  if (!Number.isInteger(rank) || rank < 1) return 0;
+  return GRAND_PRIX_POINTS[rank - 1] ?? 0;
 }
 
 /** 8-colour team palette matching the shared palette atlas (`palette_main.png` row 1). */

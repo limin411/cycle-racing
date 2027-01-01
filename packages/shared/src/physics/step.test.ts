@@ -79,6 +79,9 @@ describe('protocol messages & constants', () => {
       fillToRacers: 8,
       rubberBand: true,
       aiDifficulty: 'medium',
+      vehicleStatsEnabled: true,
+      mode: 'single',
+      gpTracks: ['sunny_seaside', 'neon_city'],
     });
   });
 

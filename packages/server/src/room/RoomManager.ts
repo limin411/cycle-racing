@@ -8,7 +8,7 @@
  * by unit tests and by the real interval driver (`start()`).
  */
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import {
   AERO_SHIELD_DURATION_SEC,
@@ -18,6 +18,7 @@ import {
   BOOST_START_BURST_SEC,
   BOOST_START_STALL_SEC,
   BOOST_START_WINDOW_MS,
+  CHEER_COOLDOWN_MS,
   CONE_ROLL_SPEED,
   CONE_SLOW_DURATION_SEC,
   CONE_SPEED_MULT,
@@ -25,11 +26,13 @@ import {
   CORNER_CHARGE_ENERGY_PER_SEC,
   CROSSWIND_GUST_DURATION_SEC,
   CROSSWIND_GUST_RANGE_M,
+  DEFAULT_GP_TRACKS,
   DEFAULT_ROOM_CONFIG,
   DEFAULT_TRACK_ID,
   DEFAULT_VEHICLE_ID,
   DISCONNECT_TIMEOUT_SEC,
   DRAFT_ENERGY_PER_SEC,
+  EMOTE_COOLDOWN_MS,
   ENERGY_DRINK_SUPER_SPRINT_SEC,
   FILL_TO_RACERS_OPTIONS,
   FINISH_GRACE_SEC,
@@ -51,8 +54,12 @@ import {
   createStartGrid,
   getCatalog,
   getTrackMeta,
+  getVehicleStats,
   isAiDifficulty,
   isCornerCharging,
+  isEmoteId,
+  isGameMode,
+  pointsForRank,
   rankRacers,
   resolveRacerCollisions,
   rollItem,
@@ -62,6 +69,8 @@ import {
   type SeedRng,
   type BoxState,
   type C2SMessage,
+  type CupStandingRow,
+  type CupState,
   type ItemId,
   type PartyAward,
   type PlayerInput,
@@ -79,9 +88,11 @@ import {
 } from '@cycle-racing/shared';
 
 import { AiDriver } from '../ai/AiDriver.js';
+import { isValidUuid, MemoryStore, type PersistenceStore } from '../persistence/index.js';
 
 export interface RoomClient {
   send(message: S2CMessage): void;
+  close?(code?: number, reason?: string): void;
 }
 
 export interface RoomManagerOptions {
@@ -96,10 +107,13 @@ export interface RoomManagerOptions {
   snapshotIntervalMs?: number;
   /** Automatically start the real setInterval driver (index.ts passes true). */
   autoStart?: boolean;
+  /** Optional persistence backend (defaults to zero-DB MemoryStore). */
+  persistence?: PersistenceStore;
 }
 
 interface PlayerRecord {
   id: string;
+  profileId: string;
   token: string;
   joinedAt: number;
   player: RoomPlayer;
@@ -107,8 +121,21 @@ interface PlayerRecord {
   lastInput: PlayerInput;
   boostPressAt: number | null;
   disconnectHandled: boolean;
+  lastEmoteAt: number;
+  lastCheerAt: number;
   /** AI driver for AI seats and temporarily for disconnected humans. */
   ai?: AiDriver;
+}
+
+interface ActiveCup {
+  id: string;
+  trackIds: string[];
+  roundIndex: number;
+  finished: boolean;
+  points: Map<string, number>;
+  wins: Map<string, number>;
+  lastRoundPoints: Map<string, number>;
+  meta: Map<string, { name: string; color: string; vehicleId: string; hatId: string; isAi: boolean }>;
 }
 
 const SNAPSHOT_INTERVAL_MS_DEFAULT = 50;
@@ -157,10 +184,12 @@ export class RoomManager {
 
   private readonly records = new Map<string, PlayerRecord>();
   private readonly clientToPlayer = new Map<RoomClient, string>();
+  private readonly persistence: PersistenceStore;
 
   private phase: RoomPhase = 'lobby';
-  private config: RoomConfig = { ...DEFAULT_ROOM_CONFIG };
+  private config: RoomConfig = { ...DEFAULT_ROOM_CONFIG, gpTracks: [...DEFAULT_GP_TRACKS] };
   private activeTrackId: string = DEFAULT_ROOM_CONFIG.trackId;
+  private activeCup: ActiveCup | undefined;
   private raceStartedAtServerTime: number | undefined;
   private finishDeadlineServerTime: number | undefined;
   private startAtServerTime: number | undefined;
@@ -172,7 +201,7 @@ export class RoomManager {
   private hazardSeq = 0;
   private aiSeq = 0;
   private rng: SeedRng = createSeedRng(1);
-  private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[] } | undefined;
+  private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState } | undefined;
   private prevBoostPad = new Map<string, boolean>();
   private prevLap = new Map<string, number>();
   private prevFinished = new Map<string, boolean>();
@@ -194,6 +223,7 @@ export class RoomManager {
     this.tickRate = options.tickRate ?? TICK_RATE;
     this.stepMs = 1000 / this.tickRate;
     this.snapshotIntervalMs = options.snapshotIntervalMs ?? SNAPSHOT_INTERVAL_MS_DEFAULT;
+    this.persistence = options.persistence ?? new MemoryStore();
     this.lastNowMs = this.nowFn();
     if (options.autoStart) this.start();
   }
@@ -237,6 +267,9 @@ export class RoomManager {
       case 'select_vehicle':
         this.handleSelectVehicle(client, record, message);
         break;
+      case 'update_profile':
+        this.handleUpdateProfile(client, record, message);
+        break;
       case 'ready':
         this.handleReady(client, record, message);
         break;
@@ -246,11 +279,23 @@ export class RoomManager {
       case 'start_race':
         this.handleStartRace(client, record);
         break;
+      case 'cancel_countdown':
+        this.handleCancelCountdown(client, record);
+        break;
+      case 'host_kick':
+        this.handleHostKick(client, record, message);
+        break;
       case 'rematch':
         this.handleRematch(client, record);
         break;
       case 'return_to_lobby':
         this.handleReturnToLobby(client, record);
+        break;
+      case 'emote':
+        this.handleEmote(client, record, message);
+        break;
+      case 'cheer':
+        this.handleCheer(client, record, message);
         break;
       case 'input':
         this.handleInput(client, record, message);
@@ -300,7 +345,7 @@ export class RoomManager {
       });
     const state: RoomState = {
       phase: this.phase,
-      config: { ...this.config },
+      config: { ...this.config, gpTracks: [...this.config.gpTracks] },
       players,
       activeTrackId: this.activeTrackId,
     };
@@ -310,7 +355,14 @@ export class RoomManager {
     if (this.finishDeadlineServerTime !== undefined) {
       state.finishDeadlineServerTime = this.finishDeadlineServerTime;
     }
+    if (this.activeCup) {
+      state.cup = this.buildCupState(this.activeCup);
+    }
     return state;
+  }
+
+  getPersistence(): PersistenceStore {
+    return this.persistence;
   }
 
   getPhase(): RoomPhase {
@@ -429,6 +481,8 @@ export class RoomManager {
     const device = message.device === 'mobile' ? 'mobile' : 'pc';
 
     const id = `p${++this.playerSeq}`;
+    const rawProfileId = typeof message.profileId === 'string' ? message.profileId.trim() : '';
+    const profileId = isValidUuid(rawProfileId) ? rawProfileId : randomUUID();
     const token = randomBytes(16).toString('hex');
     const role: PlayerRole = this.phase === 'lobby' ? 'racer' : 'spectator';
     const anyOnlineHost = [...this.records.values()].some(
@@ -446,6 +500,7 @@ export class RoomManager {
 
     const player: RoomPlayer = {
       id,
+      profileId,
       name,
       color,
       hatId,
@@ -459,6 +514,7 @@ export class RoomManager {
     };
     const record: PlayerRecord = {
       id,
+      profileId,
       token,
       joinedAt: now,
       player,
@@ -466,13 +522,29 @@ export class RoomManager {
       lastInput: defaultInput(),
       boostPressAt: null,
       disconnectHandled: false,
+      lastEmoteAt: 0,
+      lastCheerAt: 0,
     };
     this.records.set(id, record);
     this.clientToPlayer.set(client, id);
 
+    // Non-blocking profile sync off the simulation loop.
+    void this.persistence
+      .ensureProfile({
+        profileId,
+        displayName: name,
+        preferredColor: color,
+        preferredHatId: hatId,
+        preferredVehicleId: defaultVehicle,
+      })
+      .catch((error) => {
+        console.warn('[cycle-racing] ensureProfile failed:', error);
+      });
+
     this.send(client, {
       type: 'welcome',
       playerId: id,
+      profileId,
       reconnectToken: token,
       isHost,
       role,
@@ -531,6 +603,7 @@ export class RoomManager {
     this.send(client, {
       type: 'welcome',
       playerId: record.id,
+      profileId: record.profileId,
       reconnectToken: record.token,
       isHost: record.player.isHost,
       role: record.player.role,
@@ -578,7 +651,59 @@ export class RoomManager {
       return;
     }
     record.player.vehicleId = vehicleId;
+    if (record.profileId) {
+      void this.persistence
+        .updateProfile(record.profileId, { preferredVehicleId: vehicleId })
+        .catch(() => undefined);
+    }
     this.broadcastRoomUpdate();
+  }
+
+  private handleUpdateProfile(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room before updating profile');
+      return;
+    }
+    if (this.phase !== 'lobby' && this.phase !== 'results') {
+      this.sendError(client, 'invalid_phase', 'Cannot update profile during an active race');
+      return;
+    }
+    const patch: { displayName?: string; preferredColor?: string; preferredHatId?: string } = {};
+    let changed = false;
+    if (typeof message.name === 'string') {
+      const cleaned = message.name.trim().slice(0, 24);
+      if (cleaned && cleaned !== record.player.name) {
+        record.player.name = cleaned;
+        patch.displayName = cleaned;
+        changed = true;
+      }
+    }
+    if (typeof message.color === 'string') {
+      const cleaned = message.color.trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(cleaned) && cleaned !== record.player.color) {
+        record.player.color = cleaned;
+        patch.preferredColor = cleaned;
+        changed = true;
+      }
+    }
+    if (typeof message.hatId === 'string') {
+      const cleaned = message.hatId.trim().slice(0, 40);
+      if (cleaned !== record.player.hatId) {
+        record.player.hatId = cleaned;
+        patch.preferredHatId = cleaned;
+        changed = true;
+      }
+    }
+    if (changed) {
+      if (record.profileId) {
+        void this.persistence.updateProfile(record.profileId, patch).catch(() => undefined);
+      }
+      this.broadcastRoomUpdate();
+    }
   }
 
   private handleReady(
@@ -626,6 +751,12 @@ export class RoomManager {
     const rubberBand = message.rubberBand;
     const aiDifficulty =
       message.aiDifficulty === undefined ? this.config.aiDifficulty : message.aiDifficulty;
+    const vehicleStatsEnabled =
+      message.vehicleStatsEnabled === undefined
+        ? this.config.vehicleStatsEnabled
+        : message.vehicleStatsEnabled;
+    const mode = message.mode === undefined ? this.config.mode : message.mode;
+    const rawGpTracks = message.gpTracks === undefined ? this.config.gpTracks : message.gpTracks;
     let trackValid = false;
     if (typeof trackId === 'string' && trackId.length > 0) {
       try {
@@ -633,6 +764,23 @@ export class RoomManager {
         trackValid = true;
       } catch {
         trackValid = false;
+      }
+    }
+    let gpTracksValid = Array.isArray(rawGpTracks) && rawGpTracks.length >= 1 && rawGpTracks.length <= 6;
+    const sanitizedGpTracks: string[] = [];
+    if (gpTracksValid && Array.isArray(rawGpTracks)) {
+      for (const tid of rawGpTracks) {
+        if (typeof tid !== 'string' || tid.length === 0) {
+          gpTracksValid = false;
+          break;
+        }
+        try {
+          getTrackMeta(tid);
+          sanitizedGpTracks.push(tid);
+        } catch {
+          gpTracksValid = false;
+          break;
+        }
       }
     }
     const lapsValid =
@@ -647,7 +795,10 @@ export class RoomManager {
       typeof itemsEnabled !== 'boolean' ||
       !fillValid ||
       typeof rubberBand !== 'boolean' ||
-      !isAiDifficulty(aiDifficulty)
+      !isAiDifficulty(aiDifficulty) ||
+      typeof vehicleStatsEnabled !== 'boolean' ||
+      !isGameMode(mode) ||
+      !gpTracksValid
     ) {
       this.sendError(client, 'invalid_room_config', 'Invalid room configuration values');
       return;
@@ -659,6 +810,9 @@ export class RoomManager {
       fillToRacers: fillToRacers as number,
       rubberBand: rubberBand as boolean,
       aiDifficulty,
+      vehicleStatsEnabled,
+      mode,
+      gpTracks: sanitizedGpTracks,
     };
     this.broadcastRoomUpdate();
   }
@@ -683,7 +837,164 @@ export class RoomManager {
       this.sendError(client, 'not_enough_racers', 'At least one connected racer is required');
       return;
     }
+    if (this.config.mode === 'grand_prix') {
+      const tracks =
+        this.config.gpTracks.length > 0 ? [...this.config.gpTracks] : [...DEFAULT_GP_TRACKS];
+      this.activeCup = {
+        id: randomUUID(),
+        trackIds: tracks,
+        roundIndex: 0,
+        finished: false,
+        points: new Map(),
+        wins: new Map(),
+        lastRoundPoints: new Map(),
+        meta: new Map(),
+      };
+    } else {
+      this.activeCup = undefined;
+    }
     this.beginCountdown(participants, this.now());
+  }
+
+  private handleCancelCountdown(client: RoomClient, record: PlayerRecord | undefined): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room first');
+      return;
+    }
+    if (!record.player.isHost) {
+      this.sendError(client, 'not_host', 'Only the host can cancel countdown');
+      return;
+    }
+    if (this.phase !== 'countdown') {
+      this.sendError(client, 'invalid_phase', 'Countdown is not active');
+      return;
+    }
+    for (const [id, entry] of [...this.records.entries()]) {
+      if (entry.player.isAi) this.records.delete(id);
+    }
+    this.phase = 'lobby';
+    this.racers = [];
+    this.itemBoxes = [];
+    this.worldItems = [];
+    this.startAtServerTime = undefined;
+    this.raceStartedAtServerTime = undefined;
+    this.finishDeadlineServerTime = undefined;
+    this.activeCup = undefined;
+    this.activeTrackId = this.config.trackId;
+    this.broadcast({
+      type: 'event',
+      kind: 'countdown_cancelled',
+      payload: { byPlayerId: record.id },
+    });
+    this.broadcastRoomUpdate();
+  }
+
+  private handleHostKick(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room first');
+      return;
+    }
+    if (!record.player.isHost) {
+      this.sendError(client, 'not_host', 'Only the host can kick players');
+      return;
+    }
+    if (this.phase !== 'lobby' && this.phase !== 'results') {
+      this.sendError(client, 'invalid_phase', 'Cannot kick players during an active race');
+      return;
+    }
+    const targetId = typeof message.targetPlayerId === 'string' ? message.targetPlayerId : '';
+    if (!targetId || targetId === record.id) {
+      this.sendError(client, 'invalid_target', 'Invalid target player to kick');
+      return;
+    }
+    const target = this.records.get(targetId);
+    if (!target || target.player.isAi) {
+      this.sendError(client, 'invalid_target', 'Target player not found');
+      return;
+    }
+    const targetClient = target.client;
+    if (targetClient) {
+      this.send(targetClient, {
+        type: 'event',
+        kind: 'player_kicked',
+        payload: { playerId: targetId, reason: 'host_kick' },
+      });
+      this.sendError(targetClient, 'kicked', 'Removed from room by host');
+      this.clientToPlayer.delete(targetClient);
+      try {
+        targetClient.close?.(4001, 'kicked');
+      } catch {
+        /* ignore close errors */
+      }
+    }
+    this.records.delete(targetId);
+    this.broadcastRoomUpdate();
+  }
+
+  private handleEmote(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room first');
+      return;
+    }
+    const emoteId = message.emoteId;
+    if (!isEmoteId(emoteId)) {
+      this.sendError(client, 'invalid_message', 'Invalid emoteId');
+      return;
+    }
+    const now = this.now();
+    if (record.lastEmoteAt > 0 && now - record.lastEmoteAt < EMOTE_COOLDOWN_MS) {
+      return;
+    }
+    record.lastEmoteAt = now;
+    const bell = message.bell === true;
+    this.broadcast({
+      type: 'event',
+      kind: 'emote',
+      payload: {
+        playerId: record.id,
+        name: record.player.name,
+        emoteId,
+        bell,
+      },
+    });
+  }
+
+  private handleCheer(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room first');
+      return;
+    }
+    const targetPlayerId =
+      typeof message.targetPlayerId === 'string' ? message.targetPlayerId : '';
+    if (!targetPlayerId || !this.records.has(targetPlayerId)) {
+      return;
+    }
+    const now = this.now();
+    if (record.lastCheerAt > 0 && now - record.lastCheerAt < CHEER_COOLDOWN_MS) {
+      return;
+    }
+    record.lastCheerAt = now;
+    this.broadcast({
+      type: 'event',
+      kind: 'cheer',
+      payload: {
+        fromPlayerId: record.id,
+        fromName: record.player.name,
+        targetPlayerId,
+      },
+    });
   }
 
   private handleRematch(client: RoomClient, record: PlayerRecord | undefined): void {
@@ -700,15 +1011,55 @@ export class RoomManager {
       return;
     }
     const now = this.now();
-    this.promoteSpectatorsAndDropDisconnected(now);
+    const continuingCup = this.activeCup && !this.activeCup.finished;
+    if (continuingCup && this.activeCup) {
+      this.activeCup.roundIndex += 1;
+      // Preserve existing AI roster IDs during a cup so cumulative points stay attached.
+      for (const [id, entry] of [...this.records.entries()]) {
+        if (!entry.player.connected && !entry.player.isAi) {
+          this.records.delete(id);
+          if (entry.client) this.clientToPlayer.delete(entry.client);
+        }
+      }
+      let racerCount = 0;
+      for (const entry of this.records.values()) {
+        if (entry.player.role === 'racer') racerCount += 1;
+      }
+      for (const entry of this.records.values()) {
+        if (entry.player.role === 'spectator' && racerCount < MAX_RACERS) {
+          entry.player.role = 'racer';
+          racerCount += 1;
+        }
+        entry.player.ready = entry.player.isAi;
+      }
+      this.ensureHost(now);
+    } else {
+      this.promoteSpectatorsAndDropDisconnected(now);
+      if (this.config.mode === 'grand_prix') {
+        const tracks =
+          this.config.gpTracks.length > 0 ? [...this.config.gpTracks] : [...DEFAULT_GP_TRACKS];
+        this.activeCup = {
+          id: randomUUID(),
+          trackIds: tracks,
+          roundIndex: 0,
+          finished: false,
+          points: new Map(),
+          wins: new Map(),
+          lastRoundPoints: new Map(),
+          meta: new Map(),
+        };
+      } else {
+        this.activeCup = undefined;
+      }
+    }
     const participants = [...this.records.values()]
-      .filter((entry) => entry.player.role === 'racer' && entry.player.connected)
+      .filter((entry) => entry.player.role === 'racer' && entry.player.connected && !entry.player.isAi)
       .slice(0, MAX_RACERS);
     if (participants.length === 0) {
       this.sendError(client, 'not_enough_racers', 'At least one connected racer is required');
       return;
     }
-    this.beginCountdown(participants, now);
+    this.beginCountdown(participants, now, Boolean(continuingCup));
   }
 
   private handleReturnToLobby(client: RoomClient, record: PlayerRecord | undefined): void {
@@ -731,6 +1082,7 @@ export class RoomManager {
     this.itemBoxes = [];
     this.worldItems = [];
     this.lastResult = undefined;
+    this.activeCup = undefined;
     this.finishDeadlineServerTime = undefined;
     this.raceStartedAtServerTime = undefined;
     this.startAtServerTime = undefined;
@@ -1051,12 +1403,32 @@ export class RoomManager {
           ? this.racers.find((r) => r.id === racer.magnetTargetId && !r.finished)
           : undefined;
 
+      const vehicleStats = getVehicleStats(
+        record?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
+        this.config.vehicleStatsEnabled,
+      );
       stepRacer(racer, input, meta, dt, laps, {
         elapsedMs: Math.round(this.raceClockMs),
         rubberBand,
         draft: draft.speedMult,
         magnetTargetD: magnetTarget ? magnetTarget.d : null,
+        vehicleStats,
       });
+
+      if (racer.stepTriggeredAirTrick) {
+        this.broadcast({
+          type: 'event',
+          kind: 'air_trick',
+          payload: { playerId: racer.id, airTrickCount: racer.airTrickCount },
+        });
+      }
+      if (racer.stepLanded?.perfect) {
+        this.broadcast({
+          type: 'event',
+          kind: 'perfect_landing',
+          payload: { playerId: racer.id, energy: racer.stepLanded.energy },
+        });
+      }
 
       // Drafting and precise cornering energy (Phase 2, 01 §1.2).
       if (!racer.finished) {
@@ -1132,7 +1504,13 @@ export class RoomManager {
       this.prevFinished.set(racer.id, racer.finished);
     }
 
-    resolveRacerCollisions(this.racers, meta);
+    resolveRacerCollisions(this.racers, meta, (racerId) => {
+      const rec = this.recordForPlayer(racerId);
+      return getVehicleStats(
+        rec?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
+        this.config.vehicleStatsEnabled,
+      );
+    });
     this.updateWorldHazards(stepServerTime, dt, meta);
     this.updateMagnets();
 
@@ -1395,45 +1773,186 @@ export class RoomManager {
     }
   }
 
+  private buildCupState(cup: ActiveCup): CupState {
+    const rows: CupStandingRow[] = [];
+    for (const [playerId, meta] of cup.meta.entries()) {
+      rows.push({
+        playerId,
+        name: meta.name,
+        color: meta.color,
+        vehicleId: meta.vehicleId,
+        hatId: meta.hatId,
+        isAi: meta.isAi,
+        totalPoints: cup.points.get(playerId) ?? 0,
+        wins: cup.wins.get(playerId) ?? 0,
+        lastRoundPoints: cup.lastRoundPoints.get(playerId) ?? 0,
+        rank: 0,
+      });
+    }
+    rows.sort(
+      (a, b) =>
+        b.totalPoints - a.totalPoints ||
+        b.wins - a.wins ||
+        a.playerId.localeCompare(b.playerId),
+    );
+    rows.forEach((row, index) => {
+      row.rank = index + 1;
+    });
+    return {
+      id: cup.id,
+      roundIndex: cup.roundIndex,
+      totalRounds: cup.trackIds.length,
+      trackIds: [...cup.trackIds],
+      finished: cup.finished,
+      standings: rows,
+    };
+  }
+
   private enterResults(serverNow: number): void {
     this.phase = 'results';
     // Transfer host if the previous host is offline (e.g. disconnected just before finish).
     this.ensureHost(serverNow);
     const meta = this.metaForActiveTrack();
     const ranked = rankRacers(this.racers, meta.totalLength);
+    let cupState: CupState | undefined;
+    if (this.activeCup) {
+      this.activeCup.lastRoundPoints.clear();
+      ranked.forEach((racer, index) => {
+        const record = this.recordForPlayer(racer.id);
+        const rank = index + 1;
+        const pts = pointsForRank(rank);
+        this.activeCup!.points.set(racer.id, (this.activeCup!.points.get(racer.id) ?? 0) + pts);
+        if (rank === 1) {
+          this.activeCup!.wins.set(racer.id, (this.activeCup!.wins.get(racer.id) ?? 0) + 1);
+        }
+        this.activeCup!.lastRoundPoints.set(racer.id, pts);
+        this.activeCup!.meta.set(racer.id, {
+          name: record?.player.name ?? racer.id,
+          color: record?.player.color ?? TEAM_COLORS[0],
+          vehicleId: record?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
+          hatId: record?.player.hatId ?? '',
+          isAi: racer.isAi,
+        });
+      });
+      if (this.activeCup.roundIndex >= this.activeCup.trackIds.length - 1) {
+        this.activeCup.finished = true;
+      }
+      cupState = this.buildCupState(this.activeCup);
+    }
+
     const rankings: RaceResultRow[] = ranked.map((racer, index) => {
       const record = this.recordForPlayer(racer.id);
+      const rank = index + 1;
+      const pointsEarned = cupState ? pointsForRank(rank) : undefined;
+      const totalPoints = cupState ? (this.activeCup?.points.get(racer.id) ?? 0) : undefined;
       return {
         playerId: racer.id,
+        profileId: record?.profileId,
         name: record?.player.name ?? racer.id,
         color: record?.player.color ?? TEAM_COLORS[0],
         vehicleId: record?.player.vehicleId ?? '',
         hatId: record?.player.hatId ?? DEFAULT_HAT_ID,
-        rank: index + 1,
+        rank,
         finishTimeMs: racer.finished ? Math.round(racer.finishTimeMs ?? 0) : null,
         finished: racer.finished,
         disconnected: record ? !record.player.connected : !racer.connected,
         isAi: racer.isAi,
         maxSpeedKmh: Math.round(racer.maxSpeedSeen * 3.6 * 10) / 10,
         airTimeSec: Math.round(racer.airTimeTotal * 100) / 100,
+        bestLapMs: racer.bestLapMs,
+        airTrickCount: racer.airTrickCount,
+        ...(pointsEarned !== undefined ? { pointsEarned } : {}),
+        ...(totalPoints !== undefined ? { totalPoints } : {}),
       };
     });
     const awards = computePartyAwards(ranked, (id) => this.recordForPlayer(id)?.player.name ?? id);
-    this.lastResult = { rankings, awards };
+    this.lastResult = { rankings, awards, ...(cupState ? { cup: cupState } : {}) };
     this.snapshotAccMs = 0;
     this.broadcastRoomUpdate();
-    this.broadcast({ type: 'race_result', rankings, awards });
+    this.broadcast({
+      type: 'race_result',
+      rankings,
+      awards,
+      ...(cupState ? { cup: cupState } : {}),
+    });
+    if (cupState?.finished) {
+      this.broadcast({
+        type: 'event',
+        kind: 'cup_complete',
+        payload: { cupId: cupState.id, standings: cupState.standings },
+      });
+    }
+
+    // Async persistence off the simulation tick; emits new_record events on PB/WR.
+    const startedAtMs = this.raceStartedAtServerTime ?? serverNow;
+    void this.persistence
+      .recordMatch({
+        trackId: this.activeTrackId,
+        mode: this.config.mode,
+        laps: this.config.laps,
+        config: { ...this.config, gpTracks: [...this.config.gpTracks] },
+        startedAtMs,
+        endedAtMs: serverNow,
+        participants: rankings.map((row) => ({
+          playerId: row.playerId,
+          profileId: row.profileId,
+          isAi: row.isAi,
+          nameSnapshot: row.name,
+          color: row.color,
+          vehicleId: row.vehicleId,
+          hatId: row.hatId,
+          rank: row.rank,
+          finishTimeMs: row.finishTimeMs,
+          bestLapMs: row.bestLapMs ?? null,
+          points: row.pointsEarned ?? 0,
+          maxSpeedKmh: row.maxSpeedKmh,
+          airTimeSec: row.airTimeSec,
+          airTrickCount: row.airTrickCount ?? 0,
+        })),
+        awards,
+        cup: cupState,
+      })
+      .then((res) => {
+        if (this.disposed) return;
+        const nameByProfile = new Map<string, { playerId: string; name: string }>();
+        for (const row of rankings) {
+          if (row.profileId) nameByProfile.set(row.profileId, { playerId: row.playerId, name: row.name });
+        }
+        for (const tr of res.trackRecords) {
+          const info = nameByProfile.get(tr.profileId);
+          if (!info) continue;
+          this.broadcast({
+            type: 'event',
+            kind: 'new_record',
+            payload: {
+              playerId: info.playerId,
+              playerName: info.name,
+              recordType: tr.recordType,
+              timeMs: tr.timeMs,
+              isTrackRecord: true,
+            },
+          });
+        }
+      })
+      .catch((error) => {
+        console.warn('[cycle-racing] recordMatch failed:', error);
+      });
   }
 
-  private beginCountdown(participants: PlayerRecord[], now: number): void {
-    const meta = getTrackMeta(this.config.trackId);
-    this.activeTrackId = this.config.trackId;
+  private beginCountdown(participants: PlayerRecord[], now: number, preserveCupAi = false): void {
+    const cupTrackId = this.activeCup?.trackIds[this.activeCup.roundIndex];
+    const chosenTrackId = cupTrackId ?? this.config.trackId;
+    const meta = getTrackMeta(chosenTrackId);
+    this.activeTrackId = chosenTrackId;
     this.seedSeq += 1;
     this.rng = createSeedRng((this.seedSeq * 0x9e3779b1) >>> 0);
 
-    // Remove any stale AI seats before deciding the fill roster.
+    const existingAi: PlayerRecord[] = [];
     for (const [id, record] of [...this.records.entries()]) {
-      if (record.player.isAi) this.records.delete(id);
+      if (record.player.isAi) {
+        if (preserveCupAi) existingAi.push(record);
+        else this.records.delete(id);
+      }
     }
 
     const targetTotal = this.config.fillToRacers;
@@ -1441,8 +1960,18 @@ export class RoomManager {
       targetTotal > 0
         ? Math.min(MAX_RACERS, Math.max(targetTotal, participants.length))
         : participants.length;
-    const aiCount = Math.max(0, desiredTotal - participants.length);
     const allParticipants = [...participants];
+    if (preserveCupAi) {
+      for (const aiRec of existingAi) {
+        if (allParticipants.length >= desiredTotal) {
+          this.records.delete(aiRec.id);
+        } else {
+          aiRec.ai = new AiDriver(aiRec.id, (this.seedSeq * 0x9e3779b1) >>> 0, this.config.aiDifficulty);
+          allParticipants.push(aiRec);
+        }
+      }
+    }
+    const aiCount = Math.max(0, desiredTotal - allParticipants.length);
     const defaultVehicle = pickDefaultVehicleId();
     const availableVehicles = getCatalog()
       .vehicles.filter((v) => v.hidden !== true)
@@ -1451,9 +1980,9 @@ export class RoomManager {
     for (let i = 0; i < aiCount; i++) {
       const id = `ai_${++this.aiSeq}`;
       const color =
-        TEAM_COLORS[(participants.length + i) % TEAM_COLORS.length] ?? TEAM_COLORS[0];
+        TEAM_COLORS[(allParticipants.length + i) % TEAM_COLORS.length] ?? TEAM_COLORS[0];
       const aiHat = AI_HAT_POOL[Math.floor(this.rng() * AI_HAT_POOL.length)] ?? '';
-      const aiVehicle = vehiclePool[(i + participants.length) % vehiclePool.length] ?? defaultVehicle;
+      const aiVehicle = vehiclePool[(i + allParticipants.length) % vehiclePool.length] ?? defaultVehicle;
       const player: RoomPlayer = {
         id,
         name: `AI ${this.aiSeq}`,
@@ -1469,12 +1998,15 @@ export class RoomManager {
       };
       const record: PlayerRecord = {
         id,
+        profileId: '',
         token: '',
         joinedAt: now + i + 1,
         player,
         lastInput: defaultInput(),
         boostPressAt: null,
         disconnectHandled: false,
+        lastEmoteAt: 0,
+        lastCheerAt: 0,
         ai: new AiDriver(id, (this.seedSeq * 0x9e3779b1) >>> 0, this.config.aiDifficulty),
       };
       this.records.set(id, record);
@@ -1578,6 +2110,13 @@ export class RoomManager {
         maxSpeedSeen: Number(racer.maxSpeedSeen.toFixed(4)),
         airTimeTotal: Number(racer.airTimeTotal.toFixed(3)),
         offroadTimeTotal: Number(racer.offroadTimeTotal.toFixed(3)),
+        currentLapMs:
+          racer.lap >= 1 && !racer.finished
+            ? Math.max(0, Math.round(this.raceClockMs - racer.currentLapStartMs))
+            : 0,
+        lastLapMs: racer.lastLapMs,
+        bestLapMs: racer.bestLapMs,
+        airTrickCount: racer.airTrickCount,
       };
       if (racer.finished && racer.finishTimeMs !== undefined) {
         snapshot.finishTimeMs = Math.round(racer.finishTimeMs);

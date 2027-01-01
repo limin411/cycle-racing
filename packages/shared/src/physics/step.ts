@@ -17,6 +17,11 @@ import {
   type TrackMeta,
 } from '../track/spline.js';
 import {
+  applyDraftBonus,
+  NEUTRAL_VEHICLE_STATS,
+  type VehicleStats,
+} from '../vehicles/stats.js';
+import {
   ACCEL_RATE,
   BASE_MAX_SPEED,
   BOOST_DRAIN_PER_SEC,
@@ -104,6 +109,14 @@ export interface RacerState {
   airTrickUsed: boolean;
   /** Internal boost-pad latch (kick applied once on entering the pad zone). */
   onBoostPad: boolean;
+  /** v0.2: lap timing and air-trick feedback telemetry. */
+  currentLapStartMs: number;
+  lastLapMs: number | null;
+  bestLapMs: number | null;
+  airTrickCount: number;
+  /** Transient single-step event hints consumed by RoomManager. */
+  stepTriggeredAirTrick?: boolean;
+  stepLanded?: { energy: number; perfect: boolean } | null;
 }
 
 export interface StepRacerOptions {
@@ -115,6 +128,8 @@ export interface StepRacerOptions {
   draft?: number;
   /** Target lateral offset of the racer locked by slipstream_magnet (if any). */
   magnetTargetD?: number | null;
+  /** Optional light per-vehicle trait stats (defaults to NEUTRAL_VEHICLE_STATS). */
+  vehicleStats?: Readonly<VehicleStats>;
 }
 
 const GRID_FIRST_ROW_OFFSET = 2.5;
@@ -196,6 +211,12 @@ function createEmptyRacer(id: string): RacerState {
     onRamp: false,
     airTrickUsed: false,
     onBoostPad: false,
+    currentLapStartMs: 0,
+    lastLapMs: null,
+    bestLapMs: null,
+    airTrickCount: 0,
+    stepTriggeredAirTrick: false,
+    stepLanded: null,
   };
 }
 
@@ -239,6 +260,9 @@ export function stepRacer(
 
   const prevS = state.s;
   const prevD = state.d;
+  const vStats = options.vehicleStats ?? NEUTRAL_VEHICLE_STATS;
+  state.stepTriggeredAirTrick = false;
+  state.stepLanded = null;
 
   // 1. Decrement action timers
   state.shieldTimer = Math.max(0, state.shieldTimer - dt);
@@ -292,16 +316,27 @@ export function stepRacer(
   const sprintActive =
     boosting || superSprint || state.startBurstTimer > 0 || state.boostPadTimer > 0;
   const bypassOffroad = sprintActive;
-  const offroadMod = offroad && !bypassOffroad ? OFFROAD_SPEED_MULT : 1;
+  const baseOffroadPenalty = 1 - OFFROAD_SPEED_MULT;
+  const adjustedOffroadMult = 1 - baseOffroadPenalty * (1 - clamp(vStats.offroadResist, 0, 1));
+  const offroadMod = offroad && !bypassOffroad ? adjustedOffroadMult : 1;
   const boostMod = sprintActive ? BOOST_SPEED_MULT : 1;
   const rubberBand = sanitizeFinite(options.rubberBand ?? 1, 1);
-  const draft = sanitizeFinite(options.draft ?? 1, 1);
+  const rawDraft = sanitizeFinite(options.draft ?? 1, 1);
+  const draft = applyDraftBonus(rawDraft, vStats);
   const magnetActive = state.magnetTimer > 0 && state.magnetTargetId !== null;
   const magnetMod = magnetActive ? MAGNET_SPEED_MULT : 1;
   const coneMod = state.coneSlowTimer > 0 ? CONE_SPEED_MULT : 1;
   const target = stalled
     ? 0
-    : BASE_MAX_SPEED * slopeMod * offroadMod * boostMod * rubberBand * draft * magnetMod * coneMod;
+    : BASE_MAX_SPEED *
+      vStats.topSpeedMult *
+      slopeMod *
+      offroadMod *
+      boostMod *
+      rubberBand *
+      draft *
+      magnetMod *
+      coneMod;
 
   // 6. Longitudinal velocity update
   if (stalled || spinning) {
@@ -388,15 +423,24 @@ export function stepRacer(
     }
     // Forward crossing of the s = 0 / totalLength start-finish seam.
     if (unwrappedS >= meta.totalLength) {
+      const elapsedNow = sanitizeFinite(options.elapsedMs ?? 0, 0);
       if (state.lap === 0) {
         // First crossing from the start grid enters lap 1 without checkpoints.
         state.lap = 1;
+        state.currentLapStartMs = elapsedNow;
       } else if (state.nextCheckpointOrder > maxCheckpointOrder) {
+        const lapDuration = Math.max(0, Math.round(elapsedNow - state.currentLapStartMs));
+        if (lapDuration > 0) {
+          state.lastLapMs = lapDuration;
+          state.bestLapMs =
+            state.bestLapMs === null ? lapDuration : Math.min(state.bestLapMs, lapDuration);
+        }
+        state.currentLapStartMs = elapsedNow;
         state.lap += 1;
         state.nextCheckpointOrder = 1;
         if (state.lap >= totalLaps + 1) {
           state.finished = true;
-          state.finishTimeMs = options.elapsedMs ?? 0;
+          state.finishTimeMs = elapsedNow;
         }
       }
       // Missing checkpoints -> anti-cheat: no lap increment, order preserved.
@@ -435,12 +479,15 @@ export function stepRacer(
       state.airborne = false;
       state.onRamp = rampNow !== null;
       if (rampNow === null) {
-        // Landing always grants +25; an air trick performed during this jump
-        // adds the +15 perfect-landing bonus on touchdown.
-        state.boostEnergy = clamp(state.boostEnergy + LANDING_ENERGY, 0, 100);
-        if (state.airTrickUsed) {
-          state.boostEnergy = clamp(state.boostEnergy + PERFECT_LANDING_ENERGY, 0, 100);
-        }
+        // Landing always grants +25 (scaled by vehicle landingEnergyMult);
+        // an air trick performed during this jump adds +15 perfect-landing bonus.
+        const baseEnergy = Math.round(LANDING_ENERGY * vStats.landingEnergyMult);
+        const bonusEnergy = state.airTrickUsed
+          ? Math.round(PERFECT_LANDING_ENERGY * vStats.landingEnergyMult)
+          : 0;
+        const totalEnergy = baseEnergy + bonusEnergy;
+        state.boostEnergy = clamp(state.boostEnergy + totalEnergy, 0, 100);
+        state.stepLanded = { energy: totalEnergy, perfect: state.airTrickUsed };
       }
     }
   } else if (rampNow) {
@@ -466,6 +513,8 @@ export function stepRacer(
     state.airTimeTotal += dt;
     if (state.h > AIR_TRICK_MIN_HEIGHT && boostPressed && !state.airTrickUsed) {
       state.airTrickUsed = true;
+      state.airTrickCount += 1;
+      state.stepTriggeredAirTrick = true;
     }
   }
 
@@ -501,7 +550,11 @@ export function stepRacer(
  * an opposite lateral velocity impulse scaled by lateral overlap. Mutates
  * `racers` in place.
  */
-export function resolveRacerCollisions(racers: RacerState[], meta: TrackMeta): void {
+export function resolveRacerCollisions(
+  racers: RacerState[],
+  meta: TrackMeta,
+  getStats?: (racerId: string) => Readonly<VehicleStats>,
+): void {
   const count = racers.length;
   if (count < 2) return;
   const total = meta.totalLength;
@@ -521,10 +574,12 @@ export function resolveRacerCollisions(racers: RacerState[], meta: TrackMeta): v
       if (Math.abs(dh) >= COLLISION_DH) continue;
       const overlapFactor = 1 - Math.abs(dd) / COLLISION_DD;
       const push = COLLISION_PUSH_VD * overlapFactor;
+      const aPushMult = getStats ? getStats(a.id).collisionPushMult : 1;
+      const bPushMult = getStats ? getStats(b.id).collisionPushMult : 1;
       // +1: b is to the right of a -> push a left, b right; ties break by index
       const sepSign = dd > 0 ? 1 : dd < 0 ? -1 : 1;
-      a.vd -= push * sepSign;
-      b.vd += push * sepSign;
+      a.vd -= push * sepSign * aPushMult;
+      b.vd += push * sepSign * bPushMult;
     }
   }
 }

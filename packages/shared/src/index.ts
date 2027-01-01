@@ -11,6 +11,7 @@ export * from './physics/drafting.js';
 export * from './physics/rubberBand.js';
 export * from './items/spec.js';
 export * from './items/roll.js';
+export * from './vehicles/stats.js';
 export * from './assets/index.js';
 
 export const SHARED_PACKAGE_NAME = '@cycle-racing/shared';

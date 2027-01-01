@@ -21,6 +21,7 @@ export interface LanCandidate {
 export interface LanConfig {
   host?: string;
   port: number;
+  publicUrl?: string;
 }
 
 export interface LanInfo {
@@ -36,6 +37,7 @@ export interface LanInfo {
 export interface GetLanInfoOptions {
   port: number;
   host?: string;
+  publicUrl?: string;
   interfaces?: NodeJS.Dict<os.NetworkInterfaceInfo[]>;
 }
 
@@ -143,13 +145,27 @@ function parsePort(value: string | undefined, fallback: number): number {
   return parsed;
 }
 
-/** Resolve `--host`/`--port` CLI flags with HOST/PORT env fallbacks (CLI wins). */
+function normalizePublicUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    return trimmed;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Resolve `--host`/`--port`/`--public-url` CLI flags with HOST/PORT/PUBLIC_URL env fallbacks. */
 export function parseLanConfig(
   argv: string[] = process.argv.slice(2),
   env: NodeJS.ProcessEnv = process.env,
 ): LanConfig {
   let hostArg: string | undefined;
   let portArg: string | undefined;
+  let publicUrlArg: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--host') {
@@ -162,11 +178,17 @@ export function parseLanConfig(
       i += 1;
     } else if (arg.startsWith('--port=')) {
       portArg = arg.slice('--port='.length);
+    } else if (arg === '--public-url') {
+      publicUrlArg = argv[i + 1];
+      i += 1;
+    } else if (arg.startsWith('--public-url=')) {
+      publicUrlArg = arg.slice('--public-url='.length);
     }
   }
   const host = normalizeHost(hostArg ?? env.HOST);
   const port = parsePort(portArg ?? env.PORT, DEFAULT_PORT);
-  return { host, port };
+  const publicUrl = normalizePublicUrl(publicUrlArg ?? env.PUBLIC_URL);
+  return { host, port, publicUrl };
 }
 
 /** AP isolation + firewall troubleshooting notice shown in terminal and LAN API. */
@@ -198,7 +220,8 @@ export async function getLanInfo(options: GetLanInfoOptions): Promise<LanInfo> {
       : [{ name: 'override', address: host, priority: -1 }, ...discovered];
   }
   const primary = host ?? candidates[0]?.address;
-  const lanUrl = primary ? `http://${primary}:${port}` : `http://localhost:${port}`;
+  const publicUrl = normalizePublicUrl(options.publicUrl);
+  const lanUrl = publicUrl ?? (primary ? `http://${primary}:${port}` : `http://localhost:${port}`);
   const urls = candidates.map((c) => `http://${c.address}:${port}`);
   const [qrDataUrl, qrAscii] = await Promise.all([
     renderQrDataUrl(lanUrl),

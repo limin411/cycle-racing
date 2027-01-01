@@ -18,6 +18,13 @@ import { SHARED_PACKAGE_NAME } from '@cycle-racing/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import { getLanInfo, parseLanConfig, type LanInfo } from './http/lan.js';
+import {
+  createPersistenceStore,
+  isValidUuid,
+  SlidingWindowRateLimiter,
+  type PersistenceStore,
+  type RecordType,
+} from './persistence/index.js';
 import { RoomManager, type RoomClient, type RoomManagerOptions } from './room/RoomManager.js';
 
 export const SERVER_PACKAGE_NAME = '@cycle-racing/server';
@@ -50,6 +57,10 @@ export interface CreateServerOptions {
   port?: number;
   /** Host/interface to bind (defaults to CLI/env or all interfaces). */
   host?: string;
+  /** Public URL override for QR codes behind Traefik / reverse proxies. */
+  publicUrl?: string;
+  /** Optional persistence backend (defaults to env DATABASE_URL or MemoryStore). */
+  persistence?: PersistenceStore;
   /** Static client build directory (defaults to packages/client/dist). */
   staticDir?: string;
   /** RoomManager overrides (clock injection, countdown/snapshot tuning...). */
@@ -60,6 +71,7 @@ export interface CycleRacingServer {
   server: http.Server;
   wss: WebSocketServer;
   room: RoomManager;
+  persistence: PersistenceStore;
   port: number;
   host: string;
   lanUrl: string;
@@ -96,7 +108,45 @@ function sendJson(
 interface HttpContext {
   room: () => RoomManager | undefined;
   lanInfo: () => LanInfo | undefined;
+  persistence: () => PersistenceStore | undefined;
+  authLimiter: SlidingWindowRateLimiter;
   staticRoot: string;
+}
+
+const MAX_JSON_BODY_BYTES = 16 * 1024;
+
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > MAX_JSON_BODY_BYTES) {
+        req.destroy();
+        resolve(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        const parsed = JSON.parse(text);
+        resolve(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null);
+      } catch {
+        resolve(null);
+      }
+    });
+    req.on('error', () => resolve(null));
+  });
+}
+
+function clientIpKey(req: http.IncomingMessage): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0]!.trim();
+  }
+  return req.socket.remoteAddress ?? 'unknown';
 }
 
 async function handleHttpRequest(
@@ -105,13 +155,6 @@ async function handleHttpRequest(
   ctx: HttpContext,
 ): Promise<void> {
   const method = (req.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD') {
-    res.statusCode = 405;
-    res.setHeader('Allow', 'GET, HEAD');
-    res.end('Method Not Allowed');
-    return;
-  }
-
   let url: URL;
   try {
     url = new URL(req.url ?? '/', 'http://localhost');
@@ -121,13 +164,64 @@ async function handleHttpRequest(
     return;
   }
 
+  // v0.2 POST endpoints: optional profile claim / cross-device recovery.
+  if (method === 'POST' && (url.pathname === '/api/profile/claim' || url.pathname === '/api/profile/login')) {
+    const store = ctx.persistence();
+    if (!store) {
+      sendJson(res, 503, { error: 'not_ready' }, method);
+      return;
+    }
+    if (!ctx.authLimiter.allow(clientIpKey(req))) {
+      sendJson(res, 429, { error: 'rate_limited' }, method);
+      return;
+    }
+    const body = await readJsonBody(req);
+    if (!body) {
+      sendJson(res, 400, { error: 'invalid_json' }, method);
+      return;
+    }
+    const handle = typeof body.handle === 'string' ? body.handle : '';
+    const secret = typeof body.secret === 'string' ? body.secret : '';
+    if (url.pathname === '/api/profile/claim') {
+      const profileId = typeof body.profileId === 'string' ? body.profileId : '';
+      const result = await store.setClaimCredential({ profileId, handle, secret });
+      if (!result.ok) {
+        const status = result.code === 'handle_taken' ? 409 : result.code === 'profile_not_found' ? 404 : 400;
+        sendJson(res, status, { error: result.code ?? 'claim_failed' }, method);
+        return;
+      }
+      sendJson(res, 200, { profile: result.profile }, method);
+      return;
+    }
+    const result = await store.loginWithClaim(handle, secret);
+    if (!result.ok) {
+      sendJson(res, 401, { error: result.code ?? 'invalid_credentials' }, method);
+      return;
+    }
+    sendJson(res, 200, { profile: result.profile }, method);
+    return;
+  }
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    res.statusCode = 405;
+    res.setHeader('Allow', 'GET, HEAD, POST');
+    res.end('Method Not Allowed');
+    return;
+  }
+
   if (url.pathname === '/health') {
     const room = ctx.room();
     const state = room?.getRoomState();
+    const store = ctx.persistence();
     sendJson(
       res,
       200,
-      { ok: true, phase: state?.phase ?? 'lobby', players: state?.players.length ?? 0 },
+      {
+        ok: true,
+        phase: state?.phase ?? 'lobby',
+        players: state?.players.length ?? 0,
+        db: store?.backend ?? 'memory',
+      },
       method,
     );
     return;
@@ -151,6 +245,64 @@ async function handleHttpRequest(
       },
       method,
     );
+    return;
+  }
+
+  // v0.2 GET /api/leaderboards/:trackId
+  if (url.pathname.startsWith('/api/leaderboards/')) {
+    const store = ctx.persistence();
+    if (!store) {
+      sendJson(res, 503, { error: 'not_ready' }, method);
+      return;
+    }
+    const trackId = decodeURIComponent(url.pathname.slice('/api/leaderboards/'.length)).trim();
+    if (!trackId || !/^[a-zA-Z0-9_-]{1,48}$/.test(trackId)) {
+      sendJson(res, 400, { error: 'invalid_track_id' }, method);
+      return;
+    }
+    const typeParam = url.searchParams.get('type');
+    const recordType: RecordType = typeParam === 'best_race' ? 'best_race' : 'best_lap';
+    const lapsParam = Number(url.searchParams.get('laps') ?? '2');
+    const laps = Number.isInteger(lapsParam) && lapsParam >= 1 && lapsParam <= 3 ? lapsParam : 2;
+    const limitParam = Number(url.searchParams.get('limit') ?? '20');
+    const limit = Number.isFinite(limitParam) ? Math.min(50, Math.max(1, Math.round(limitParam))) : 20;
+    const entries = await store.getTrackLeaderboard({ trackId, recordType, laps, limit });
+    sendJson(res, 200, { trackId, recordType, laps, backend: store.backend, entries }, method);
+    return;
+  }
+
+  // v0.2 GET /api/matches
+  if (url.pathname === '/api/matches') {
+    const store = ctx.persistence();
+    if (!store) {
+      sendJson(res, 503, { error: 'not_ready' }, method);
+      return;
+    }
+    const limitParam = Number(url.searchParams.get('limit') ?? '20');
+    const limit = Number.isFinite(limitParam) ? Math.min(50, Math.max(1, Math.round(limitParam))) : 20;
+    const matches = await store.getRecentMatches(limit);
+    sendJson(res, 200, { backend: store.backend, matches }, method);
+    return;
+  }
+
+  // v0.2 GET /api/profile/:profileId
+  if (url.pathname.startsWith('/api/profile/')) {
+    const store = ctx.persistence();
+    if (!store) {
+      sendJson(res, 503, { error: 'not_ready' }, method);
+      return;
+    }
+    const profileId = url.pathname.slice('/api/profile/'.length).trim();
+    if (!isValidUuid(profileId)) {
+      sendJson(res, 400, { error: 'invalid_profile_id' }, method);
+      return;
+    }
+    const profile = await store.getProfile(profileId);
+    if (!profile) {
+      sendJson(res, 404, { error: 'profile_not_found' }, method);
+      return;
+    }
+    sendJson(res, 200, { backend: store.backend, profile }, method);
     return;
   }
 
@@ -228,7 +380,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
   const cliConfig = parseLanConfig();
   const requestedPort = options.port ?? cliConfig.port;
   const requestedHost = options.host ?? cliConfig.host;
+  const requestedPublicUrl = options.publicUrl ?? cliConfig.publicUrl;
   const staticRoot = path.resolve(options.staticDir ?? DEFAULT_STATIC_DIR);
+  const ownedPersistence = !options.persistence;
+  const persistence = options.persistence ?? (await createPersistenceStore());
+  const authLimiter = new SlidingWindowRateLimiter(20, 60_000);
 
   let room: RoomManager | undefined;
   let lanInfo: LanInfo | undefined;
@@ -237,6 +393,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
     handleHttpRequest(req, res, {
       room: () => room,
       lanInfo: () => lanInfo,
+      persistence: () => persistence,
+      authLimiter,
       staticRoot,
     }).catch(() => {
       if (!res.headersSent) {
@@ -263,12 +421,17 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
 
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : requestedPort;
-  lanInfo = await getLanInfo({ port: actualPort, host: requestedHost });
+  lanInfo = await getLanInfo({
+    port: actualPort,
+    host: requestedHost,
+    publicUrl: requestedPublicUrl,
+  });
   const activeLanInfo = lanInfo;
 
   room = new RoomManager({
     ...options.roomOptions,
     lanUrl: activeLanInfo.lanUrl,
+    persistence,
     autoStart: options.roomOptions?.autoStart ?? true,
   });
   const activeRoom = room;
@@ -285,6 +448,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
       send: (message) => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify(message));
+        }
+      },
+      close: (code, reason) => {
+        try {
+          ws.close(code, reason);
+        } catch {
+          /* ignore */
         }
       },
     };
@@ -340,12 +510,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
       server.close(() => done());
       server.closeAllConnections?.();
     });
+    if (ownedPersistence) {
+      await persistence.close().catch(() => undefined);
+    }
   };
 
   return {
     server,
     wss,
     room: activeRoom,
+    persistence,
     port: actualPort,
     host: requestedHost ?? '0.0.0.0',
     lanUrl: activeLanInfo.lanUrl,
@@ -379,8 +553,17 @@ export function formatStartupBanner(info: LanInfo, extraLines: string[] = []): s
 
 async function main(): Promise<void> {
   const config = parseLanConfig();
-  const instance = await createServer({ port: config.port, host: config.host });
-  console.log(formatStartupBanner(instance.lanInfo, [`  Port    : ${instance.port}`]));
+  const instance = await createServer({
+    port: config.port,
+    host: config.host,
+    publicUrl: config.publicUrl,
+  });
+  console.log(
+    formatStartupBanner(instance.lanInfo, [
+      `  Port    : ${instance.port}`,
+      `  Storage : ${instance.persistence.backend}`,
+    ]),
+  );
   console.log(`[cycle-racing] open ${instance.lanUrl} on your phone (shared: ${SHARED_PACKAGE_NAME})`);
 
   const shutdown = (signal: string) => {

@@ -19,13 +19,17 @@ import {
   computeProgress,
   computeRampSurfaceH,
   computeRubberBand,
+  DEFAULT_VEHICLE_ID as SHARED_DEFAULT_VEHICLE_ID,
   getTrackMeta,
+  getVehicleStats,
   shortestSignedDeltaS,
   stepRacer,
   wrapArcLength,
 } from '@cycle-racing/shared';
 import type {
   C2SMessage,
+  CupState,
+  EmoteId,
   PartyAward,
   PlayerInput,
   Posture,
@@ -50,7 +54,7 @@ export interface NetClientEvents {
   countdown: Extract<S2CMessage, { type: 'race_countdown' }>;
   snapshot: Extract<S2CMessage, { type: 'snapshot' }>;
   event: Extract<S2CMessage, { type: 'event' }>;
-  raceResult: { rankings: RaceResultRow[]; awards: PartyAward[] };
+  raceResult: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState };
   error: Extract<S2CMessage, { type: 'error' }>;
   connectionState: { state: ConnectionState; detail?: string };
 }
@@ -111,6 +115,7 @@ interface StoredSession {
 }
 
 const SESSION_STORAGE_KEY = 'cycle_racing_session_v1';
+const PROFILE_ID_STORAGE_KEY = 'cycle_racing_profile_id_v1';
 const DEFAULT_PING_INTERVAL_MS = 2000;
 const DEFAULT_INTERPOLATION_DELAY_MS = 80;
 const RECONNECT_DELAY_MS = 1000;
@@ -256,6 +261,10 @@ export function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta 
     onRamp: false,
     airTrickUsed: finiteNumber(snapshot.h) > 0.3,
     onBoostPad: finiteNumber(snapshot.boostPadTimer) > 0,
+    currentLapStartMs: 0,
+    lastLapMs: snapshot.lastLapMs ?? null,
+    bestLapMs: snapshot.bestLapMs ?? null,
+    airTrickCount: finiteNumber(snapshot.airTrickCount),
   };
   // Reconstruct internal jump/ramp/pad latches from the authoritative snapshot so
   // replaying pending inputs mid-air never collapses the predicted hop to h = 0.
@@ -319,6 +328,9 @@ export function mergeAuthoritativeNonPositional(target: RacerState, source: Race
   target.maxSpeedSeen = source.maxSpeedSeen;
   target.airTimeTotal = source.airTimeTotal;
   target.offroadTimeTotal = source.offroadTimeTotal;
+  target.lastLapMs = source.lastLapMs;
+  target.bestLapMs = source.bestLapMs;
+  target.airTrickCount = source.airTrickCount;
 }
 
 interface PredictionFieldRacer {
@@ -336,6 +348,8 @@ export function buildPredictionStepOptions(
   meta: TrackMeta,
   rubberBandEnabled: boolean,
   elapsedMs: number,
+  vehicleId = DEFAULT_VEHICLE_ID,
+  vehicleStatsEnabled = false,
 ) {
   const field = latest.map((r) => ({ id: r.id, s: r.s, d: r.d, finished: r.finished }));
   const selfIdx = field.findIndex((r) => r.id === predicted.id);
@@ -367,6 +381,7 @@ export function buildPredictionStepOptions(
     draft: draft.speedMult,
     rubberBand,
     magnetTargetD: magnetTarget ? magnetTarget.d : null,
+    vehicleStats: getVehicleStats(vehicleId, vehicleStatsEnabled),
   };
 }
 
@@ -712,13 +727,37 @@ export class NetClient {
     }
   }
 
-  join(payload: { name: string; color: string; hatId: string; device: 'pc' | 'mobile' }): void {
+  getProfileId(): string | null {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const stored = localStorage.getItem(PROFILE_ID_STORAGE_KEY);
+        if (stored && stored.length > 0) return stored;
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
+  setProfileId(profileId: string): void {
+    try {
+      if (typeof localStorage !== 'undefined' && profileId) {
+        localStorage.setItem(PROFILE_ID_STORAGE_KEY, profileId);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  join(payload: { name: string; color: string; hatId: string; device: 'pc' | 'mobile'; profileId?: string }): void {
+    const profileId = payload.profileId ?? this.getProfileId() ?? undefined;
     this.sendRaw({
       type: 'join',
       name: payload.name,
       color: payload.color,
       hatId: payload.hatId,
       device: payload.device,
+      ...(profileId ? { profileId } : {}),
     });
   }
 
@@ -735,6 +774,10 @@ export class NetClient {
     this.sendRaw({ type: 'select_vehicle', vehicleId });
   }
 
+  updateProfile(patch: { name?: string; color?: string; hatId?: string }): void {
+    this.sendRaw({ type: 'update_profile', ...patch });
+  }
+
   setReady(ready: boolean): void {
     this.sendRaw({ type: 'ready', ready });
   }
@@ -748,11 +791,30 @@ export class NetClient {
       fillToRacers: config.fillToRacers,
       rubberBand: config.rubberBand,
       aiDifficulty: config.aiDifficulty,
+      vehicleStatsEnabled: config.vehicleStatsEnabled,
+      mode: config.mode,
+      gpTracks: config.gpTracks,
     });
   }
 
   startRace(): void {
     this.sendRaw({ type: 'start_race' });
+  }
+
+  cancelCountdown(): void {
+    this.sendRaw({ type: 'cancel_countdown' });
+  }
+
+  hostKick(targetPlayerId: string): void {
+    this.sendRaw({ type: 'host_kick', targetPlayerId });
+  }
+
+  sendEmote(emoteId: EmoteId, bell = false): void {
+    this.sendRaw({ type: 'emote', emoteId, bell });
+  }
+
+  sendCheer(targetPlayerId: string): void {
+    this.sendRaw({ type: 'cheer', targetPlayerId });
   }
 
   rematch(): void {
@@ -836,6 +898,7 @@ export class NetClient {
         this.emit('raceResult', {
           rankings: Array.isArray(message.rankings) ? message.rankings : [],
           awards: Array.isArray(message.awards) ? message.awards : [],
+          ...(message.cup ? { cup: message.cup } : {}),
         });
         break;
       case 'error':
@@ -859,6 +922,9 @@ export class NetClient {
     }
     this._playerId = message.playerId;
     this._reconnectToken = message.reconnectToken;
+    if (typeof message.profileId === 'string' && message.profileId.length > 0) {
+      this.setProfileId(message.profileId);
+    }
     this.writeStoredSession({ playerId: message.playerId, reconnectToken: message.reconnectToken });
     this.applyRoom(message.room);
     // Coarse initial clock sync from the server timestamp; refined by pongs.
@@ -1028,14 +1094,17 @@ export class NetClient {
     this.predictedState = next;
   }
 
-  /** Shared options matching the authoritative server's Phase 2 modifiers. */
+  /** Shared options matching the authoritative server's Phase 2 & v0.2 modifiers. */
   private predictionStepOptions(predicted: RacerState, meta: TrackMeta) {
+    const localPlayer = this._room?.players.find((p) => p.id === this._playerId);
     return buildPredictionStepOptions(
       predicted,
       this.latestSnapshot?.racers ?? [],
       meta,
       this._room?.config.rubberBand === true,
       this.getRaceElapsedMs(),
+      localPlayer?.vehicleId ?? SHARED_DEFAULT_VEHICLE_ID,
+      this._room?.config.vehicleStatsEnabled === true,
     );
   }
 

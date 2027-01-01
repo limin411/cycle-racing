@@ -1,0 +1,21 @@
+# Optional Traefik Ingress (apply only after setting your LAN hostname and updating PUBLIC_URL).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cycle-racing
+  namespace: cycle-racing
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: race.lan
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cycle-racing
+                port:
+                  number: 3000

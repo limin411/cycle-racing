@@ -7,9 +7,18 @@ import {
   DEFAULT_AI_DIFFICULTY,
   DEFAULT_TRACK_ID,
   DEFAULT_VEHICLE_ID,
+  DEFAULT_GAME_MODE,
+  DEFAULT_GP_TRACKS,
+  EMOTE_IDS,
+  EMOTE_ICONS,
+  GAME_MODES,
   ITEM_IDS,
+  getVehicleStatBars,
   type AiDifficulty,
   type AssetCatalog,
+  type CupState,
+  type EmoteId,
+  type GameMode,
   type ItemId,
   type PartyAward,
   type Posture,
@@ -46,7 +55,8 @@ import {
 import { isFullscreenActive, isFullscreenSupported, onFullscreenChange, toggleFullscreen } from './fullscreen';
 import { CustomSelect, closeAnyOpenCustomSelect } from './CustomSelect';
 import { MiniMap, type MiniMapRacer } from './MiniMap';
-import { computeItemSlotState, computeRankDelta } from './hudState';
+import { computeItemSlotState, computeRankDelta, formatRaceTimeMs } from './hudState';
+import { RecordsModal } from './RecordsModal';
 
 export interface UiLanInfo {
   lanUrl: string;
@@ -77,12 +87,19 @@ export interface JoinPayload {
 export interface AppUIHandlers {
   onJoin(payload: JoinPayload): void;
   onSelectVehicle(vehicleId: string): void;
+  onUpdateProfile?(patch: { name?: string; color?: string; hatId?: string }): void;
   onReady(ready: boolean): void;
   onConfigChange(config: RoomConfig): void;
   onStartRace(): void;
+  onCancelCountdown?(): void;
+  onHostKick?(targetPlayerId: string): void;
   onRematch(): void;
   onReturnToLobby(): void;
   onCycleSpectator(): void;
+  onSendEmote?(emoteId: EmoteId, bell?: boolean): void;
+  onCheer?(): void;
+  onProfileRecovered?(profileId: string, displayName: string): void;
+  getProfileId?(): string | null;
   onSettingsChange(settings: UiSettings): void;
   onPreviewChange?(preview: { vehicleId: string; color: string; hatId: string | null }): void;
 }
@@ -118,6 +135,8 @@ export interface HudFrameInfo {
     spinTimer?: number;
     crosswindTimer?: number;
     s?: number;
+    currentLapMs?: number;
+    bestLapMs?: number | null;
   } | null;
   fps: number;
   drawCalls: number;
@@ -136,7 +155,7 @@ type CountdownKey = '3' | '2' | '1' | 'go';
 type ToastKind = 'info' | 'success' | 'warn';
 type RoomPlayer = RoomState['players'][number];
 type LocalSnapshot = NonNullable<HudFrameInfo['localSnapshot']>;
-type RaceResult = { rankings: RaceResultRow[]; awards: PartyAward[] };
+type RaceResult = { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState };
 
 interface PlayerIdentity {
   id: string;
@@ -391,6 +410,9 @@ function configKey(config: RoomConfig): string {
     String(config.fillToRacers),
     config.rubberBand ? '1' : '0',
     config.aiDifficulty,
+    config.vehicleStatsEnabled ? '1' : '0',
+    config.mode,
+    (config.gpTracks ?? []).join(','),
   ].join('|');
 }
 
@@ -405,6 +427,7 @@ const SHELL_HTML = `
 </div>
 
 <div id="global-actions" class="global-actions">
+  <button id="global-records-btn" class="global-settings-btn global-action-btn" type="button" data-i18n-aria="global.records" data-i18n-title="global.records">🏆</button>
   <button id="global-bgm-btn" class="global-settings-btn global-action-btn" type="button" data-i18n-aria="global.bgm" aria-pressed="true" data-i18n-title="global.bgmTitle">🎵</button>
   <button id="global-fullscreen-btn" class="global-settings-btn global-action-btn" type="button" data-i18n-aria="global.fullscreen" aria-pressed="false" data-i18n-title="global.fullscreenTitle">⛶</button>
   <button id="global-settings-btn" class="global-settings-btn global-action-btn" type="button" data-i18n-aria="global.settings" aria-expanded="false" data-i18n-title="global.settings">⚙️</button>
@@ -473,6 +496,15 @@ const SHELL_HTML = `
           <span id="lobby-identity-dot" class="color-dot" aria-hidden="true"></span>
           <span id="lobby-identity-name" class="lobby-identity-name"></span>
           <span id="lobby-host-badge" class="badge host-badge" hidden>👑 <span data-i18n="common.host"></span></span>
+          <button id="lobby-garage-toggle" type="button" class="btn btn-small btn-ghost lobby-garage-toggle" data-i18n="lobby.garageEdit"></button>
+        </div>
+        <div id="lobby-garage" class="lobby-garage" hidden>
+          <input id="garage-name-input" class="text-input garage-name-input" type="text" maxlength="24" autocomplete="off" />
+          <div id="garage-color-swatches" class="color-swatches garage-swatches" role="group"></div>
+          <div class="garage-hat-row">
+            <button id="garage-hat-select" type="button" class="select-input"></button>
+            <button id="garage-save-btn" type="button" class="btn btn-small btn-primary" data-i18n="lobby.garageSave"></button>
+          </div>
         </div>
         <div id="lobby-connection" class="conn-indicator" data-state="connecting">
           <span class="conn-dot" aria-hidden="true"></span>
@@ -500,12 +532,17 @@ const SHELL_HTML = `
           <label class="field-label" for="vehicle-select" data-i18n="lobby.vehicleLabel"></label>
           <button id="vehicle-select" type="button" class="select-input"></button>
         </div>
+        <div id="vehicle-stat-bars" class="vehicle-stat-bars" aria-live="polite"></div>
         <p id="vehicle-hint" class="hint-text" hidden></p>
       </div>
 
       <div id="host-config" class="glass-card host-config" hidden>
         <h3 class="card-title" data-i18n="lobby.hostConfigTitle"></h3>
         <div class="config-grid">
+          <label class="config-field" for="mode-select">
+            <span class="config-label" data-i18n="lobby.mode"></span>
+            <button id="mode-select" type="button" class="select-input"></button>
+          </label>
           <label class="config-field" for="track-select">
             <span class="config-label" data-i18n="lobby.track"></span>
             <button id="track-select" type="button" class="select-input"></button>
@@ -529,6 +566,10 @@ const SHELL_HTML = `
           <label class="config-toggle" for="rubberband-toggle">
             <input id="rubberband-toggle" type="checkbox" />
             <span data-i18n="lobby.rubberBandToggle"></span>
+          </label>
+          <label class="config-toggle" for="vehicle-stats-toggle">
+            <input id="vehicle-stats-toggle" type="checkbox" checked />
+            <span data-i18n="lobby.vehicleStatsToggle"></span>
           </label>
         </div>
       </div>
@@ -599,7 +640,14 @@ const SHELL_HTML = `
         <span id="hud-item-label" class="hud-item-label"></span>
         <kbd class="hud-kbd hud-kbd-item" aria-hidden="true">Space</kbd>
       </div>
+      <div id="hud-timer" class="hud-timer" data-i18n-aria="hud.timerAria">00:00.00</div>
       <div id="hud-perf" class="hud-perf">0 FPS · 0 DC</div>
+      <div class="hud-emote-wrap">
+        <button id="hud-emote-btn" type="button" class="hud-icon-btn hud-emote-btn" data-i18n-aria="hud.emoteAria" data-i18n-title="hud.emoteAria">🔔</button>
+        <div id="hud-emote-popover" class="hud-emote-popover" hidden>
+          ${EMOTE_IDS.map((id) => `<button type="button" class="hud-emote-pick" data-emote-id="${id}" aria-label="${id}">${EMOTE_ICONS[id]}</button>`).join('')}
+        </div>
+      </div>
       <button id="bgm-btn" type="button" class="hud-icon-btn" data-i18n-aria="global.bgm" aria-pressed="true" data-i18n-title="global.bgmTitle">🎵</button>
       <button id="fullscreen-btn" type="button" class="hud-icon-btn" data-i18n-aria="global.fullscreen" aria-pressed="false" data-i18n-title="global.fullscreenTitle">⛶</button>
       <button id="settings-btn" type="button" class="hud-icon-btn" data-i18n-aria="global.settings" data-i18n-title="global.settings" aria-expanded="false">⚙️</button>
@@ -634,12 +682,14 @@ const SHELL_HTML = `
 
 <div id="countdown-overlay" class="countdown-overlay" aria-live="assertive" hidden>
   <div id="countdown-number" class="countdown-number"></div>
+  <button id="cancel-countdown-btn" type="button" class="btn btn-small btn-ghost cancel-countdown-btn" data-i18n="countdown.cancel" hidden></button>
 </div>
 
 <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
 
 <div id="spectator-banner" class="spectator-banner">
   <span class="spectator-text" data-i18n="spectator.banner"></span>
+  <button type="button" id="spectator-cheer-btn" class="btn btn-small btn-ghost spectator-btn" data-i18n="spectator.cheer"></button>
   <button type="button" class="btn btn-small btn-primary spectator-btn" data-testid="cycle-spectator-btn" data-i18n="spectator.switch"></button>
 </div>
 
@@ -649,6 +699,11 @@ const SHELL_HTML = `
       <h2 class="results-title" data-i18n="results.title"></h2>
       <span id="results-subtitle" class="results-subtitle"></span>
     </header>
+
+    <div id="results-cup-section" class="results-cup-section" hidden>
+      <h3 class="card-title" data-i18n="results.cupTitle"></h3>
+      <ol id="cup-standings-list" class="cup-standings-list"></ol>
+    </div>
 
     <div class="results-body">
       <div class="results-rankings">
@@ -866,19 +921,29 @@ export class AppUI {
   private lobbyIdentityDot!: HTMLElement;
   private lobbyIdentityName!: HTMLElement;
   private lobbyHostBadge!: HTMLElement;
+  private lobbyGarageToggle!: HTMLButtonElement;
+  private lobbyGarage!: HTMLElement;
+  private garageNameInput!: HTMLInputElement;
+  private garageColorSwatches!: HTMLElement;
+  private garageHatSelect!: CustomSelect;
+  private garageSaveBtn!: HTMLButtonElement;
+  private garageColor = '#E63946';
   private lobbyConnEl!: HTMLElement;
   private lobbyConnText!: HTMLElement;
   private playersCountEl!: HTMLElement;
   private playersList!: HTMLElement;
   private vehicleSelect!: CustomSelect;
+  private vehicleStatBars!: HTMLElement;
   private vehicleHint!: HTMLElement;
   private hostConfigEl!: HTMLElement;
+  private modeSelect!: CustomSelect;
   private trackSelect!: CustomSelect;
   private lapsSelect!: CustomSelect;
   private fillSelect!: CustomSelect;
   private aiDifficultySelect!: CustomSelect;
   private itemsToggle!: HTMLInputElement;
   private rubberbandToggle!: HTMLInputElement;
+  private vehicleStatsToggle!: HTMLInputElement;
   private configSummaryEl!: HTMLElement;
   private configSummaryList!: HTMLElement;
   private readyBtn!: HTMLButtonElement;
@@ -889,6 +954,9 @@ export class AppUI {
   private hudRank!: HTMLElement;
   private hudLap!: HTMLElement;
   private hudSpeed!: HTMLElement;
+  private hudTimer!: HTMLElement;
+  private hudEmoteBtn!: HTMLButtonElement;
+  private hudEmotePopover!: HTMLElement;
   private hudBoost!: HTMLElement;
   private hudBoostFill!: HTMLElement;
   private hudBoostText!: HTMLElement;
@@ -908,12 +976,18 @@ export class AppUI {
   private pcHintCruiseLabel!: HTMLElement;
   private settingsBtn!: HTMLButtonElement;
   private globalSettingsBtn!: HTMLButtonElement;
+  private globalRecordsBtn!: HTMLButtonElement;
   private bgmBtn!: HTMLButtonElement;
   private globalBgmBtn!: HTMLButtonElement;
   private fullscreenBtn!: HTMLButtonElement;
   private globalFullscreenBtn!: HTMLButtonElement;
   private settingsFullscreenBtn!: HTMLButtonElement;
   private settingsLanguageSelect!: CustomSelect;
+  private recordsModal!: RecordsModal;
+  private cancelCountdownBtn!: HTMLButtonElement;
+  private spectatorCheerBtn!: HTMLButtonElement;
+  private resultsCupSection!: HTMLElement;
+  private cupStandingsList!: HTMLElement;
   private removeFullscreenListener: (() => void) | null = null;
   private removeLocaleListener: (() => void) | null = null;
   private joinPending = false;
@@ -995,6 +1069,7 @@ export class AppUI {
     this.nicknameInput.value = (options.defaultName ?? '').slice(0, 24);
     this.hatSelect.value = this.selectedHatId;
     this.renderColorSwatches();
+    this.renderGarageColorSwatches();
     this.syncDeviceBadge();
 
     this.initListeners();
@@ -1164,9 +1239,15 @@ export class AppUI {
     }
   }
 
-  setResults(result: { rankings: RaceResultRow[]; awards: PartyAward[] } | null): void {
+  setResults(result: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState } | null): void {
     if (this.disposed) return;
-    this.resultsData = result ? { rankings: [...result.rankings], awards: [...result.awards] } : null;
+    this.resultsData = result
+      ? {
+          rankings: [...result.rankings],
+          awards: [...result.awards],
+          ...(result.cup ? { cup: result.cup } : {}),
+        }
+      : null;
     this.resultsShown = result !== null;
     this.updateRootState();
     this.renderResults();
@@ -1264,6 +1345,8 @@ export class AppUI {
     const perfDefault = '0 FPS · 0 DC';
     this.hudCache.perf = perfDefault;
     this.hudPerf.textContent = perfDefault;
+    this.hudTimer.textContent = '00:00.00';
+    this.hudEmotePopover.hidden = true;
 
     this.hudCache.posture = '';
     this.hudCache.boosting = false;
@@ -1330,6 +1413,7 @@ export class AppUI {
     this.removeLocaleListener = null;
     for (const select of this.customSelects) select.dispose();
     this.customSelects.length = 0;
+    this.recordsModal?.dispose();
 
     this.stopCountdownTicker();
     this.clearToastTimers();
@@ -1457,19 +1541,28 @@ export class AppUI {
     this.lobbyIdentityDot = requireEl<HTMLElement>(this.root, '#lobby-identity-dot');
     this.lobbyIdentityName = requireEl<HTMLElement>(this.root, '#lobby-identity-name');
     this.lobbyHostBadge = requireEl<HTMLElement>(this.root, '#lobby-host-badge');
+    this.lobbyGarageToggle = requireEl<HTMLButtonElement>(this.root, '#lobby-garage-toggle');
+    this.lobbyGarage = requireEl<HTMLElement>(this.root, '#lobby-garage');
+    this.garageNameInput = requireEl<HTMLInputElement>(this.root, '#garage-name-input');
+    this.garageColorSwatches = requireEl<HTMLElement>(this.root, '#garage-color-swatches');
+    this.garageHatSelect = this.createCustomSelect('#garage-hat-select');
+    this.garageSaveBtn = requireEl<HTMLButtonElement>(this.root, '#garage-save-btn');
     this.lobbyConnEl = requireEl<HTMLElement>(this.root, '#lobby-connection');
     this.lobbyConnText = requireEl<HTMLElement>(this.root, '#lobby-connection-text');
     this.playersCountEl = requireEl<HTMLElement>(this.root, '#players-count');
     this.playersList = requireEl<HTMLElement>(this.root, '#players-list');
     this.vehicleSelect = this.createCustomSelect('#vehicle-select');
+    this.vehicleStatBars = requireEl<HTMLElement>(this.root, '#vehicle-stat-bars');
     this.vehicleHint = requireEl<HTMLElement>(this.root, '#vehicle-hint');
     this.hostConfigEl = requireEl<HTMLElement>(this.root, '#host-config');
+    this.modeSelect = this.createCustomSelect('#mode-select');
     this.trackSelect = this.createCustomSelect('#track-select');
     this.lapsSelect = this.createCustomSelect('#laps-select');
     this.fillSelect = this.createCustomSelect('#fill-select');
     this.aiDifficultySelect = this.createCustomSelect('#ai-difficulty-select');
     this.itemsToggle = requireEl<HTMLInputElement>(this.root, '#items-toggle');
     this.rubberbandToggle = requireEl<HTMLInputElement>(this.root, '#rubberband-toggle');
+    this.vehicleStatsToggle = requireEl<HTMLInputElement>(this.root, '#vehicle-stats-toggle');
     this.configSummaryEl = requireEl<HTMLElement>(this.root, '#config-summary');
     this.configSummaryList = requireEl<HTMLElement>(this.root, '#config-summary-list');
     this.readyBtn = requireEl<HTMLButtonElement>(this.root, '[data-testid="ready-btn"]');
@@ -1480,6 +1573,9 @@ export class AppUI {
     this.hudRank = requireEl<HTMLElement>(this.root, '#hud-rank');
     this.hudLap = requireEl<HTMLElement>(this.root, '#hud-lap');
     this.hudSpeed = requireEl<HTMLElement>(this.root, '#hud-speed');
+    this.hudTimer = requireEl<HTMLElement>(this.root, '#hud-timer');
+    this.hudEmoteBtn = requireEl<HTMLButtonElement>(this.root, '#hud-emote-btn');
+    this.hudEmotePopover = requireEl<HTMLElement>(this.root, '#hud-emote-popover');
     this.hudBoost = requireEl<HTMLElement>(this.root, '#hud-boost');
     this.hudBoostFill = requireEl<HTMLElement>(this.root, '#hud-boost-fill');
     this.hudBoostText = requireEl<HTMLElement>(this.root, '#hud-boost-text');
@@ -1499,6 +1595,7 @@ export class AppUI {
     this.pcHintCruiseLabel = requireEl<HTMLElement>(this.root, '#pc-hint-cruise-label');
     this.settingsBtn = requireEl<HTMLButtonElement>(this.root, '#settings-btn');
     this.globalSettingsBtn = requireEl<HTMLButtonElement>(this.root, '#global-settings-btn');
+    this.globalRecordsBtn = requireEl<HTMLButtonElement>(this.root, '#global-records-btn');
     this.bgmBtn = requireEl<HTMLButtonElement>(this.root, '#bgm-btn');
     this.globalBgmBtn = requireEl<HTMLButtonElement>(this.root, '#global-bgm-btn');
     this.fullscreenBtn = requireEl<HTMLButtonElement>(this.root, '#fullscreen-btn');
@@ -1507,8 +1604,10 @@ export class AppUI {
 
     this.countdownOverlay = requireEl<HTMLElement>(this.root, '#countdown-overlay');
     this.countdownNumber = requireEl<HTMLElement>(this.root, '#countdown-number');
+    this.cancelCountdownBtn = requireEl<HTMLButtonElement>(this.root, '#cancel-countdown-btn');
     this.toastBanner = requireEl<HTMLElement>(this.root, '#toast-banner');
     this.spectatorBanner = requireEl<HTMLElement>(this.root, '#spectator-banner');
+    this.spectatorCheerBtn = requireEl<HTMLButtonElement>(this.root, '#spectator-cheer-btn');
     this.cycleSpectatorBtn = requireEl<HTMLButtonElement>(this.root, '[data-testid="cycle-spectator-btn"]');
 
     this.settingsBackdrop = requireEl<HTMLElement>(this.root, '#settings-backdrop');
@@ -1525,6 +1624,8 @@ export class AppUI {
     this.bgmModeSelect = this.createCustomSelect('#bgm-mode-select');
 
     this.resultsPanel = requireEl<HTMLElement>(this.root, '#results-panel');
+    this.resultsCupSection = requireEl<HTMLElement>(this.root, '#results-cup-section');
+    this.cupStandingsList = requireEl<HTMLElement>(this.root, '#cup-standings-list');
     this.resultsSubtitle = requireEl<HTMLElement>(this.root, '#results-subtitle');
     this.rankingsList = requireEl<HTMLElement>(this.root, '#rankings-list');
     this.awardsList = requireEl<HTMLElement>(this.root, '#awards-list');
@@ -1532,6 +1633,17 @@ export class AppUI {
     this.returnLobbyBtn = requireEl<HTMLButtonElement>(this.root, '[data-testid="return-lobby-btn"]');
     this.resultsGuestHint = requireEl<HTMLElement>(this.root, '#results-guest-hint');
     this.resultsSpectatorHint = requireEl<HTMLElement>(this.root, '#results-spectator-hint');
+
+    this.recordsModal = new RecordsModal({
+      root: this.root,
+      tracks: this.tracks.map((tr) => ({ id: tr.id, displayName: tr.displayName })),
+      getProfileId: () => this.handlers.getProfileId?.() ?? null,
+      onProfileRecovered: (profileId, displayName) => {
+        this.handlers.onProfileRecovered?.(profileId, displayName);
+        if (!this.nicknameInput.value.trim()) this.nicknameInput.value = displayName;
+      },
+      onToast: (message, kind) => this.showToast(message, kind),
+    });
 
     this.mobileControls = requireEl<HTMLElement>(this.root, '#mobile-controls');
     this.touchStickKnob = requireEl<HTMLElement>(this.root, '#touch-stick-knob');
@@ -1595,6 +1707,7 @@ export class AppUI {
     this.updateRootState();
     this.renderLobby();
     this.renderResults();
+    this.recordsModal?.refreshLocale();
     this.hudCache.itemId = '__unset__';
     this.hudCache.status = '__unset__';
     if (this.lastSnapshot) {
@@ -1636,6 +1749,27 @@ export class AppUI {
         })),
       ],
       this.selectedHatId,
+    );
+
+    setWithPreserve(
+      this.garageHatSelect,
+      [
+        { value: '', label: t('join.noHat') },
+        ...this.hats.map((hat) => ({
+          value: hat.id,
+          label: getHatLabel(hat.id, hat.label),
+        })),
+      ],
+      this.selectedHatId,
+    );
+
+    setWithPreserve(
+      this.modeSelect,
+      GAME_MODES.map((mode) => ({
+        value: mode,
+        label: mode === 'grand_prix' ? t('lobby.modeGrandPrix') : t('lobby.modeSingle'),
+      })),
+      DEFAULT_GAME_MODE,
     );
 
     setWithPreserve(
@@ -1867,12 +2001,73 @@ export class AppUI {
     });
 
     const onConfigControlChange = (): void => this.emitConfigChange();
+    this.modeSelect.onChange(onConfigControlChange);
     this.trackSelect.onChange(onConfigControlChange);
     this.lapsSelect.onChange(onConfigControlChange);
     this.fillSelect.onChange(onConfigControlChange);
     this.aiDifficultySelect.onChange(onConfigControlChange);
     this.itemsToggle.addEventListener('change', onConfigControlChange);
     this.rubberbandToggle.addEventListener('change', onConfigControlChange);
+    this.vehicleStatsToggle.addEventListener('change', onConfigControlChange);
+
+    this.lobbyGarageToggle.addEventListener('click', () => {
+      const open = this.lobbyGarage.hidden;
+      this.lobbyGarage.hidden = !open;
+      if (open) {
+        const local = this.getLocalPlayer();
+        this.garageNameInput.value = local?.name ?? this.identity?.name ?? '';
+        this.garageColor = local?.color ?? this.selectedColor;
+        this.garageHatSelect.setValue(local?.hatId ?? this.selectedHatId);
+        this.renderGarageColorSwatches();
+      }
+    });
+    this.garageColorSwatches.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const btn = target.closest<HTMLButtonElement>('.color-swatch');
+      if (!btn?.dataset.color) return;
+      this.garageColor = btn.dataset.color;
+      this.renderGarageColorSwatches();
+      this.selectedColor = this.garageColor;
+      this.emitPreviewChange();
+    });
+    this.garageHatSelect.onChange((value) => {
+      this.selectedHatId = value;
+      this.emitPreviewChange();
+    });
+    this.garageSaveBtn.addEventListener('click', () => {
+      const name = this.garageNameInput.value.trim().slice(0, 24);
+      const hatId = this.garageHatSelect.value;
+      this.handlers.onUpdateProfile?.({
+        ...(name ? { name } : {}),
+        color: this.garageColor,
+        hatId,
+      });
+      this.lobbyGarage.hidden = true;
+    });
+
+    this.globalRecordsBtn.addEventListener('click', () => {
+      this.recordsModal.setOpen(!this.recordsModal.isOpen());
+    });
+    this.cancelCountdownBtn.addEventListener('click', () => {
+      this.handlers.onCancelCountdown?.();
+    });
+    this.hudEmoteBtn.addEventListener('click', () => {
+      this.hudEmotePopover.hidden = !this.hudEmotePopover.hidden;
+    });
+    this.hudEmotePopover.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const btn = target.closest<HTMLButtonElement>('[data-emote-id]');
+      const emoteId = btn?.dataset.emoteId as EmoteId | undefined;
+      if (emoteId && EMOTE_IDS.includes(emoteId)) {
+        this.handlers.onSendEmote?.(emoteId, emoteId === 'cheer');
+        this.hudEmotePopover.hidden = true;
+      }
+    });
+    this.spectatorCheerBtn.addEventListener('click', () => {
+      this.handlers.onCheer?.();
+    });
 
     this.readyBtn.addEventListener('click', () => {
       const localPlayer = this.getLocalPlayer();
@@ -2044,7 +2239,53 @@ export class AppUI {
       fillToRacers: fillTarget,
       rubberBand: true,
       aiDifficulty: DEFAULT_AI_DIFFICULTY,
+      vehicleStatsEnabled: true,
+      mode: DEFAULT_GAME_MODE,
+      gpTracks: this.tracks.length > 0 ? this.tracks.map((tr) => tr.id) : [...DEFAULT_GP_TRACKS],
     };
+  }
+
+  private renderGarageColorSwatches(): void {
+    this.garageColorSwatches.innerHTML = '';
+    this.colors.forEach((color, index) => {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = 'color-swatch';
+      swatch.dataset.color = color;
+      swatch.style.setProperty('--swatch', color);
+      swatch.setAttribute('aria-label', t('join.teamColorAria', { index: index + 1 }));
+      const active = color.toLowerCase() === this.garageColor.toLowerCase();
+      swatch.setAttribute('aria-pressed', active ? 'true' : 'false');
+      swatch.classList.toggle('selected', active);
+      this.garageColorSwatches.appendChild(swatch);
+    });
+  }
+
+  private renderVehicleStatBars(vehicleId: string): void {
+    const enabled = this.getActiveConfig().vehicleStatsEnabled !== false;
+    const bars = getVehicleStatBars(vehicleId || DEFAULT_VEHICLE_ID, enabled);
+    const items: Array<[string, number]> = [
+      [t('lobby.statSpeed'), bars.speed],
+      [t('lobby.statOffroad'), bars.offroad],
+      [t('lobby.statAir'), bars.air],
+      [t('lobby.statStability'), bars.stability],
+    ];
+    this.vehicleStatBars.innerHTML = '';
+    for (const [label, value] of items) {
+      const row = document.createElement('div');
+      row.className = 'stat-bar-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'stat-bar-label';
+      lbl.textContent = label;
+      const track = document.createElement('div');
+      track.className = 'stat-bar-track';
+      const fill = document.createElement('div');
+      fill.className = 'stat-bar-fill';
+      fill.style.width = `${Math.max(10, Math.min(100, value))}%`;
+      track.appendChild(fill);
+      row.append(lbl, track);
+      this.vehicleStatBars.appendChild(row);
+    }
   }
 
   private renderLobby(): void {
@@ -2180,6 +2421,17 @@ export class AppUI {
       readyLight.setAttribute('aria-hidden', 'true');
       card.appendChild(readyLight);
 
+      if (this.isLocalHost() && !isLocal && !player.isAi) {
+        const kickBtn = document.createElement('button');
+        kickBtn.type = 'button';
+        kickBtn.className = 'btn btn-small btn-ghost player-kick-btn';
+        kickBtn.textContent = t('lobby.kick');
+        kickBtn.addEventListener('click', () => {
+          this.handlers.onHostKick?.(player.id);
+        });
+        card.appendChild(kickBtn);
+      }
+
       this.playersList.appendChild(card);
     }
   }
@@ -2193,6 +2445,7 @@ export class AppUI {
     }
     const target = localPlayer?.vehicleId || this.vehicles[0]?.id || '';
     if (target) this.syncSelectValue(this.vehicleSelect, target, target);
+    this.renderVehicleStatBars(target);
     this.vehicleHint.hidden = !spectator;
     this.vehicleHint.textContent = spectator ? t('lobby.vehicleSpectatorHint') : '';
   }
@@ -2207,6 +2460,11 @@ export class AppUI {
 
   private syncConfigControls(): void {
     const config = this.getActiveConfig();
+    this.syncSelectValue(
+      this.modeSelect,
+      config.mode ?? DEFAULT_GAME_MODE,
+      config.mode === 'grand_prix' ? t('lobby.modeGrandPrix') : t('lobby.modeSingle'),
+    );
     this.syncSelectValue(this.trackSelect, config.trackId, config.trackId || t('lobby.defaultTrack'));
     this.syncSelectValue(
       this.lapsSelect,
@@ -2227,6 +2485,8 @@ export class AppUI {
     );
     if (this.itemsToggle.checked !== config.itemsEnabled) this.itemsToggle.checked = config.itemsEnabled;
     if (this.rubberbandToggle.checked !== config.rubberBand) this.rubberbandToggle.checked = config.rubberBand;
+    const vsEnabled = config.vehicleStatsEnabled !== false;
+    if (this.vehicleStatsToggle.checked !== vsEnabled) this.vehicleStatsToggle.checked = vsEnabled;
     this.renderConfigSummary(config);
   }
 
@@ -2234,9 +2494,14 @@ export class AppUI {
     this.configSummaryList.innerHTML = '';
     const track = this.tracks.find((item) => item.id === config.trackId);
     const entries: Array<[string, string]> = [
+      [t('lobby.mode'), config.mode === 'grand_prix' ? t('lobby.modeGrandPrix') : t('lobby.modeSingle')],
       [t('lobby.track'), getTrackName(config.trackId, track?.displayName ?? t('lobby.defaultTrack'))],
       [t('lobby.laps'), config.laps === 1 ? t('lobby.lapsValueOne') : t('lobby.lapsValue', { count: config.laps })],
       [t('lobby.itemsLabel'), config.itemsEnabled ? t('lobby.itemsOn') : t('lobby.itemsOff')],
+      [
+        t('lobby.vehicleStatsLabel'),
+        config.vehicleStatsEnabled !== false ? t('lobby.vehicleStatsOn') : t('lobby.vehicleStatsOff'),
+      ],
       [
         t('lobby.fillTargetShort'),
         config.fillToRacers === 0
@@ -2281,6 +2546,8 @@ export class AppUI {
       difficultyValue === 'easy' || difficultyValue === 'medium' || difficultyValue === 'hard'
         ? difficultyValue
         : (base.aiDifficulty ?? DEFAULT_AI_DIFFICULTY);
+    const modeValue = this.modeSelect.value;
+    const mode: GameMode = modeValue === 'grand_prix' ? 'grand_prix' : 'single';
     return {
       trackId,
       laps,
@@ -2288,6 +2555,9 @@ export class AppUI {
       fillToRacers,
       rubberBand: this.rubberbandToggle.checked,
       aiDifficulty,
+      vehicleStatsEnabled: this.vehicleStatsToggle.checked,
+      mode,
+      gpTracks: this.tracks.length > 0 ? this.tracks.map((tr) => tr.id) : [...DEFAULT_GP_TRACKS],
     };
   }
 
@@ -2498,6 +2768,14 @@ export class AppUI {
       this.hudLap.textContent = lapText;
     }
 
+    const raceStart = this.room?.raceStartedAtServerTime;
+    if (this.phase === 'racing' && typeof raceStart === 'number' && Number.isFinite(raceStart)) {
+      const elapsed = Math.max(0, serverNow - raceStart);
+      this.hudTimer.textContent = formatRaceTimeMs(elapsed);
+    } else if (typeof snapshot.currentLapMs === 'number' && snapshot.currentLapMs > 0) {
+      this.hudTimer.textContent = formatRaceTimeMs(snapshot.currentLapMs);
+    }
+
     const speedKmh = Number.isFinite(snapshot.speedKmh) ? snapshot.speedKmh : 0;
     const speedText = `${Math.max(0, Math.round(speedKmh))} km/h`;
     if (speedText !== this.hudCache.speed) {
@@ -2681,6 +2959,7 @@ export class AppUI {
     this.countdownOverlay.hidden = false;
     this.countdownOverlay.dataset.state = key;
     this.countdownOverlay.className = `countdown-overlay countdown-${key} is-visible`;
+    this.cancelCountdownBtn.hidden = !this.isLocalHost() || key === 'go';
     this.countdownNumber.className = 'countdown-number';
     this.countdownNumber.textContent = key === 'go' ? 'GO!' : key;
     void this.countdownNumber.offsetWidth;
@@ -2908,7 +3187,40 @@ export class AppUI {
     const parts: string[] = [];
     if (trackLabel) parts.push(t('results.trackPrefix', { track: trackLabel }));
     parts.push(room.config.laps === 1 ? t('lobby.lapsValueOne') : t('lobby.lapsValue', { count: room.config.laps }));
+    const cup = this.resultsData?.cup ?? room.cup;
+    if (cup) {
+      parts.push(
+        cup.finished
+          ? t('results.cupFinal')
+          : t('results.cupRound', { round: cup.roundIndex + 1, total: cup.totalRounds }),
+      );
+    }
     this.resultsSubtitle.textContent = parts.join(' · ');
+
+    this.cupStandingsList.innerHTML = '';
+    if (cup && cup.standings.length > 0) {
+      this.resultsCupSection.hidden = false;
+      for (const st of cup.standings) {
+        const li = document.createElement('li');
+        li.className = 'cup-standing-row';
+        const rank = document.createElement('span');
+        rank.className = 'cup-rank';
+        rank.textContent = st.rank <= 3 ? ['🥇', '🥈', '🥉'][st.rank - 1]! : `#${st.rank}`;
+        const name = document.createElement('span');
+        name.className = 'cup-name';
+        name.textContent = st.name;
+        const delta = document.createElement('span');
+        delta.className = 'cup-delta';
+        delta.textContent = t('results.pointsDelta', { pts: st.lastRoundPoints });
+        const pts = document.createElement('strong');
+        pts.className = 'cup-points';
+        pts.textContent = `${st.totalPoints}`;
+        li.append(rank, name, delta, pts);
+        this.cupStandingsList.appendChild(li);
+      }
+    } else {
+      this.resultsCupSection.hidden = true;
+    }
   }
 
   private renderRankings(): void {
@@ -2972,7 +3284,14 @@ export class AppUI {
       const speedEl = document.createElement('span');
       speedEl.className = 'ranking-speed';
       const maxSpeed = Number.isFinite(row.maxSpeedKmh) ? Math.round(row.maxSpeedKmh) : 0;
-      speedEl.textContent = t('results.topSpeed', { speed: maxSpeed });
+      const metaParts = [t('results.topSpeed', { speed: maxSpeed })];
+      if (typeof row.bestLapMs === 'number' && row.bestLapMs > 0) {
+        metaParts.push(t('results.bestLap', { time: formatRaceTimeMs(row.bestLapMs) }));
+      }
+      if (typeof row.pointsEarned === 'number' && row.pointsEarned > 0) {
+        metaParts.push(t('results.pointsDelta', { pts: row.pointsEarned }));
+      }
+      speedEl.textContent = metaParts.join(' · ');
 
       li.appendChild(rankEl);
       li.appendChild(dot);
@@ -3026,6 +3345,9 @@ export class AppUI {
   private syncResultsActions(): void {
     const isHost = this.isLocalHost();
     const spectator = this.role === 'spectator';
+    const cup = this.resultsData?.cup ?? this.room?.cup;
+    const nextRound = Boolean(cup && !cup.finished);
+    this.rematchBtn.textContent = nextRound ? t('results.nextRound') : t('results.rematch');
     this.rematchBtn.hidden = !isHost;
     this.returnLobbyBtn.hidden = !isHost;
     this.resultsGuestHint.hidden = isHost || spectator;
