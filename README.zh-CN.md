@@ -10,9 +10,21 @@
 
 ## 界面预览
 
-| 加入房间与 3D 展示台 | 霓虹都市立交（夜间赛） |
+| 加入房间与 3D 展示台 | 房间大厅与扫码加入 |
 | :---: | :---: |
-| ![加入房间](./docs/screenshots/join.png) | ![霓虹都市立交](./docs/screenshots/neon-city.png) |
+| ![加入房间](./docs/screenshots/join.png) | ![房间大厅](./docs/screenshots/lobby.png) |
+
+| 霓虹都市立交（夜间赛） | 苍翠林道越野 |
+| :---: | :---: |
+| ![霓虹都市立交](./docs/screenshots/neon-city.png) | ![苍翠林道越野](./docs/screenshots/forest-trail.png) |
+
+| 雪山木屋小镇 | 赤岩峡谷环道 |
+| :---: | :---: |
+| ![雪山木屋小镇](./docs/screenshots/snow-village.png) | ![赤岩峡谷环道](./docs/screenshots/desert-canyon.png) |
+
+| 云端糖果乐园 |
+| :---: |
+| ![云端糖果乐园](./docs/screenshots/sky-park.png) |
 
 ## 核心特性
 

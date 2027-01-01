@@ -10,9 +10,21 @@ A LAN multiplayer 3D arcade party cycling game built with **Three.js**, **Blende
 
 ## Screenshots
 
-| Join Room & 3D Showcase | Neon City Overpass (Night Race) |
+| Join Room & 3D Showcase | Room Lobby & QR Code |
 | :---: | :---: |
-| ![Join room](./docs/screenshots/join.png) | ![Neon City Overpass](./docs/screenshots/neon-city.png) |
+| ![Join room](./docs/screenshots/join.png) | ![Room lobby](./docs/screenshots/lobby.png) |
+
+| Neon City Overpass (Night Race) | Emerald Forest Trail |
+| :---: | :---: |
+| ![Neon City Overpass](./docs/screenshots/neon-city.png) | ![Emerald Forest Trail](./docs/screenshots/forest-trail.png) |
+
+| Alpine Snow Village | Red Rock Canyon |
+| :---: | :---: |
+| ![Alpine Snow Village](./docs/screenshots/snow-village.png) | ![Red Rock Canyon](./docs/screenshots/desert-canyon.png) |
+
+| Cloud Candy Park |
+| :---: |
+| ![Cloud Candy Park](./docs/screenshots/sky-park.png) |
 
 ## Features
 
