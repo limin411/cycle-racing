@@ -470,7 +470,7 @@ def _add_strip(
 
 
 def _add_start_arch(g: pk.PbrGeo, st: dict, theme: str) -> None:
-    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 0.5
+    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 1.15
     rh = _flat_right(st)
     tf = _flat_tangent(st)
     p = st["pos_b"]
@@ -883,6 +883,20 @@ def build_neon(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> Non
                    lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.38), 0.01),
                    lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), 0.0),
                    "MAT_Concrete", u_scale=0.14, v_scale=0.14, flip=(sd < 0))
+        # Continuous track-boundary safety rail aligned just outside the physics wall
+        # (offset +0.40 m so a rider leaning 26 deg at d = +/-wall never clips into it).
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + 0.40), 0.0),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + 0.40), 0.72),
+                   "MAT_Steel", flip=(sd > 0), ensure_up=False)
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + 0.60), 0.0),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + 0.60), 0.72),
+                   "MAT_Steel", flip=(sd < 0), ensure_up=False)
+        _add_strip(g, trk,
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + 0.34), 0.78),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + 0.66), 0.78),
+                   nmat, flip=(sd < 0))
         # Steel outer barrier wall + glowing neon top rail
         _add_strip(g, trk,
                    lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), 0.0),
@@ -903,12 +917,31 @@ def build_neon(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> Non
                lambda st: _pt(st, (st["road_width"] * 0.5 + st["shoulder_width"] + LANE), -1.65),
                "MAT_Concrete", flip=True, ensure_up=False)
     # Chunky concrete support piers every ~30 m down to city floor Z=0
-    for i in range(0, len(trk.stations), 15):
+    # Skip any pier whose columns or crossbeam would drop onto a lower track segment.
+    n_sts = len(trk.stations)
+    for i in range(0, n_sts, 15):
         st = trk.stations[i]
         p = st["pos_b"]
         if p.z < 2.2:
             continue
         rh = _flat_right(st)
+        hits_lower = False
+        for off in (-8.2, -6.5, -3.2, 0.0, 3.2, 6.5, 8.2):
+            px = p.x + rh.x * off
+            py = p.y + rh.y * off
+            for j, st2 in enumerate(trk.stations):
+                if abs(i - j) < 40 or abs(i - j) > n_sts - 40:
+                    continue
+                if st2["pos_b"].z >= p.z - 0.5:
+                    continue
+                deck2 = st2["road_width"] * 0.5 + st2["shoulder_width"] + LANE
+                if math.hypot(px - st2["pos_b"].x, py - st2["pos_b"].y) < deck2 + 2.5:
+                    hits_lower = True
+                    break
+            if hits_lower:
+                break
+        if hits_lower:
+            continue
         for sd in (-1.0, 1.0):
             base = Vector((p.x + rh.x * sd * 6.5, p.y + rh.y * sd * 6.5, 0.0))
             g.beveled_box(base + Vector((0, 0, (p.z - 1.5) * 0.5)), (1.15, 1.15, (p.z - 1.5) * 0.5), "MAT_Concrete", bevel=0.14)
@@ -923,9 +956,9 @@ def build_neon(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> Non
     trim_cycle = ("MAT_NeonCyan", "MAT_NeonPink", "MAT_NeonAmber")
     # Inner hero skyline ring (clear of highway corridor!)
     inner_towers = [
-        (-95, -45, 22, 22, 68, 0.2), (-145, -18, 20, 24, 86, 0.0), (-118, 32, 24, 20, 58, 0.4),
-        (-75, 22, 18, 22, 74, -0.2), (82, -22, 22, 22, 78, 0.1), (124, -18, 20, 24, 92, 0.3),
-        (110, 32, 24, 18, 62, -0.3), (72, 28, 18, 20, 72, 0.0),
+        (-95, -45, 22, 22, 68, 0.2), (-132, -16, 18, 22, 86, 0.0), (-110, 26, 20, 18, 58, 0.4),
+        (-75, 22, 18, 22, 74, -0.2), (74, -26, 20, 20, 78, 0.1), (96, -34, 18, 18, 92, 0.3),
+        (92, 24, 20, 16, 62, -0.3), (66, 18, 16, 18, 72, 0.0),
     ]
     for idx, (tx, ty, w, d, h, rz) in enumerate(inner_towers):
         _add_skyscraper(
@@ -1065,7 +1098,7 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
             add("beach_umbrella", k, side * edge(st, extra), sc, rot=0.7 * i)
         for i, (k, side) in enumerate([(-0.9, -1.0), (0.5, 1.0), (1.7, -1.0), (3.2, -1.0), (13.3, 1.0), (14.3, -1.0), (15.3, 1.0)]):
             st = trk.at_ctrl(k)
-            add("lamp_post", k, side * edge(st, 0.45 if st["cw"] > 0.5 else 0.9), 1.0)
+            add("lamp_post", k, side * edge(st, 1.15), 1.0)
         for i, (k, side, extra) in enumerate([(1.5, 1.0, 7.2), (11.0, -1.0, 6.8)]):
             st = trk.at_ctrl(k)
             add("lifeguard_tower", k, side * edge(st, extra), 1.18)
@@ -1106,10 +1139,10 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
             add("lamp_post", k, side * deck_edge(st, 0.75), 1.08)
         for i, (k, side) in enumerate([(1.2, 1.0), (3.2, -1.0), (5.2, 1.0), (9.6, -1.0), (14.2, -1.0), (17.2, 1.0), (22.3, 1.0)]):
             st = trk.at_ctrl(k)
-            add("neon_sign", k, side * shoulder_edge(st, 0.55), 1.05 + 0.08 * (i % 3))
+            add("neon_sign", k, side * shoulder_edge(st, 1.35), 1.05 + 0.08 * (i % 3))
         for i, (k, side) in enumerate([(0.2, 1.0), (4.8, -1.0), (12.0, 1.0), (18.6, 1.0)]):
             st = trk.at_ctrl(k)
-            add("tree_pine", k, side * shoulder_edge(st, 0.8), 0.78 + 0.1 * (i % 3), rot=0.8 * i)
+            add("tree_pine", k, side * deck_edge(st, 0.8), 0.78 + 0.1 * (i % 3), rot=0.8 * i)
         for k, side in [(2.9, 1.0), (14.9, -1.0)]:
             st = trk.at_ctrl(k)
             add("bus_stop", k, side * deck_edge(st, 1.35), 1.05)
@@ -1121,7 +1154,7 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
             add("spectator_stand", 0.0, side * deck_edge(st, 1.45), 1.05, s=s_off)
         for i, (k, side) in enumerate([(-0.7, -1.0), (-0.3, 1.0), (0.35, -1.0), (0.9, 1.0), (1.6, -1.0), (2.0, 1.0)]):
             st = trk.at_ctrl(k)
-            add("pedestrian", k, side * shoulder_edge(st, 0.45), 1.0, anim={
+            add("pedestrian", k, side * shoulder_edge(st, 1.25), 1.0, anim={
                 "anim_kind": "wave", "anim_speed": 0.55 + 0.07 * i, "anim_phase": 0.9 * i, "anim_amp": 0.55 + 0.05 * (i % 3),
             })
         for direction, speed, phases in [(1.0, 12.0, [40.0, 320.0, 620.0, 860.0]), (-1.0, 9.5, [180.0, 480.0, 760.0])]:

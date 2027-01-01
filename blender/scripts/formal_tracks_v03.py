@@ -239,7 +239,7 @@ def _make_theme_mats(theme: str) -> dict:
 
 
 def _add_generic_start_arch(g: pk.PbrGeo, st: dict) -> None:
-    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 0.6
+    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 1.15
     rh = ft._flat_right(st)
     tf = ft._flat_tangent(st)
     p = st["pos_b"]
@@ -332,7 +332,7 @@ def _build_visual(trk: ft._Track, spec: dict, mats: dict, c_visual, plan: dict) 
     if theme == "forest":
         for i in range(18):
             a = 2 * math.pi * i / 18.0
-            r = 250.0 + (i % 3) * 42.0
+            r = 295.0 + (i % 3) * 42.0
             h = 34.0 + (i % 4) * 14.0
             g.revolve_z([(56.0, 0.0), (34.0, h * 0.6), (12.0, h), (0.5, h + 3.0)], 12,
                         "MAT_AccentA" if i % 2 == 0 else "MAT_Ground",
@@ -347,7 +347,7 @@ def _build_visual(trk: ft._Track, spec: dict, mats: dict, c_visual, plan: dict) 
     elif theme == "snow":
         for i in range(20):
             a = 2 * math.pi * i / 20.0
-            r = 270.0 + (i % 3) * 45.0
+            r = 315.0 + (i % 3) * 45.0
             h = 52.0 + (i % 5) * 18.0
             cx, cy = math.cos(a) * r, math.sin(a) * r
             g.revolve_z([(62.0, 0.0), (32.0, h * 0.62), (10.0, h * 0.9), (0.5, h)], 10,
@@ -365,7 +365,7 @@ def _build_visual(trk: ft._Track, spec: dict, mats: dict, c_visual, plan: dict) 
         # Towering layered terracotta mesas around the canyon rim
         for i in range(16):
             a = 2 * math.pi * i / 16.0
-            r = 275.0 + (i % 3) * 46.0
+            r = 330.0 + (i % 3) * 46.0
             h = 36.0 + (i % 4) * 16.0
             cx, cy = math.cos(a) * r, math.sin(a) * r
             g.revolve_z([(52.0, 0.0), (42.0, h * 0.48), (34.0, h * 0.55), (28.0, h)], 10,
@@ -399,7 +399,7 @@ def _build_visual(trk: ft._Track, spec: dict, mats: dict, c_visual, plan: dict) 
             g.sphere(pos + Vector((0, 0, 13.8)), 3.2, 1.3, 3.2, candy_mat, segs=14, rings=10)
         for i in range(8):
             a = 2 * math.pi * i / 8.0
-            bx, by, bz = math.cos(a) * 165.0, math.sin(a) * 145.0, 44.0 + (i % 3) * 12.0
+            bx, by, bz = math.cos(a) * 195.0, math.sin(a) * 170.0, 58.0 + (i % 3) * 12.0
             bmat = ("MAT_CurbA", "MAT_CurbB", "MAT_Wood", "MAT_AccentB")[i % 4]
             g.sphere((bx, by, bz), 11.0, 11.0, 14.0, bmat, segs=14, rings=10)
             g.beveled_box((bx, by, bz - 17.0), (2.2, 2.2, 1.8), "MAT_Wood", bevel=0.2)
@@ -447,7 +447,7 @@ def _place_instances_v03(trk: ft._Track, spec: dict, c_inst) -> None:
             k = (i * len(spec["ctrl"])) / 6.0 + 0.4
             sd = 1.0 if i % 2 == 0 else -1.0
             st = trk.at_ctrl(k)
-            add("lamp_post", k, sd * (st["road_width"] * 0.5 + hw + 0.8), 1.05)
+            add("lamp_post", k, sd * (st["road_width"] * 0.5 + hw + 1.15), 1.05)
         for i in range(6):
             k = (i * len(spec["ctrl"])) / 6.0 + 1.1
             sd = -1.0 if i % 2 == 0 else 1.0
@@ -458,7 +458,7 @@ def _place_instances_v03(trk: ft._Track, spec: dict, c_inst) -> None:
             k = (i * len(spec["ctrl"])) / 10.0 + 0.3
             sd = -1.0 if i % 2 == 0 else 1.0
             st = trk.at_ctrl(k)
-            add("rock", k, sd * (st["road_width"] * 0.5 + hw + 4.6), 1.9 + 0.4 * (i % 3), rot=0.7 * i)
+            add("rock", k, sd * (st["road_width"] * 0.5 + hw + 6.4), 1.9 + 0.4 * (i % 3), rot=0.7 * i)
         for i in range(6):
             k = (i * len(spec["ctrl"])) / 6.0 + 0.5
             sd = 1.0 if i % 2 == 0 else -1.0
