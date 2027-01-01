@@ -304,7 +304,14 @@ export class VehicleView {
     this.model.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = realShadows;
+      // Keep real shadows on main structural meshes while skipping tiny detail
+      // sub-primitives so 8 racers don't double the shadow-pass draw calls.
+      let radius = 1;
+      if (mesh.geometry) {
+        if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+        radius = mesh.geometry.boundingSphere?.radius ?? 1;
+      }
+      mesh.castShadow = realShadows && radius >= 0.22;
       mesh.receiveShadow = realShadows;
     });
   }

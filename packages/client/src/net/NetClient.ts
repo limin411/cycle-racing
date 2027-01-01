@@ -796,6 +796,7 @@ export class NetClient {
       rubberBand: config.rubberBand,
       aiDifficulty: config.aiDifficulty,
       vehicleStatsEnabled: config.vehicleStatsEnabled,
+      unlockAllCosmetics: config.unlockAllCosmetics,
       mode: config.mode,
       gpTracks: config.gpTracks,
     });

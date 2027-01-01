@@ -590,6 +590,15 @@ export function resolveRacerCollisions(
       const sepSign = dd > 0 ? 1 : dd < 0 ? -1 : 1;
       a.vd -= push * sepSign * aPushMult;
       b.vd += push * sepSign * bPushMult;
+      // Gentle positional depenetration prevents racers/AI from visibly phasing
+      // through one another during dense pack starts.
+      const halfRoadA = sampleTrack(meta, a.s).roadWidth * 0.5 + 1.2;
+      const halfRoadB = sampleTrack(meta, b.s).roadWidth * 0.5 + 1.2;
+      const sepPos = Math.min(0.18, (COLLISION_DD - Math.abs(dd)) * 0.25);
+      const aPosMult = aPushMult / (aPushMult + bPushMult);
+      const bPosMult = bPushMult / (aPushMult + bPushMult);
+      a.d = clamp(a.d - sepPos * sepSign * aPosMult * 2, -halfRoadA, halfRoadA);
+      b.d = clamp(b.d + sepPos * sepSign * bPosMult * 2, -halfRoadB, halfRoadB);
     }
   }
 }

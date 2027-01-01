@@ -3564,7 +3564,7 @@ body.has-wechat-banner .global-settings-btn {
   }
 
   .hud-minimap {
-    top: calc(var(--safe-top) + 84px);
+    top: calc(var(--safe-top) + 122px);
     right: calc(var(--safe-right) + 8px);
     width: 88px;
     height: 88px;

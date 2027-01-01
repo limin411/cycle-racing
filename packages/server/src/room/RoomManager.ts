@@ -71,6 +71,7 @@ import {
   isCornerCharging,
   isEmoteId,
   isGameMode,
+  isHatUnlocked,
   pointsForRank,
   rankRacers,
   resolveRacerCollisions,
@@ -210,6 +211,7 @@ export class RoomManager {
   private itemBoxes: BoxState[] = [];
   private worldItems: WorldHazard[] = [];
   private hazardMeta = new Map<string, { traveled: number }>();
+  private careerCache = new Map<string, { matchesPlayed: number; wins: number; cupsWon: number }>();
   private hazardSeq = 0;
   private aiSeq = 0;
   private rng: SeedRng = createSeedRng(1);
@@ -549,6 +551,15 @@ export class RoomManager {
         preferredHatId: hatId,
         preferredVehicleId: defaultVehicle,
       })
+      .then((profile) => {
+        if (!this.disposed) {
+          this.careerCache.set(profileId, {
+            matchesPlayed: profile.matchesPlayed,
+            wins: profile.wins,
+            cupsWon: profile.cupsWon,
+          });
+        }
+      })
       .catch((error) => {
         console.warn('[cycle-racing] ensureProfile failed:', error);
       });
@@ -705,6 +716,11 @@ export class RoomManager {
     if (typeof message.hatId === 'string') {
       const cleaned = message.hatId.trim().slice(0, 40);
       if (cleaned !== record.player.hatId) {
+        const progress = record.profileId ? this.careerCache.get(record.profileId) : null;
+        if (!isHatUnlocked(cleaned, progress, this.config.unlockAllCosmetics !== false)) {
+          this.sendError(client, 'hat_locked', `Hat "${cleaned}" is locked until its milestone is reached`);
+          return;
+        }
         record.player.hatId = cleaned;
         patch.preferredHatId = cleaned;
         changed = true;
@@ -767,6 +783,10 @@ export class RoomManager {
       message.vehicleStatsEnabled === undefined
         ? this.config.vehicleStatsEnabled
         : message.vehicleStatsEnabled;
+    const unlockAllCosmetics =
+      message.unlockAllCosmetics === undefined
+        ? this.config.unlockAllCosmetics
+        : message.unlockAllCosmetics;
     const mode = message.mode === undefined ? this.config.mode : message.mode;
     const rawGpTracks = message.gpTracks === undefined ? this.config.gpTracks : message.gpTracks;
     let trackValid = false;
@@ -809,6 +829,7 @@ export class RoomManager {
       typeof rubberBand !== 'boolean' ||
       !isAiDifficulty(aiDifficulty) ||
       typeof vehicleStatsEnabled !== 'boolean' ||
+      (unlockAllCosmetics !== undefined && typeof unlockAllCosmetics !== 'boolean') ||
       !isGameMode(mode) ||
       !gpTracksValid
     ) {
@@ -825,6 +846,7 @@ export class RoomManager {
       vehicleStatsEnabled,
       mode,
       gpTracks: sanitizedGpTracks,
+      ...(unlockAllCosmetics !== undefined ? { unlockAllCosmetics } : {}),
     };
     this.broadcastRoomUpdate();
   }
@@ -2037,6 +2059,16 @@ export class RoomManager {
       })
       .then((res) => {
         if (this.disposed) return;
+        for (const row of rankings) {
+          if (!row.profileId || row.isAi) continue;
+          const cur = this.careerCache.get(row.profileId) ?? { matchesPlayed: 0, wins: 0, cupsWon: 0 };
+          cur.matchesPlayed += 1;
+          if (row.rank === 1) cur.wins += 1;
+          if (cupState?.finished && cupState.standings[0]?.playerId === row.playerId) {
+            cur.cupsWon += 1;
+          }
+          this.careerCache.set(row.profileId, cur);
+        }
         const nameByProfile = new Map<string, { playerId: string; name: string }>();
         for (const row of rankings) {
           if (row.profileId) nameByProfile.set(row.profileId, { playerId: row.playerId, name: row.name });

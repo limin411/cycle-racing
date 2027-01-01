@@ -670,7 +670,8 @@ export class TrackScene {
         const instanced = new THREE.InstancedMesh(mesh.geometry, material, instances.length);
         instanced.name = `Instanced_${propId}_${mesh.name || meshIndex}`;
         instanced.frustumCulled = false;
-        instanced.castShadow = this.quality === 'high';
+        instanced.userData.skipShadow = propId === 'cloud';
+        instanced.castShadow = this.quality === 'high' && propId !== 'cloud';
         instanced.receiveShadow = true;
         const localMatrix = mesh.matrixWorld.clone();
         const position = new THREE.Vector3();
@@ -1371,7 +1372,9 @@ export class TrackScene {
     }
     this.assetManager.setPaletteDetailEnabled(tier !== 'low');
 
-    for (const instanced of this.instancedMeshes) instanced.castShadow = shadowEnabled;
+    for (const instanced of this.instancedMeshes) {
+      instanced.castShadow = tier === 'high' && !instanced.userData.skipShadow;
+    }
     for (const boxInst of this.boxInstancedList) boxInst.castShadow = shadowEnabled;
     this.weatherVfx.setPreset(resolveSkyPreset(this.skyPreset).key, tier !== 'low');
     for (const view of this.views.values()) view.setQuality(tier);

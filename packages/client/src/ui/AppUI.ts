@@ -13,9 +13,12 @@ import {
   EMOTE_ICONS,
   GAME_MODES,
   ITEM_IDS,
+  HAT_UNLOCKS,
   getVehicleStatBars,
+  isHatUnlocked,
   type AiDifficulty,
   type AssetCatalog,
+  type CareerProgress,
   type CupState,
   type EmoteId,
   type GameMode,
@@ -416,6 +419,7 @@ function configKey(config: RoomConfig): string {
     config.rubberBand ? '1' : '0',
     config.aiDifficulty,
     config.vehicleStatsEnabled ? '1' : '0',
+    config.unlockAllCosmetics !== false ? '1' : '0',
     config.mode,
     (config.gpTracks ?? []).join(','),
   ].join('|');
@@ -575,6 +579,10 @@ const SHELL_HTML = `
           <label class="config-toggle" for="vehicle-stats-toggle">
             <input id="vehicle-stats-toggle" type="checkbox" checked />
             <span data-i18n="lobby.vehicleStatsToggle"></span>
+          </label>
+          <label class="config-toggle" for="unlock-all-cosmetics-toggle">
+            <input id="unlock-all-cosmetics-toggle" type="checkbox" checked />
+            <span data-i18n="lobby.unlockAllCosmeticsToggle"></span>
           </label>
         </div>
       </div>
@@ -949,6 +957,10 @@ export class AppUI {
   private itemsToggle!: HTMLInputElement;
   private rubberbandToggle!: HTMLInputElement;
   private vehicleStatsToggle!: HTMLInputElement;
+  private unlockAllCosmeticsToggle!: HTMLInputElement;
+  private careerProgress: CareerProgress = { matchesPlayed: 0, wins: 0, cupsWon: 0 };
+  private careerProgressLoadedFor: string | null = null;
+  private lastUnlockAllFlag = true;
   private configSummaryEl!: HTMLElement;
   private configSummaryList!: HTMLElement;
   private readyBtn!: HTMLButtonElement;
@@ -1568,6 +1580,7 @@ export class AppUI {
     this.itemsToggle = requireEl<HTMLInputElement>(this.root, '#items-toggle');
     this.rubberbandToggle = requireEl<HTMLInputElement>(this.root, '#rubberband-toggle');
     this.vehicleStatsToggle = requireEl<HTMLInputElement>(this.root, '#vehicle-stats-toggle');
+    this.unlockAllCosmeticsToggle = requireEl<HTMLInputElement>(this.root, '#unlock-all-cosmetics-toggle');
     this.configSummaryEl = requireEl<HTMLElement>(this.root, '#config-summary');
     this.configSummaryList = requireEl<HTMLElement>(this.root, '#config-summary-list');
     this.readyBtn = requireEl<HTMLButtonElement>(this.root, '[data-testid="ready-btn"]');
@@ -1723,6 +1736,61 @@ export class AppUI {
     }
   }
 
+  private buildHatOptions(): Array<{ value: string; label: string; disabled?: boolean }> {
+    const unlockAll = (this.room?.config.unlockAllCosmetics ?? true) !== false;
+    return [
+      { value: '', label: t('join.noHat') },
+      ...this.hats.map((hat) => {
+        const unlocked = isHatUnlocked(hat.id, this.careerProgress, unlockAll);
+        const base = getHatLabel(hat.id, hat.label);
+        if (unlocked) return { value: hat.id, label: base };
+        const req = HAT_UNLOCKS[hat.id];
+        const hint = req?.cupsWon
+          ? t('hat.unlockCups', { count: req.cupsWon })
+          : req?.wins
+            ? t('hat.unlockWins', { count: req.wins })
+            : req?.matchesPlayed
+              ? t('hat.unlockMatches', { count: req.matchesPlayed })
+              : '';
+        return {
+          value: hat.id,
+          label: hint ? `🔒 ${base} (${hint})` : `🔒 ${base}`,
+          disabled: true,
+        };
+      }),
+    ];
+  }
+
+  private refreshHatDropdowns(): void {
+    const options = this.buildHatOptions();
+    const prevJoin = this.hatSelect.value;
+    this.hatSelect.setOptions(options);
+    if (prevJoin) this.hatSelect.setValue(prevJoin);
+    const prevGarage = this.garageHatSelect.value;
+    this.garageHatSelect.setOptions(options);
+    if (prevGarage) this.garageHatSelect.setValue(prevGarage);
+  }
+
+  private maybeLoadCareerProgress(): void {
+    const profileId = this.handlers.getProfileId?.();
+    if (!profileId || profileId === this.careerProgressLoadedFor) return;
+    this.careerProgressLoadedFor = profileId;
+    void fetch(`/api/profile/${encodeURIComponent(profileId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || this.disposed) return;
+        this.careerProgress = {
+          matchesPlayed: Number(data.matchesPlayed) || 0,
+          wins: Number(data.wins) || 0,
+          cupsWon: Number(data.cupsWon) || 0,
+        };
+        if (this.room?.config.unlockAllCosmetics === false) {
+          this.refreshHatDropdowns();
+        }
+      })
+      .catch(() => undefined);
+  }
+
   private populateStaticOptions(): void {
     const locale = getLocale();
     const localeOptions = SUPPORTED_LOCALES.map((code) => ({
@@ -1744,29 +1812,8 @@ export class AppUI {
     setWithPreserve(this.settingsLanguageSelect, localeOptions, locale);
     this.settingsLanguageSelect.value = locale;
 
-    setWithPreserve(
-      this.hatSelect,
-      [
-        { value: '', label: t('join.noHat') },
-        ...this.hats.map((hat) => ({
-          value: hat.id,
-          label: getHatLabel(hat.id, hat.label),
-        })),
-      ],
-      this.selectedHatId,
-    );
-
-    setWithPreserve(
-      this.garageHatSelect,
-      [
-        { value: '', label: t('join.noHat') },
-        ...this.hats.map((hat) => ({
-          value: hat.id,
-          label: getHatLabel(hat.id, hat.label),
-        })),
-      ],
-      this.selectedHatId,
-    );
+    setWithPreserve(this.hatSelect, this.buildHatOptions(), this.selectedHatId);
+    setWithPreserve(this.garageHatSelect, this.buildHatOptions(), this.selectedHatId);
 
     setWithPreserve(
       this.modeSelect,
@@ -2014,6 +2061,7 @@ export class AppUI {
     this.itemsToggle.addEventListener('change', onConfigControlChange);
     this.rubberbandToggle.addEventListener('change', onConfigControlChange);
     this.vehicleStatsToggle.addEventListener('change', onConfigControlChange);
+    this.unlockAllCosmeticsToggle.addEventListener('change', onConfigControlChange);
 
     this.lobbyGarageToggle.addEventListener('click', () => {
       const open = this.lobbyGarage.hidden;
@@ -2492,6 +2540,15 @@ export class AppUI {
     if (this.rubberbandToggle.checked !== config.rubberBand) this.rubberbandToggle.checked = config.rubberBand;
     const vsEnabled = config.vehicleStatsEnabled !== false;
     if (this.vehicleStatsToggle.checked !== vsEnabled) this.vehicleStatsToggle.checked = vsEnabled;
+    const unlockAll = config.unlockAllCosmetics !== false;
+    if (this.unlockAllCosmeticsToggle.checked !== unlockAll) {
+      this.unlockAllCosmeticsToggle.checked = unlockAll;
+    }
+    if (unlockAll !== this.lastUnlockAllFlag) {
+      this.lastUnlockAllFlag = unlockAll;
+      this.refreshHatDropdowns();
+    }
+    this.maybeLoadCareerProgress();
     this.renderConfigSummary(config);
   }
 
@@ -2506,6 +2563,12 @@ export class AppUI {
       [
         t('lobby.vehicleStatsLabel'),
         config.vehicleStatsEnabled !== false ? t('lobby.vehicleStatsOn') : t('lobby.vehicleStatsOff'),
+      ],
+      [
+        t('lobby.unlockAllCosmeticsLabel'),
+        config.unlockAllCosmetics !== false
+          ? t('lobby.unlockAllCosmeticsOn')
+          : t('lobby.unlockAllCosmeticsOff'),
       ],
       [
         t('lobby.fillTargetShort'),
@@ -2561,6 +2624,7 @@ export class AppUI {
       rubberBand: this.rubberbandToggle.checked,
       aiDifficulty,
       vehicleStatsEnabled: this.vehicleStatsToggle.checked,
+      unlockAllCosmetics: this.unlockAllCosmeticsToggle.checked,
       mode,
       gpTracks: this.tracks.length > 0 ? this.tracks.map((tr) => tr.id) : [...DEFAULT_GP_TRACKS],
     };

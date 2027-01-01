@@ -234,4 +234,33 @@ describe('v0.3 tracks, vehicles, hats & expanded items', () => {
     expect(p1.shieldTimer).toBe(0);
     expect(h.host.all('event').some((e) => e.kind === 'shield_break' && e.payload.itemId === 'peloton_bell')).toBe(true);
   });
+
+  it('enforces unlockAllCosmetics toggle for milestone hats', () => {
+    const h = createRaceHarness('forest_trail');
+    // Default (undefined -> true): switching to milestone hat_party succeeds.
+    h.send(h.host, { type: 'update_profile', hatId: 'hat_party' });
+    expect(h.room.getRoomState().players.find((p) => p.id === 'p1')?.hatId).toBe('hat_party');
+
+    // Reset to hat_crown, then host turns unlockAllCosmetics off.
+    h.send(h.host, { type: 'update_profile', hatId: 'hat_crown' });
+    h.send(h.host, {
+      type: 'room_config',
+      trackId: 'forest_trail',
+      laps: 2,
+      itemsEnabled: true,
+      fillToRacers: 0,
+      rubberBand: false,
+      aiDifficulty: 'medium',
+      vehicleStatsEnabled: true,
+      unlockAllCosmetics: false,
+      mode: 'single',
+      gpTracks: ['sunny_seaside', 'neon_city', 'forest_trail', 'snow_village'],
+    });
+    expect(h.room.getRoomState().config.unlockAllCosmetics).toBe(false);
+
+    h.host.clear();
+    h.send(h.host, { type: 'update_profile', hatId: 'hat_party' });
+    expect(h.room.getRoomState().players.find((p) => p.id === 'p1')?.hatId).toBe('hat_crown');
+    expect(h.host.last('error')?.code).toBe('hat_locked');
+  });
 });
