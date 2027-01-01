@@ -220,6 +220,7 @@ async function handleHttpRequest(
         ok: true,
         phase: state?.phase ?? 'lobby',
         players: state?.players.length ?? 0,
+        tvWatchers: room?.getTvWatcherCount() ?? 0,
         db: store?.backend ?? 'memory',
       },
       method,
@@ -245,6 +246,23 @@ async function handleHttpRequest(
       },
       method,
     );
+    return;
+  }
+
+  // v0.4 GET /api/ghosts/:trackId
+  if (url.pathname.startsWith('/api/ghosts/')) {
+    const store = ctx.persistence();
+    if (!store) {
+      sendJson(res, 503, { error: 'not_ready' }, method);
+      return;
+    }
+    const trackId = decodeURIComponent(url.pathname.slice('/api/ghosts/'.length)).trim();
+    if (!trackId || !/^[a-zA-Z0-9_-]{1,48}$/.test(trackId)) {
+      sendJson(res, 400, { error: 'invalid_track_id' }, method);
+      return;
+    }
+    const ghost = await store.getBestGhostReplay(trackId);
+    sendJson(res, 200, { trackId, ghost }, method);
     return;
   }
 

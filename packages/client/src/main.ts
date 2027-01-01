@@ -13,7 +13,7 @@ import {
   ITEM_ROLL_DURATION_MS,
   isEmoteId,
 } from '@cycle-racing/shared';
-import type { EmoteId, PlayerRole, Posture, RoomConfig, RoomPhase, RoomState } from '@cycle-racing/shared';
+import type { EmoteId, GhostReplay, PlayerRole, Posture, RoomConfig, RoomPhase, RoomState, TeamId } from '@cycle-racing/shared';
 
 import { AssetManager } from './engine/AssetManager';
 import {
@@ -36,6 +36,7 @@ import {
 } from './ui/AppUI';
 import { loadSavedSettings, saveSettings } from './ui/settingsStorage';
 import { FINISH_SLOW_MO_DURATION_SEC, formatRaceTimeMs, nextSlowMoTimer } from './ui/hudState';
+import { TvOverlay } from './ui/TvOverlay';
 import { applyDocumentLocale, t } from './i18n';
 
 interface CycleRacingAppDebug {
@@ -184,6 +185,12 @@ async function main(): Promise<void> {
 
   let phase: RoomPhase = 'lobby';
   let role: PlayerRole = 'racer';
+  const isTvMode =
+    typeof location !== 'undefined' &&
+    (location.pathname === '/tv' || new URLSearchParams(location.search).get('tv') === '1');
+  const tvBanner =
+    typeof location !== 'undefined' ? new URLSearchParams(location.search).get('banner') ?? '' : '';
+  let tvOverlay: TvOverlay | null = null;
   let lastAutoCruise = savedSettings.autoCruise;
   let userChangedQuality = loadedSettings.explicit;
   let autoQualityChecked = loadedSettings.explicit;
@@ -195,7 +202,7 @@ async function main(): Promise<void> {
   };
   const syncShowcase = (): void => {
     trackScene.setLobbyShowcase({
-      active: phase === 'lobby',
+      active: !isTvMode && phase === 'lobby',
       vehicleId: showcaseState.vehicleId,
       color: showcaseState.color,
       hatId: showcaseState.hatId,
@@ -290,6 +297,7 @@ async function main(): Promise<void> {
       const targetId = trackScene.getFocusRacerId() ?? net.room?.players.find((p) => p.role === 'racer')?.id;
       if (targetId) net.sendCheer(targetId);
     },
+    onSetTeam: (team: TeamId, targetPlayerId?: string) => net.setTeam(team, targetPlayerId),
     onProfileRecovered: (profileId: string) => {
       net.setProfileId(profileId);
     },
@@ -326,6 +334,16 @@ async function main(): Promise<void> {
   ui.setSettings(savedSettings);
   applySettings(savedSettings, false);
   input.bindTouchControls(ui.getTouchControlsContainer());
+  if (isTvMode) {
+    uiRoot.style.display = 'none';
+    trackScene.setTvMode(true);
+    tvOverlay = new TvOverlay({
+      root: document.body,
+      lanInfo,
+      bannerText: tvBanner,
+      onCameraModeChange: (mode) => trackScene.setTvCameraMode(mode),
+    });
+  }
   syncShowcase();
 
   const preloadVehicles = (room: RoomState | null): void => {
@@ -376,6 +394,7 @@ async function main(): Promise<void> {
     ui.setRole(role, localPlayerId);
     trackScene.setPhase(phase);
     trackScene.setRole(role);
+    tvOverlay?.setRoom(room);
     if (local) {
       showcaseState = {
         vehicleId: local.vehicleId || showcaseState.vehicleId,
@@ -491,6 +510,17 @@ async function main(): Promise<void> {
     syncShowcase();
     preloadVehicles(net.room);
     ensureTrack(countdown.trackId);
+    if (net.room?.config.mode === 'time_trial') {
+      void fetch(`/api/ghosts/${encodeURIComponent(countdown.trackId)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ghost?: GhostReplay | null } | null) => {
+          if (!disposed) trackScene.setGhostReplay(data?.ghost ?? null);
+        })
+        .catch(() => trackScene.setGhostReplay(null));
+    } else {
+      trackScene.setGhostReplay(null);
+    }
+    tvOverlay?.setPhase('countdown');
   });
 
   net.onSnapshot((snapshot) => {
@@ -612,6 +642,20 @@ async function main(): Promise<void> {
         ui.flashEffect('hit');
         input.vibrate(40);
       }
+    } else if (event.kind === 'player_eliminated') {
+      const name = typeof payload.name === 'string' ? payload.name : '';
+      const lap = typeof payload.lap === 'number' ? payload.lap : 1;
+      ui.showToast(t('toast.eliminated', { name, lap }), 'warn');
+      if (playerId && playerId === localId && role !== 'spectator') {
+        role = 'spectator';
+        ui.setRole(role, localId);
+        trackScene.setRole(role);
+      }
+    } else if (event.kind === 'chaos_event') {
+      const eventId = typeof payload.eventId === 'string' ? payload.eventId : '';
+      if (eventId === 'crosswind_storm' || eventId === 'tailwind_frenzy' || eventId === 'banana_rain') {
+        ui.showToast(t(`toast.chaos.${eventId}` as Parameters<typeof t>[0]), 'info');
+      }
     }
   });
 
@@ -638,6 +682,7 @@ async function main(): Promise<void> {
         rank: row.rank,
       }));
     trackScene.setPodiumShowcase(true, podiumEntries);
+    tvOverlay?.setResults(result.rankings, result.awards, result.teamBattle);
   });
 
   net.onError((error) => {
@@ -664,10 +709,14 @@ async function main(): Promise<void> {
 
   net.onConnectionState(({ state, detail }) => {
     ui.setConnectionState(state, detail);
-    if (state === 'connected' && pendingJoinPayload && !net.playerId) {
-      const payload = pendingJoinPayload;
-      pendingJoinPayload = null;
-      net.join(payload);
+    if (state === 'connected') {
+      if (isTvMode) {
+        net.watchTv();
+      } else if (pendingJoinPayload && !net.playerId) {
+        const payload = pendingJoinPayload;
+        pendingJoinPayload = null;
+        net.join(payload);
+      }
     }
   });
 
@@ -822,7 +871,25 @@ async function main(): Promise<void> {
 
     const slowMo = nextSlowMoTimer(finishSlowMoRemaining, dt);
     finishSlowMoRemaining = slowMo.remaining;
+    trackScene.setGhostElapsedMs(phase === 'racing' ? net.getRaceElapsedMs() : 0);
     trackScene.renderFrame(dt * slowMo.scale, true);
+    if (tvOverlay && (phase === 'racing' || phase === 'countdown')) {
+      const snapNow = net.getLatestSnapshot();
+      if (snapNow) {
+        tvOverlay.updateLiveStandings(
+          snapNow.racers.map((sr) => {
+            const p = net.room?.players.find((pl) => pl.id === sr.id);
+            return {
+              name: p?.name ?? sr.id,
+              color: p?.color ?? '#E63946',
+              lap: Math.max(1, sr.lap),
+              rank: sr.rank,
+              eliminated: sr.eliminated,
+            };
+          }),
+        );
+      }
+    }
 
     const localForAudio =
       phase === 'racing' && role === 'racer'
@@ -939,6 +1006,7 @@ async function main(): Promise<void> {
     net.dispose();
     input.dispose();
     ui.dispose();
+    tvOverlay?.dispose();
     assetManager.dispose();
   };
 

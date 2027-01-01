@@ -5,6 +5,7 @@
  * scrypt secret hashes. All callers must keep database I/O off the 30 Hz sim loop.
  */
 import { randomUUID } from 'node:crypto';
+import { isGameMode, type GhostReplay } from '@cycle-racing/shared';
 import { Pool, type PoolClient } from 'pg';
 
 import {
@@ -130,6 +131,19 @@ CREATE TABLE IF NOT EXISTS event_configs (
 );
 `;
 
+const MIGRATION_002_SQL = `
+CREATE TABLE IF NOT EXISTS ghost_replays (
+  track_id VARCHAR(48) PRIMARY KEY,
+  player_name VARCHAR(24) NOT NULL,
+  vehicle_id VARCHAR(40) NOT NULL,
+  lap_time_ms INTEGER NOT NULL,
+  sample_hz INTEGER NOT NULL DEFAULT 10,
+  storage_backend VARCHAR(16) NOT NULL DEFAULT 'postgres',
+  frames JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
+
 export interface PostgresStoreOptions {
   connectionString: string;
   maxPoolSize?: number;
@@ -166,6 +180,21 @@ export class PostgresStore implements PersistenceStore {
         try {
           await client.query(MIGRATION_001_SQL);
           await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', ['001_init']);
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        }
+      }
+      const existing002 = await client.query(
+        'SELECT 1 FROM schema_migrations WHERE version = $1',
+        ['002_ghost_replays'],
+      );
+      if (existing002.rowCount === 0) {
+        await client.query('BEGIN');
+        try {
+          await client.query(MIGRATION_002_SQL);
+          await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', ['002_ghost_replays']);
           await client.query('COMMIT');
         } catch (error) {
           await client.query('ROLLBACK');
@@ -566,7 +595,7 @@ export class PostgresStore implements PersistenceStore {
       return {
         id,
         trackId: String(row.track_id),
-        mode: row.mode === 'grand_prix' ? 'grand_prix' : 'single',
+        mode: isGameMode(row.mode) ? row.mode : 'single',
         laps: Number(row.laps),
         startedAt: new Date(row.started_at).toISOString(),
         endedAt: new Date(row.ended_at).toISOString(),
@@ -576,5 +605,53 @@ export class PostgresStore implements PersistenceStore {
         rankings,
       };
     });
+  }
+
+  async saveGhostReplay(ghost: GhostReplay): Promise<boolean> {
+    if (!ghost.trackId || ghost.frames.length < 2 || !Number.isFinite(ghost.lapTimeMs) || ghost.lapTimeMs <= 0) {
+      return false;
+    }
+    const res = await this.pool.query(
+      `INSERT INTO ghost_replays (track_id, player_name, vehicle_id, lap_time_ms, sample_hz, storage_backend, frames, created_at)
+       VALUES ($1, $2, $3, $4, $5, 'postgres', $6::jsonb, $7)
+       ON CONFLICT (track_id) DO UPDATE
+          SET player_name = EXCLUDED.player_name,
+              vehicle_id = EXCLUDED.vehicle_id,
+              lap_time_ms = EXCLUDED.lap_time_ms,
+              sample_hz = EXCLUDED.sample_hz,
+              frames = EXCLUDED.frames,
+              created_at = EXCLUDED.created_at
+        WHERE EXCLUDED.lap_time_ms < ghost_replays.lap_time_ms`,
+      [
+        ghost.trackId,
+        ghost.playerName.slice(0, 24),
+        ghost.vehicleId.slice(0, 40),
+        Math.round(ghost.lapTimeMs),
+        ghost.sampleHz,
+        JSON.stringify(ghost.frames),
+        ghost.createdAt,
+      ],
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async getBestGhostReplay(trackId: string): Promise<GhostReplay | null> {
+    const res = await this.pool.query(
+      `SELECT track_id, player_name, vehicle_id, lap_time_ms, sample_hz, frames, created_at
+         FROM ghost_replays
+        WHERE track_id = $1`,
+      [trackId],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      trackId: String(row.track_id),
+      playerName: String(row.player_name),
+      vehicleId: String(row.vehicle_id),
+      lapTimeMs: Number(row.lap_time_ms),
+      sampleHz: Number(row.sample_hz),
+      frames: Array.isArray(row.frames) ? row.frames : [],
+      createdAt: new Date(row.created_at).toISOString(),
+    };
   }
 }

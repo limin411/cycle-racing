@@ -13,6 +13,7 @@ export * from './items/spec.js';
 export * from './items/roll.js';
 export * from './vehicles/stats.js';
 export * from './cosmetics/unlocks.js';
+export * from './modes/ghost.js';
 export * from './assets/index.js';
 
 export const SHARED_PACKAGE_NAME = '@cycle-racing/shared';

@@ -1078,9 +1078,10 @@ describe('HTTP + WebSocket server integration', () => {
       ok: boolean;
       phase: string;
       players: number;
+      tvWatchers: number;
       db: string;
     };
-    expect(health).toEqual({ ok: true, phase: 'lobby', players: 0, db: 'memory' });
+    expect(health).toEqual({ ok: true, phase: 'lobby', players: 0, tvWatchers: 0, db: 'memory' });
 
     const lanRes = await fetch(`${base}/api/lan-info`);
     expect(lanRes.status).toBe(200);

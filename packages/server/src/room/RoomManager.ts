@@ -18,6 +18,9 @@ import {
   BOOST_START_BURST_SEC,
   BOOST_START_STALL_SEC,
   BOOST_START_WINDOW_MS,
+  CHAOS_EVENTS,
+  CHAOS_EVENT_INTERVAL_SEC,
+  CHAOS_RESPAWN_MS,
   CHEER_COOLDOWN_MS,
   CONE_ROLL_SPEED,
   CONE_SLOW_DURATION_SEC,
@@ -39,6 +42,8 @@ import {
   ENERGY_DRINK_SUPER_SPRINT_SEC,
   FILL_TO_RACERS_OPTIONS,
   FINISH_GRACE_SEC,
+  GHOST_MAX_FRAMES,
+  GHOST_SAMPLE_HZ,
   ITEM_BOX_PICKUP_DD,
   ITEM_BOX_PICKUP_DS,
   ITEM_BOX_RESPAWN_MS,
@@ -62,6 +67,7 @@ import {
   computeDraft,
   computeProgress,
   computeRubberBand,
+  computeTeamBattleScores,
   createSeedRng,
   createStartGrid,
   getCatalog,
@@ -72,9 +78,12 @@ import {
   isEmoteId,
   isGameMode,
   isHatUnlocked,
+  isTeamId,
   pointsForRank,
+  quantizeGhostFrame,
   rankRacers,
   resolveRacerCollisions,
+  rollChaosItem,
   rollItem,
   sampleTrack,
   shortestSignedDeltaS,
@@ -84,6 +93,7 @@ import {
   type C2SMessage,
   type CupStandingRow,
   type CupState,
+  type GhostFrame,
   type ItemId,
   type PartyAward,
   type PlayerInput,
@@ -96,6 +106,7 @@ import {
   type RoomPlayer,
   type RoomState,
   type S2CMessage,
+  type TeamBattleSummary,
   type TrackMeta,
   type WorldHazard,
 } from '@cycle-racing/shared';
@@ -212,10 +223,15 @@ export class RoomManager {
   private worldItems: WorldHazard[] = [];
   private hazardMeta = new Map<string, { traveled: number }>();
   private careerCache = new Map<string, { matchesPlayed: number; wins: number; cupsWon: number }>();
+  private tvClients = new Set<RoomClient>();
+  private nextElimLap = 1;
+  private chaosTimerSec = 0;
+  private ghostAccMs = 0;
+  private ghostBuffers = new Map<string, GhostFrame[]>();
   private hazardSeq = 0;
   private aiSeq = 0;
   private rng: SeedRng = createSeedRng(1);
-  private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState } | undefined;
+  private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState; teamBattle?: TeamBattleSummary } | undefined;
   private prevBoostPad = new Map<string, boolean>();
   private prevLap = new Map<string, number>();
   private prevFinished = new Map<string, boolean>();
@@ -311,6 +327,12 @@ export class RoomManager {
       case 'cheer':
         this.handleCheer(client, record, message);
         break;
+      case 'set_team':
+        this.handleSetTeam(client, record, message);
+        break;
+      case 'tv_watch':
+        this.handleTvWatch(client);
+        break;
       case 'input':
         this.handleInput(client, record, message);
         break;
@@ -379,6 +401,10 @@ export class RoomManager {
     return this.persistence;
   }
 
+  getTvWatcherCount(): number {
+    return this.tvClients.size;
+  }
+
   getPhase(): RoomPhase {
     return this.phase;
   }
@@ -424,6 +450,9 @@ export class RoomManager {
   private broadcast(message: S2CMessage): void {
     for (const record of this.records.values()) {
       if (record.client) this.send(record.client, message);
+    }
+    for (const tv of this.tvClients) {
+      this.send(tv, message);
     }
   }
 
@@ -1031,6 +1060,53 @@ export class RoomManager {
     });
   }
 
+  private handleSetTeam(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room first');
+      return;
+    }
+    if (this.phase !== 'lobby') {
+      this.sendError(client, 'invalid_phase', 'Teams can only change in the lobby');
+      return;
+    }
+    const team = message.team;
+    if (!isTeamId(team)) {
+      this.sendError(client, 'invalid_message', 'Invalid team id');
+      return;
+    }
+    const targetId =
+      typeof message.targetPlayerId === 'string' && message.targetPlayerId.trim()
+        ? message.targetPlayerId.trim()
+        : record.id;
+    if (targetId !== record.id && !record.player.isHost) {
+      this.sendError(client, 'not_host', 'Only the host can reassign other players');
+      return;
+    }
+    const target = this.recordForPlayer(targetId);
+    if (!target) {
+      this.sendError(client, 'player_not_found', 'Target player not found');
+      return;
+    }
+    target.player.team = team;
+    this.broadcastRoomUpdate();
+  }
+
+  private handleTvWatch(client: RoomClient): void {
+    this.tvClients.add(client);
+    const now = this.now();
+    this.send(client, { type: 'room_update', room: this.getRoomState() });
+    if (this.phase === 'countdown' || this.phase === 'racing') {
+      this.sendCountdownState(client);
+      this.send(client, this.buildSnapshotMessage(now));
+    } else if (this.phase === 'results' && this.lastResult) {
+      this.send(client, { type: 'race_result', ...this.lastResult });
+    }
+  }
+
   private handleRematch(client: RoomClient, record: PlayerRecord | undefined): void {
     if (!record) {
       this.sendError(client, 'not_joined', 'Join the room first');
@@ -1183,6 +1259,7 @@ export class RoomManager {
   }
 
   private handleDisconnect(client: RoomClient): void {
+    if (this.tvClients.delete(client)) return;
     const record = this.recordForClient(client);
     if (!record) return;
     const now = this.now();
@@ -1475,8 +1552,9 @@ export class RoomManager {
       }
       if (record) racer.connected = record.player.connected;
 
-      // Item box pickup (only when items are enabled and slots are free).
-      if (this.config.itemsEnabled && !racer.finished && racer.heldItem === null && racer.pendingItem === null) {
+      // Item box pickup (disabled in time_trial; halved respawn & chaos weights in party_chaos).
+      const itemsActive = this.config.itemsEnabled && this.config.mode !== 'time_trial';
+      if (itemsActive && !racer.finished && racer.heldItem === null && racer.pendingItem === null) {
         for (const box of this.itemBoxes) {
           if (!box.active) continue;
           const trig = meta.triggers.find((t) => t.type === 'ITEM_BOX' && t.id === box.id);
@@ -1485,8 +1563,13 @@ export class RoomManager {
           const dd = Math.abs(racer.d - trig.d);
           if (ds > ITEM_BOX_PICKUP_DS || dd > ITEM_BOX_PICKUP_DD) continue;
           box.active = false;
-          box.respawnAtServerTime = stepServerTime + ITEM_BOX_RESPAWN_MS;
-          const item = rollItem(rankById.get(racer.id) ?? 1, this.racers.length, this.rng);
+          const respawnMs =
+            this.config.mode === 'party_chaos' ? CHAOS_RESPAWN_MS : ITEM_BOX_RESPAWN_MS;
+          box.respawnAtServerTime = stepServerTime + respawnMs;
+          const item =
+            this.config.mode === 'party_chaos'
+              ? rollChaosItem(this.rng)
+              : rollItem(rankById.get(racer.id) ?? 1, this.racers.length, this.rng);
           racer.pendingItem = item;
           racer.itemRollEndsAt = stepServerTime + ITEM_ROLL_DURATION_MS;
           this.broadcast({
@@ -1539,15 +1622,143 @@ export class RoomManager {
       this.prevFinished.set(racer.id, racer.finished);
     }
 
-    resolveRacerCollisions(this.racers, meta, (racerId) => {
-      const rec = this.recordForPlayer(racerId);
-      return getVehicleStats(
-        rec?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
-        this.config.vehicleStatsEnabled,
-      );
-    });
+    resolveRacerCollisions(
+      this.racers,
+      meta,
+      (racerId) => {
+        const rec = this.recordForPlayer(racerId);
+        return getVehicleStats(
+          rec?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
+          this.config.vehicleStatsEnabled,
+        );
+      },
+      (a, b) => {
+        if (this.config.mode === 'time_trial') return true;
+        if (this.config.mode === 'team_battle') {
+          const ta = this.recordForPlayer(a.id)?.player.team;
+          const tb = this.recordForPlayer(b.id)?.player.team;
+          return Boolean(ta && tb && ta === tb);
+        }
+        return false;
+      },
+    );
     this.updateWorldHazards(stepServerTime, dt, meta);
     this.updateMagnets();
+
+    // v0.4: Party Chaos periodic global event (crosswind storm / tailwind frenzy / banana rain).
+    if (this.config.mode === 'party_chaos') {
+      this.chaosTimerSec += dt;
+      if (this.chaosTimerSec >= CHAOS_EVENT_INTERVAL_SEC) {
+        this.chaosTimerSec = 0;
+        const eventId = CHAOS_EVENTS[Math.floor(this.rng() * CHAOS_EVENTS.length)] ?? 'tailwind_frenzy';
+        if (eventId === 'crosswind_storm') {
+          for (const r of this.racers) {
+            if (!r.finished && r.shieldTimer <= 0) {
+              r.crosswindTimer = Math.max(r.crosswindTimer, 4.0);
+            }
+          }
+        } else if (eventId === 'tailwind_frenzy') {
+          for (const r of this.racers) {
+            if (!r.finished) {
+              r.superSprintTimer = Math.max(r.superSprintTimer, 3.5);
+              r.boostEnergy = Math.min(100, r.boostEnergy + 35);
+            }
+          }
+        } else if (eventId === 'banana_rain') {
+          const leader = rankRacers(this.racers, totalLength)[0];
+          const baseS = leader ? leader.s : 0;
+          for (let i = 0; i < 6; i++) {
+            const hazard: WorldHazard = {
+              id: `hazard_${++this.hazardSeq}`,
+              kind: 'banana_peel',
+              ownerId: '__chaos__',
+              s: (baseS + 14 + i * 11) % totalLength,
+              d: (this.rng() * 2 - 1) * 3.0,
+              h: 0,
+              v: 0,
+              expiresAtServerTime: stepServerTime + BANANA_LIFETIME_SEC * 1000,
+            };
+            this.hazardMeta.set(hazard.id, { traveled: 0 });
+            this.worldItems.push(hazard);
+          }
+        }
+        this.broadcast({
+          type: 'event',
+          kind: 'chaos_event',
+          payload: { eventId },
+        });
+      }
+    }
+
+    // v0.4: Elimination mode eliminates the last active racer on each lap completion.
+    if (this.config.mode === 'elimination') {
+      const active = this.racers.filter((r) => !r.eliminated);
+      if (active.length >= 2) {
+        const pastLap = active.filter((r) => r.lap > this.nextElimLap || r.finished);
+        if (pastLap.length >= active.length - 1) {
+          const victim = [...active].sort(
+            (a, b) => computeProgress(a, totalLength) - computeProgress(b, totalLength),
+          )[0];
+          if (victim) {
+            victim.eliminated = true;
+            victim.finished = true;
+            victim.finishTimeMs = this.raceClockMs;
+            const rec = this.recordForPlayer(victim.id);
+            this.broadcast({
+              type: 'event',
+              kind: 'player_eliminated',
+              payload: {
+                playerId: victim.id,
+                name: rec?.player.name ?? victim.id,
+                lap: this.nextElimLap,
+                rank: active.length,
+              },
+            });
+            this.nextElimLap += 1;
+            const remaining = this.racers.filter((r) => !r.eliminated);
+            if (remaining.length === 1 && !remaining[0]!.finished) {
+              const winner = remaining[0]!;
+              winner.finished = true;
+              winner.finishTimeMs = this.raceClockMs;
+              this.broadcast({
+                type: 'event',
+                kind: 'finish',
+                payload: { playerId: winner.id, finishTimeMs: Math.round(winner.finishTimeMs) },
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // v0.4: Time Trial 10 Hz quantized ghost sampling.
+    if (this.config.mode === 'time_trial') {
+      const sampleIntervalMs = 1000 / GHOST_SAMPLE_HZ;
+      this.ghostAccMs += dt * 1000;
+      if (this.ghostAccMs >= sampleIntervalMs - 1e-6) {
+        this.ghostAccMs -= sampleIntervalMs;
+        for (const r of this.racers) {
+          if (r.isAi || r.finished) continue;
+          let buf = this.ghostBuffers.get(r.id);
+          if (!buf) {
+            buf = [];
+            this.ghostBuffers.set(r.id, buf);
+          }
+          if (buf.length < GHOST_MAX_FRAMES) {
+            buf.push(
+              quantizeGhostFrame({
+                tMs: this.raceClockMs,
+                s: r.s,
+                d: r.d,
+                h: r.h,
+                steer: r.steer,
+                posture: r.posture,
+              }),
+            );
+          }
+        }
+      }
+    }
 
     const connectedRacers = this.racers.filter((racer) => {
       const record = this.recordForPlayer(racer.id);
@@ -2001,6 +2212,8 @@ export class RoomManager {
         finishTimeMs: racer.finished ? Math.round(racer.finishTimeMs ?? 0) : null,
         finished: racer.finished,
         disconnected: record ? !record.player.connected : !racer.connected,
+        ...(racer.eliminated ? { eliminated: true } : {}),
+        ...(record?.player.team ? { team: record.player.team } : {}),
         isAi: racer.isAi,
         maxSpeedKmh: Math.round(racer.maxSpeedSeen * 3.6 * 10) / 10,
         airTimeSec: Math.round(racer.airTimeTotal * 100) / 100,
@@ -2010,8 +2223,15 @@ export class RoomManager {
         ...(totalPoints !== undefined ? { totalPoints } : {}),
       };
     });
+    const teamBattle =
+      this.config.mode === 'team_battle' ? computeTeamBattleScores(rankings) : undefined;
     const awards = computePartyAwards(ranked, (id) => this.recordForPlayer(id)?.player.name ?? id);
-    this.lastResult = { rankings, awards, ...(cupState ? { cup: cupState } : {}) };
+    this.lastResult = {
+      rankings,
+      awards,
+      ...(cupState ? { cup: cupState } : {}),
+      ...(teamBattle ? { teamBattle } : {}),
+    };
     this.snapshotAccMs = 0;
     this.broadcastRoomUpdate();
     this.broadcast({
@@ -2019,7 +2239,27 @@ export class RoomManager {
       rankings,
       awards,
       ...(cupState ? { cup: cupState } : {}),
+      ...(teamBattle ? { teamBattle } : {}),
     });
+    if (this.config.mode === 'time_trial') {
+      const bestHuman = rankings.find((row) => !row.isAi && row.finished && row.finishTimeMs !== null);
+      if (bestHuman && bestHuman.finishTimeMs !== null) {
+        const frames = this.ghostBuffers.get(bestHuman.playerId) ?? [];
+        if (frames.length >= 2) {
+          void this.persistence
+            .saveGhostReplay({
+              trackId: this.activeTrackId,
+              playerName: bestHuman.name,
+              vehicleId: bestHuman.vehicleId,
+              lapTimeMs: bestHuman.finishTimeMs,
+              sampleHz: GHOST_SAMPLE_HZ,
+              frames,
+              createdAt: new Date(serverNow).toISOString(),
+            })
+            .catch(() => undefined);
+        }
+      }
+    }
     if (cupState?.finished) {
       this.broadcast({
         type: 'event',
@@ -2099,6 +2339,10 @@ export class RoomManager {
     const chosenTrackId = cupTrackId ?? this.config.trackId;
     const meta = getTrackMeta(chosenTrackId);
     this.activeTrackId = chosenTrackId;
+    this.nextElimLap = 1;
+    this.chaosTimerSec = 0;
+    this.ghostAccMs = 0;
+    this.ghostBuffers.clear();
     this.seedSeq += 1;
     this.rng = createSeedRng((this.seedSeq * 0x9e3779b1) >>> 0);
 
@@ -2166,6 +2410,14 @@ export class RoomManager {
       };
       this.records.set(id, record);
       allParticipants.push(record);
+    }
+
+    if (this.config.mode === 'team_battle') {
+      allParticipants.forEach((rec, idx) => {
+        if (!rec.player.team) {
+          rec.player.team = idx % 2 === 0 ? 'red' : 'blue';
+        }
+      });
     }
 
     this.racers = createStartGrid(
@@ -2262,6 +2514,7 @@ export class RoomManager {
         lastProcessedSeq: racer.lastProcessedSeq,
         lastItemUseSeq: racer.lastItemUseSeq,
         finished: racer.finished,
+        ...(racer.eliminated ? { eliminated: true } : {}),
         connected: record ? record.player.connected : racer.connected,
         isAi: racer.isAi,
         maxSpeedSeen: Number(racer.maxSpeedSeen.toFixed(4)),

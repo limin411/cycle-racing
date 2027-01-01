@@ -30,6 +30,8 @@ import {
   type RoomPhase,
   type RoomState,
   type PlayerRole,
+  type TeamBattleSummary,
+  type TeamId,
 } from '@cycle-racing/shared';
 import type { QualityTier } from '../engine/TrackScene';
 import {
@@ -101,6 +103,7 @@ export interface AppUIHandlers {
   onCycleSpectator(): void;
   onSendEmote?(emoteId: EmoteId, bell?: boolean): void;
   onCheer?(): void;
+  onSetTeam?(team: TeamId, targetPlayerId?: string): void;
   onProfileRecovered?(profileId: string, displayName: string): void;
   getProfileId?(): string | null;
   onSettingsChange(settings: UiSettings): void;
@@ -159,7 +162,12 @@ type CountdownKey = '3' | '2' | '1' | 'go';
 type ToastKind = 'info' | 'success' | 'warn';
 type RoomPlayer = RoomState['players'][number];
 type LocalSnapshot = NonNullable<HudFrameInfo['localSnapshot']>;
-type RaceResult = { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState };
+type RaceResult = {
+  rankings: RaceResultRow[];
+  awards: PartyAward[];
+  cup?: CupState;
+  teamBattle?: TeamBattleSummary;
+};
 
 interface PlayerIdentity {
   id: string;
@@ -1791,6 +1799,17 @@ export class AppUI {
       .catch(() => undefined);
   }
 
+  private getModeLabel(mode: GameMode): string {
+    switch (mode) {
+      case 'grand_prix': return t('lobby.modeGrandPrix');
+      case 'elimination': return t('lobby.modeElimination');
+      case 'team_battle': return t('lobby.modeTeamBattle');
+      case 'party_chaos': return t('lobby.modePartyChaos');
+      case 'time_trial': return t('lobby.modeTimeTrial');
+      default: return t('lobby.modeSingle');
+    }
+  }
+
   private populateStaticOptions(): void {
     const locale = getLocale();
     const localeOptions = SUPPORTED_LOCALES.map((code) => ({
@@ -1819,7 +1838,7 @@ export class AppUI {
       this.modeSelect,
       GAME_MODES.map((mode) => ({
         value: mode,
-        label: mode === 'grand_prix' ? t('lobby.modeGrandPrix') : t('lobby.modeSingle'),
+        label: this.getModeLabel(mode),
       })),
       DEFAULT_GAME_MODE,
     );
@@ -2474,6 +2493,21 @@ export class AppUI {
       readyLight.setAttribute('aria-hidden', 'true');
       card.appendChild(readyLight);
 
+      if (this.room?.config.mode === 'team_battle' && !isSpectator) {
+        const currentTeam: TeamId = player.team === 'blue' ? 'blue' : 'red';
+        const teamBtn = document.createElement('button');
+        teamBtn.type = 'button';
+        teamBtn.className = `btn btn-small btn-ghost player-team-btn is-${currentTeam}`;
+        teamBtn.textContent = currentTeam === 'red' ? t('team.red') : t('team.blue');
+        const canToggle = isLocal || this.isLocalHost();
+        teamBtn.disabled = !canToggle;
+        teamBtn.addEventListener('click', () => {
+          const nextTeam: TeamId = currentTeam === 'red' ? 'blue' : 'red';
+          this.handlers.onSetTeam?.(nextTeam, player.id);
+        });
+        card.appendChild(teamBtn);
+      }
+
       if (this.isLocalHost() && !isLocal && !player.isAi) {
         const kickBtn = document.createElement('button');
         kickBtn.type = 'button';
@@ -2516,7 +2550,7 @@ export class AppUI {
     this.syncSelectValue(
       this.modeSelect,
       config.mode ?? DEFAULT_GAME_MODE,
-      config.mode === 'grand_prix' ? t('lobby.modeGrandPrix') : t('lobby.modeSingle'),
+      this.getModeLabel(config.mode ?? DEFAULT_GAME_MODE),
     );
     this.syncSelectValue(this.trackSelect, config.trackId, config.trackId || t('lobby.defaultTrack'));
     this.syncSelectValue(
@@ -2556,7 +2590,7 @@ export class AppUI {
     this.configSummaryList.innerHTML = '';
     const track = this.tracks.find((item) => item.id === config.trackId);
     const entries: Array<[string, string]> = [
-      [t('lobby.mode'), config.mode === 'grand_prix' ? t('lobby.modeGrandPrix') : t('lobby.modeSingle')],
+      [t('lobby.mode'), this.getModeLabel(config.mode)],
       [t('lobby.track'), getTrackName(config.trackId, track?.displayName ?? t('lobby.defaultTrack'))],
       [t('lobby.laps'), config.laps === 1 ? t('lobby.lapsValueOne') : t('lobby.lapsValue', { count: config.laps })],
       [t('lobby.itemsLabel'), config.itemsEnabled ? t('lobby.itemsOn') : t('lobby.itemsOff')],
@@ -2615,7 +2649,7 @@ export class AppUI {
         ? difficultyValue
         : (base.aiDifficulty ?? DEFAULT_AI_DIFFICULTY);
     const modeValue = this.modeSelect.value;
-    const mode: GameMode = modeValue === 'grand_prix' ? 'grand_prix' : 'single';
+    const mode: GameMode = GAME_MODES.includes(modeValue as GameMode) ? (modeValue as GameMode) : 'single';
     return {
       trackId,
       laps,
@@ -3265,6 +3299,11 @@ export class AppUI {
           ? t('results.cupFinal')
           : t('results.cupRound', { round: cup.roundIndex + 1, total: cup.totalRounds }),
       );
+    }
+    const tb = this.resultsData?.teamBattle;
+    if (tb) {
+      const key = tb.winner === 'red' ? 'team.redWin' : tb.winner === 'blue' ? 'team.blueWin' : 'team.draw';
+      parts.push(`${t(key)} (${tb.red}:${tb.blue})`);
     }
     this.resultsSubtitle.textContent = parts.join(' · ');
 

@@ -39,6 +39,8 @@ import type {
   RoomConfig,
   RoomState,
   S2CMessage,
+  TeamBattleSummary,
+  TeamId,
   TrackMeta,
 } from '@cycle-racing/shared';
 
@@ -54,7 +56,12 @@ export interface NetClientEvents {
   countdown: Extract<S2CMessage, { type: 'race_countdown' }>;
   snapshot: Extract<S2CMessage, { type: 'snapshot' }>;
   event: Extract<S2CMessage, { type: 'event' }>;
-  raceResult: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState };
+  raceResult: {
+    rankings: RaceResultRow[];
+    awards: PartyAward[];
+    cup?: CupState;
+    teamBattle?: TeamBattleSummary;
+  };
   error: Extract<S2CMessage, { type: 'error' }>;
   connectionState: { state: ConnectionState; detail?: string };
 }
@@ -822,6 +829,14 @@ export class NetClient {
     this.sendRaw({ type: 'cheer', targetPlayerId });
   }
 
+  setTeam(team: TeamId, targetPlayerId?: string): void {
+    this.sendRaw({ type: 'set_team', team, ...(targetPlayerId ? { targetPlayerId } : {}) });
+  }
+
+  watchTv(): void {
+    this.sendRaw({ type: 'tv_watch' });
+  }
+
   rematch(): void {
     this.sendRaw({ type: 'rematch' });
   }
@@ -904,6 +919,7 @@ export class NetClient {
           rankings: Array.isArray(message.rankings) ? message.rankings : [],
           awards: Array.isArray(message.awards) ? message.awards : [],
           ...(message.cup ? { cup: message.cup } : {}),
+          ...(message.teamBattle ? { teamBattle: message.teamBattle } : {}),
         });
         break;
       case 'error':
@@ -1143,7 +1159,7 @@ export class NetClient {
     return typeof laps === 'number' && Number.isFinite(laps) && laps > 0 ? laps : 2;
   }
 
-  private getRaceElapsedMs(): number {
+  getRaceElapsedMs(): number {
     const start = this.raceStartAtServerTime ?? this._room?.raceStartedAtServerTime ?? null;
     if (start === null || !Number.isFinite(start)) return 0;
     const elapsed = this.serverNow() - start;

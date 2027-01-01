@@ -6,8 +6,41 @@
 export type RoomPhase = 'lobby' | 'countdown' | 'racing' | 'results';
 export type PlayerRole = 'racer' | 'spectator';
 export type Posture = 'sit' | 'sprint' | 'tuck' | 'air' | 'spin' | 'celebrate';
-export type GameMode = 'single' | 'grand_prix';
+export type GameMode =
+  | 'single'
+  | 'grand_prix'
+  | 'elimination'
+  | 'team_battle'
+  | 'party_chaos'
+  | 'time_trial';
+export type TeamId = 'red' | 'blue';
+export type ChaosEventId = 'crosswind_storm' | 'tailwind_frenzy' | 'banana_rain';
 export type EmoteId = 'laugh' | 'cheer' | 'fire' | 'shock';
+
+export interface TeamBattleSummary {
+  red: number;
+  blue: number;
+  winner: 'red' | 'blue' | 'draw';
+}
+
+export interface GhostFrame {
+  tMs: number;
+  s: number;
+  d: number;
+  h: number;
+  steer: number;
+  posture: Posture;
+}
+
+export interface GhostReplay {
+  trackId: string;
+  playerName: string;
+  vehicleId: string;
+  lapTimeMs: number;
+  sampleHz: number;
+  frames: GhostFrame[];
+  createdAt: string;
+}
 export type ItemId =
   | 'energy_drink'
   | 'banana_peel'
@@ -99,6 +132,8 @@ export interface RoomPlayer {
   hatId: string;
   vehicleId: string;
   device: DeviceType;
+  /** v0.4: optional team assignment for team_battle mode. */
+  team?: TeamId;
   /** Mid-race joiners start as 'spectator' and are promoted to 'racer' on lobby/rematch. */
   role: PlayerRole;
   isHost: boolean;
@@ -166,6 +201,7 @@ export interface RacerSnapshot {
   lastProcessedSeq: number;
   lastItemUseSeq: number;
   finished: boolean;
+  eliminated?: boolean;
   finishTimeMs?: number;
   connected: boolean;
   isAi: boolean;
@@ -208,6 +244,8 @@ export interface RaceResultRow {
   finishTimeMs: number | null;
   finished: boolean;
   disconnected: boolean;
+  eliminated?: boolean;
+  team?: TeamId;
   isAi: boolean;
   maxSpeedKmh: number;
   airTimeSec: number;
@@ -265,6 +303,8 @@ export type C2SMessage =
   | { type: 'return_to_lobby' }
   | { type: 'emote'; emoteId: EmoteId; bell?: boolean }
   | { type: 'cheer'; targetPlayerId: string }
+  | { type: 'set_team'; targetPlayerId?: string; team: TeamId }
+  | { type: 'tv_watch' }
   | { type: 'input'; data: PlayerInput };
 
 // Server -> Client
@@ -321,10 +361,18 @@ export type S2CMessage =
         | 'cup_complete'
         | 'countdown_cancelled'
         | 'player_kicked'
-        | 'leader_warning';
+        | 'leader_warning'
+        | 'player_eliminated'
+        | 'chaos_event';
       payload: Record<string, unknown>;
     }
-  | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState };
+  | {
+      type: 'race_result';
+      rankings: RaceResultRow[];
+      awards: PartyAward[];
+      cup?: CupState;
+      teamBattle?: TeamBattleSummary;
+    };
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -338,7 +386,14 @@ export const FILL_TO_RACERS_OPTIONS = [0, 4, 6, 8] as const;
 export const DEFAULT_TRACK_ID = 'sunny_seaside';
 export const DEFAULT_VEHICLE_ID = 'road_bike';
 export const DEFAULT_GAME_MODE: GameMode = 'single';
-export const GAME_MODES: readonly GameMode[] = ['single', 'grand_prix'];
+export const GAME_MODES: readonly GameMode[] = [
+  'single',
+  'grand_prix',
+  'elimination',
+  'team_battle',
+  'party_chaos',
+  'time_trial',
+];
 export const DEFAULT_GP_TRACKS: readonly string[] = [
   'sunny_seaside',
   'neon_city',
@@ -373,7 +428,18 @@ export function isAiDifficulty(value: unknown): value is AiDifficulty {
 }
 
 export function isGameMode(value: unknown): value is GameMode {
-  return value === 'single' || value === 'grand_prix';
+  return (
+    value === 'single' ||
+    value === 'grand_prix' ||
+    value === 'elimination' ||
+    value === 'team_battle' ||
+    value === 'party_chaos' ||
+    value === 'time_trial'
+  );
+}
+
+export function isTeamId(value: unknown): value is TeamId {
+  return value === 'red' || value === 'blue';
 }
 
 export function isEmoteId(value: unknown): value is EmoteId {

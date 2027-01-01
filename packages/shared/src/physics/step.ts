@@ -102,6 +102,7 @@ export interface RacerState {
   lastProcessedSeq: number;
   lastItemUseSeq: number;
   finished: boolean;
+  eliminated?: boolean;
   finishTimeMs?: number;
   connected: boolean;
   isAi: boolean;
@@ -564,6 +565,7 @@ export function resolveRacerCollisions(
   racers: RacerState[],
   meta: TrackMeta,
   getStats?: (racerId: string) => Readonly<VehicleStats>,
+  shouldSkipPair?: (a: RacerState, b: RacerState) => boolean,
 ): void {
   const count = racers.length;
   if (count < 2) return;
@@ -572,6 +574,7 @@ export function resolveRacerCollisions(
     const a = racers[i];
     for (let j = i + 1; j < count; j++) {
       const b = racers[j];
+      if (shouldSkipPair?.(a, b)) continue;
       // Energy-drink super sprint ignores light racer collisions.
       if (a.superSprintTimer > 0 || b.superSprintTimer > 0) continue;
       // Racers on different laps (e.g. lapped traffic) do not collide.

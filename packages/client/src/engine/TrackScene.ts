@@ -14,11 +14,13 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import {
   clamp,
   computeVehicleTransform,
+  interpolateGhostFrame,
   lerp,
   sampleTrack,
   shortestSignedDeltaS,
   wrapArcLength,
   type BoxState,
+  type GhostReplay,
   type PlayerRole,
   type Posture,
   type RoomPhase,
@@ -266,6 +268,14 @@ export class TrackScene {
   private showcaseActive = false;
   private podiumActive = false;
   private podiumAngle = 0;
+  private tvMode = false;
+  private tvCameraMode: 'auto' | 'chase' | 'duel' | 'aerial' | 'hero' = 'auto';
+  private tvDirectorTimer = 0;
+  private tvDirectorIndex = 0;
+  private ghostReplay: GhostReplay | null = null;
+  private ghostMesh: THREE.Group | null = null;
+  private ghostElapsedMs = 0;
+  private readonly _tvSide = new THREE.Vector3();
   private readonly _showcaseAnchor = new THREE.Vector3(0, 14, 0);
   private readonly _showcaseCamPos = new THREE.Vector3(0, 15.2, 5.2);
   private readonly _showcaseLook = new THREE.Vector3(0.8, 14.9, 0);
@@ -1182,6 +1192,55 @@ export class TrackScene {
     this.lobbyShowcase.configure(opts);
   }
 
+  setTvMode(enabled: boolean): void {
+    this.tvMode = enabled;
+    if (enabled) this.showcaseActive = false;
+  }
+
+  setTvCameraMode(mode: 'auto' | 'chase' | 'duel' | 'aerial' | 'hero'): void {
+    this.tvCameraMode = mode;
+    this.tvDirectorTimer = 0;
+  }
+
+  setGhostReplay(ghost: GhostReplay | null): void {
+    this.ghostReplay = ghost;
+    if (!ghost) {
+      if (this.ghostMesh) this.ghostMesh.visible = false;
+      return;
+    }
+    if (!this.ghostMesh) {
+      const group = new THREE.Group();
+      group.name = 'TimeTrialGhost';
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.9,
+        transparent: true,
+        opacity: 0.44,
+        depthWrite: false,
+      });
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.75, 6, 12), mat);
+      body.position.set(0, 1.05, 0);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), mat);
+      head.position.set(0, 1.72, 0.08);
+      const wheelGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 18);
+      const fw = new THREE.Mesh(wheelGeo, mat);
+      fw.rotation.y = Math.PI / 2;
+      fw.position.set(0, 0.34, 0.56);
+      const rw = new THREE.Mesh(wheelGeo, mat);
+      rw.rotation.y = Math.PI / 2;
+      rw.position.set(0, 0.34, -0.56);
+      group.add(body, head, fw, rw);
+      group.visible = false;
+      this.scene.add(group);
+      this.ghostMesh = group;
+    }
+  }
+
+  setGhostElapsedMs(ms: number): void {
+    this.ghostElapsedMs = ms;
+  }
+
   /** Toggle and populate the 3D victory podium on the results screen. */
   setPodiumShowcase(active: boolean, entries: readonly PodiumRacerEntry[] = []): void {
     this.podiumActive = active;
@@ -1569,7 +1628,51 @@ export class TrackScene {
       );
       this._up.set(transform.basis.up[0], transform.basis.up[1], transform.basis.up[2]);
 
-      if (this.lookBack) {
+      if (this.tvMode && this.phase === 'racing') {
+        if (this.tvCameraMode === 'auto') {
+          this.tvDirectorTimer += dt;
+          if (this.tvDirectorTimer >= 7) {
+            this.tvDirectorTimer = 0;
+            this.tvDirectorIndex = (this.tvDirectorIndex + 1) % 4;
+          }
+        }
+        const modes = ['chase', 'duel', 'aerial', 'hero'] as const;
+        const activeCam = this.tvCameraMode === 'auto' ? modes[this.tvDirectorIndex]! : this.tvCameraMode;
+        this._tvSide.crossVectors(this._up, this._fwd).normalize();
+        if (activeCam === 'duel') {
+          this._desired
+            .copy(this._pos)
+            .addScaledVector(this._fwd, -2.5)
+            .addScaledVector(this._tvSide, 5.2)
+            .addScaledVector(this._up, 2.2);
+          this._lookTarget.copy(this._pos).addScaledVector(this._up, 1.1);
+        } else if (activeCam === 'aerial') {
+          this._desired
+            .copy(this._pos)
+            .addScaledVector(this._fwd, -10.5)
+            .addScaledVector(this._up, 12.5);
+          this._lookTarget
+            .copy(this._pos)
+            .addScaledVector(this._fwd, 4.0)
+            .addScaledVector(this._up, 0.5);
+        } else if (activeCam === 'hero') {
+          this._desired
+            .copy(this._pos)
+            .addScaledVector(this._fwd, 6.2)
+            .addScaledVector(this._tvSide, 2.2)
+            .addScaledVector(this._up, 1.9);
+          this._lookTarget.copy(this._pos).addScaledVector(this._up, 1.15);
+        } else {
+          this._desired
+            .copy(this._pos)
+            .addScaledVector(this._fwd, -rig.chaseBack)
+            .addScaledVector(this._up, rig.chaseUp);
+          this._lookTarget
+            .copy(this._pos)
+            .addScaledVector(this._fwd, rig.lookAhead)
+            .addScaledVector(this._up, rig.lookUp);
+        }
+      } else if (this.lookBack) {
         this._desired
           .copy(this._pos)
           .addScaledVector(this._fwd, rig.lookBackAhead)
@@ -1699,6 +1802,31 @@ export class TrackScene {
       this.podiumShowcase.update(dt, this._podiumAnchor);
     } else {
       this.podiumShowcase.group.visible = false;
+    }
+    if (this.ghostMesh) {
+      if (this.ghostReplay && this.meta && this.phase === 'racing') {
+        const gf = interpolateGhostFrame(this.ghostReplay.frames, this.ghostElapsedMs, this.meta.totalLength);
+        if (gf) {
+          const gt = computeVehicleTransform(this.meta, {
+            s: gf.s,
+            d: gf.d,
+            h: gf.h,
+            v: 12,
+            vd: 0,
+            steer: gf.steer,
+          });
+          this.ghostMesh.position.set(gt.position[0], gt.position[1], gt.position[2]);
+          this.ghostMesh.quaternion.set(
+            gt.quaternion[0],
+            gt.quaternion[1],
+            gt.quaternion[2],
+            gt.quaternion[3],
+          );
+          this.ghostMesh.visible = true;
+        }
+      } else {
+        this.ghostMesh.visible = false;
+      }
     }
     this.updateEmoteBubbles(dt);
     this.weatherVfx.update(dt, this.camera.position);
