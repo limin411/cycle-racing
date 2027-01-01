@@ -270,6 +270,16 @@ async function main(): Promise<void> {
     },
   });
 
+  const refreshHdCacheStats = (): void => {
+    if (isMobile) return;
+    void assetManager
+      .getHdCacheStats()
+      .then((stats) => {
+        if (!disposed) ui?.setHdCacheBytes(stats.totalBytes);
+      })
+      .catch(() => undefined);
+  };
+
   const runFullHdPreload = async (
     seq: number,
     priorityVehicleIds: string[],
@@ -288,6 +298,7 @@ async function main(): Promise<void> {
       priorityVehicleIds,
       priorityTrackIds: activeTrackId ? [activeTrackId] : [],
     });
+    refreshHdCacheStats();
     if (seq !== reloadSeq || disposed || result.aborted) return;
     ui.hideHdDownloadProgress();
     if (notifyOnComplete && result.totalBytes > 0 && result.failedCount === 0) {
@@ -446,6 +457,20 @@ async function main(): Promise<void> {
       }
       applySettings(settings, true);
     },
+    onSettingsOpen: () => {
+      refreshHdCacheStats();
+    },
+    onClearHdCache: async () => {
+      const freed = await assetManager.clearHdCache();
+      if (disposed) return;
+      ui.setHdCacheBytes(0);
+      if (freed.totalBytes > 0) {
+        const sizeMb = Math.max(0.1, freed.totalBytes / (1024 * 1024)).toFixed(1);
+        ui.showToast(t('toast.hdCacheCleared', { size: sizeMb }), 'success');
+      } else {
+        ui.showToast(t('toast.hdCacheEmpty'), 'info');
+      }
+    },
     onPreviewChange: (preview) => {
       showcaseState = {
         vehicleId: preview.vehicleId || showcaseState.vehicleId,
@@ -476,6 +501,7 @@ async function main(): Promise<void> {
     handlers,
   });
   ui.setHdAssetsAvailable(hdAvailable);
+  refreshHdCacheStats();
   ui.setSettings(savedSettings);
   applySettings(savedSettings, false);
   input.bindTouchControls(ui.getTouchControlsContainer());

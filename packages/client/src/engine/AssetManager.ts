@@ -17,6 +17,11 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import type { AssetCatalog, TrackMeta } from '@cycle-racing/shared';
 
 import { createPaletteOrmTexture, enhancePaletteMaterial } from './paletteMaterial';
+import {
+  IndexedDbHdAssetCache,
+  type HdAssetCacheStore,
+  type HdCacheStats,
+} from './hdAssetCache';
 
 export interface VehicleManifestAnimation {
   duration: number;
@@ -75,6 +80,8 @@ export interface PropAsset {
 export interface AssetManagerOptions {
   /** Optional base URL prefix for asset fetches (defaults to same origin). */
   baseUrl?: string;
+  /** Optional persistent cache store for HD binaries (defaults to IndexedDB; pass null to disable). */
+  hdCache?: HdAssetCacheStore | null;
 }
 
 export interface HdAssetRecord {
@@ -244,6 +251,9 @@ export class AssetManager {
   private readonly hdBulkProgressListeners = new Set<HdBulkProgressCallback>();
   private hdPreloadPromise: Promise<HdPreloadResult> | null = null;
   private hdPreloadGen = -1;
+  private readonly hdCache: HdAssetCacheStore | null;
+  private hdPrunePromise: Promise<void> | null = null;
+  private hdPrunedCatalogRef: HdAssetCatalog | null = null;
   private ktx2Loader: KTX2Loader | null = null;
   private readonly loading = new Map<string, Promise<unknown>>();
   private hdCatalog: HdAssetCatalog | null = null;
@@ -257,6 +267,8 @@ export class AssetManager {
 
   constructor(options: AssetManagerOptions = {}) {
     this.baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
+    this.hdCache =
+      options.hdCache === undefined ? new IndexedDbHdAssetCache() : options.hdCache;
     this.loader = new GLTFLoader();
     // Local bundled WASM decoder — never loaded from an external CDN.
     this.loader.setMeshoptDecoder(MeshoptDecoder);
@@ -525,6 +537,16 @@ export class AssetManager {
     }
 
     const promise = (async (): Promise<HdPreloadResult> => {
+      await this.pruneHdCacheIfNeeded();
+      if (!this.isHdGenerationCurrent(gen)) {
+        return {
+          loadedCount: 0,
+          failedCount: 0,
+          aborted: true,
+          totalCount: 0,
+          totalBytes: 0,
+        };
+      }
       this.seedHdProgress();
       const allItems = this.listHdManifestItems();
       const totalCount = allItems.length;
@@ -623,6 +645,64 @@ export class AssetManager {
     }
   }
 
+  private collectHdCatalogVersions(): Map<string, string> {
+    const valid = new Map<string, string>();
+    if (!this.hdCatalog) return valid;
+    for (const v of this.hdCatalog.vehicles) {
+      if (v.version) valid.set(`vehicle:${v.id}`, v.version);
+    }
+    for (const t of this.hdCatalog.tracks) {
+      if (t.version) valid.set(`track:${t.id}`, t.version);
+    }
+    for (const p of [
+      ...this.hdCatalog.props.items,
+      ...this.hdCatalog.props.hats,
+      ...this.hdCatalog.props.decor,
+    ]) {
+      if (p.version) valid.set(`prop:${p.id}`, p.version);
+    }
+    for (const [name, entry] of Object.entries(this.hdCatalog.textures ?? {})) {
+      if (entry.version) valid.set(`texture:${name}`, entry.version);
+    }
+    return valid;
+  }
+
+  private async pruneHdCacheIfNeeded(): Promise<void> {
+    if (!this.hdCache || !this.hdCatalog || !this.hdEnabled) return;
+    if (this.hdPrunedCatalogRef === this.hdCatalog) {
+      if (this.hdPrunePromise) await this.hdPrunePromise;
+      return;
+    }
+    const catalogRef = this.hdCatalog;
+    const validVersions = this.collectHdCatalogVersions();
+    const promise = this.hdCache
+      .prune(validVersions)
+      .then(() => {
+        if (this.hdCatalog === catalogRef) this.hdPrunedCatalogRef = catalogRef;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.hdPrunePromise === promise) this.hdPrunePromise = null;
+      });
+    this.hdPrunePromise = promise;
+    await promise;
+  }
+
+  /** Return count and byte size of persisted Ultra HD entries in IndexedDB. */
+  async getHdCacheStats(): Promise<HdCacheStats> {
+    if (!this.hdCache) return { count: 0, totalBytes: 0 };
+    return await this.hdCache.getStats();
+  }
+
+  /** Clear persisted Ultra HD entries from IndexedDB and return freed stats. */
+  async clearHdCache(): Promise<HdCacheStats> {
+    if (!this.hdCache) return { count: 0, totalBytes: 0 };
+    const before = await this.hdCache.getStats();
+    await this.hdCache.clear();
+    this.hdPrunedCatalogRef = null;
+    return before;
+  }
+
   isHdEnabled(): boolean {
     return this.hdEnabled;
   }
@@ -667,7 +747,11 @@ export class AssetManager {
         this.hdCatalog = null;
       }
       this.hdCatalogChecked = true;
-      if (this.hdEnabled) this.seedHdProgress();
+      this.hdPrunedCatalogRef = null;
+      if (this.hdEnabled) {
+        this.seedHdProgress();
+        void this.pruneHdCacheIfNeeded();
+      }
       return this.hdCatalog;
     })().finally(() => {
       this.loading.delete('hd-catalog');
@@ -735,17 +819,78 @@ export class AssetManager {
     return out.buffer;
   }
 
+  private async fetchBinaryWithVersionedCache(
+    url: string,
+    totalHint: number,
+    assetId: string,
+    progressKey: string | undefined,
+    version: string | undefined,
+    gen: number,
+    signal?: AbortSignal,
+  ): Promise<{ buffer: ArrayBuffer; fromCache: boolean }> {
+    if (this.hdCache && progressKey && version) {
+      const cached = await this.hdCache.get(progressKey, version);
+      if (signal?.aborted || !this.isHdGenerationCurrent(gen)) throw createAbortError();
+      if (cached) {
+        const effectiveTotal = totalHint > 0 ? totalHint : cached.byteLength;
+        this.updateHdItemProgress(progressKey, effectiveTotal, effectiveTotal);
+        this.onHdProgress?.({
+          assetId,
+          loadedBytes: cached.byteLength,
+          totalBytes: effectiveTotal,
+        });
+        return { buffer: cached, fromCache: true };
+      }
+    }
+    const buffer = await this.fetchBinaryWithProgress(url, totalHint, assetId, progressKey, signal);
+    if (signal?.aborted || !this.isHdGenerationCurrent(gen)) throw createAbortError();
+    if (this.hdCache && progressKey && version) {
+      // Slice before passing to GLTF/KTX2 loaders so worker transfers cannot detach the stored buffer.
+      await this.hdCache.put(progressKey, version, buffer.slice(0));
+    }
+    return { buffer, fromCache: false };
+  }
+
   private async loadGltfWithProgress(
     url: string,
     totalHint: number,
     assetId: string,
-    progressKey?: string,
+    progressKey: string | undefined,
+    version: string | undefined,
+    gen: number,
     signal?: AbortSignal,
   ): Promise<GLTF> {
-    const buffer = await this.fetchBinaryWithProgress(url, totalHint, assetId, progressKey, signal);
-    if (signal?.aborted) throw createAbortError();
+    const { buffer, fromCache } = await this.fetchBinaryWithVersionedCache(
+      url,
+      totalHint,
+      assetId,
+      progressKey,
+      version,
+      gen,
+      signal,
+    );
+    if (signal?.aborted || !this.isHdGenerationCurrent(gen)) throw createAbortError();
     if (typeof this.loader.parseAsync === 'function') {
-      return await this.loader.parseAsync(buffer, '');
+      try {
+        return await this.loader.parseAsync(buffer, '');
+      } catch (error) {
+        if (
+          !fromCache ||
+          isAbortError(error) ||
+          !this.isHdGenerationCurrent(gen) ||
+          !this.hdCache ||
+          !progressKey ||
+          !version
+        ) {
+          throw error;
+        }
+        // Self-heal corrupted persisted cache entries by deleting and refetching once.
+        await this.hdCache.delete(progressKey);
+        const fresh = await this.fetchBinaryWithProgress(url, totalHint, assetId, progressKey, signal);
+        if (signal?.aborted || !this.isHdGenerationCurrent(gen)) throw createAbortError();
+        await this.hdCache.put(progressKey, version, fresh.slice(0));
+        return await this.loader.parseAsync(fresh, '');
+      }
     }
     return await this.loader.loadAsync(url);
   }
@@ -773,20 +918,50 @@ export class AssetManager {
     const url = this.url(appendVersion(entry.url, entry.version));
     const loader = this.ktx2Loader;
     const progressKey = `texture:${name}`;
+    const parseTexture = (buf: ArrayBuffer): Promise<THREE.Texture> =>
+      new Promise<THREE.Texture>((resolve, reject) => {
+        loader.parse(buf, resolve, reject);
+      });
     const promise = (async (): Promise<THREE.Texture> => {
-      const buffer = await this.fetchBinaryWithProgress(
+      const { buffer, fromCache } = await this.fetchBinaryWithVersionedCache(
         url,
         entry.sizeBytes,
         name,
         progressKey,
+        entry.version,
+        gen,
         activeSignal,
       );
       if (!this.isHdGenerationCurrent(gen)) {
         throw createAbortError(`AssetManager: shared texture "${name}" cancelled before parse`);
       }
-      const texture = await new Promise<THREE.Texture>((resolve, reject) => {
-        loader.parse(buffer, resolve, reject);
-      });
+      let texture: THREE.Texture;
+      try {
+        texture = await parseTexture(buffer);
+      } catch (error) {
+        if (
+          !fromCache ||
+          isAbortError(error) ||
+          !this.isHdGenerationCurrent(gen) ||
+          !this.hdCache ||
+          !entry.version
+        ) {
+          throw error;
+        }
+        await this.hdCache.delete(progressKey);
+        const fresh = await this.fetchBinaryWithProgress(
+          url,
+          entry.sizeBytes,
+          name,
+          progressKey,
+          activeSignal,
+        );
+        if (!this.isHdGenerationCurrent(gen)) {
+          throw createAbortError(`AssetManager: shared texture "${name}" cancelled before retry`);
+        }
+        await this.hdCache.put(progressKey, entry.version, fresh.slice(0));
+        texture = await parseTexture(fresh);
+      }
       if (!this.isHdGenerationCurrent(gen)) {
         texture.dispose();
         throw createAbortError(`AssetManager: shared texture "${name}" released before ready`);
@@ -1007,6 +1182,8 @@ export class AssetManager {
               hdEntry.sizeBytes,
               id,
               progressKey,
+              hdEntry.version,
+              gen,
               signal,
             ),
           ]);
@@ -1106,6 +1283,8 @@ export class AssetManager {
               hdEntry.sizeBytes,
               id,
               progressKey,
+              hdEntry.version,
+              gen,
               signal,
             ),
           ]);
@@ -1185,6 +1364,8 @@ export class AssetManager {
             hdEntry.sizeBytes,
             id,
             progressKey,
+            hdEntry.version,
+            gen,
             signal,
           );
           if (!this.isHdGenerationCurrent(gen)) {

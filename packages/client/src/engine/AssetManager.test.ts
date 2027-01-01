@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AssetManager, type HdAssetCatalog } from './AssetManager';
+import { createMemoryHdAssetCache } from './hdAssetCache';
 
 const SAMPLE_CATALOG = {
   schemaVersion: 1,
@@ -617,6 +618,201 @@ describe('AssetManager Ultra HD mode', () => {
     expect(abortedSignals).toBe(1);
     expect(fetchedUrls).toHaveLength(1);
     expect(fallbackSpy).not.toHaveBeenCalled();
+    manager.dispose();
+  });
+
+  it('reuses cached HD binaries across sessions and only re-downloads entries whose version changed', async () => {
+    const hdCache = createMemoryHdAssetCache();
+    let trackNeonVersion = 'neon-v1';
+    const fetchedHdUrls: string[] = [];
+
+    const makeCatalog = (): HdAssetCatalog => ({
+      schemaVersion: 1,
+      profile: 'ultra',
+      generatedAt: '2027-01-01T00:00:00.000Z',
+      vehicles: [],
+      tracks: [
+        {
+          id: 'sunny_seaside',
+          modelUrl: '/assets-hd/tracks/sunny_seaside/track.glb',
+          sizeBytes: 4,
+          sha256: 'sea-v1',
+          version: 'sea-v1',
+        },
+        {
+          id: 'neon_city',
+          modelUrl: '/assets-hd/tracks/neon_city/track.glb',
+          sizeBytes: 4,
+          sha256: trackNeonVersion,
+          version: trackNeonVersion,
+        },
+      ],
+      props: { items: [], hats: [], decor: [] },
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        if (input === '/assets/catalog.json') {
+          return new Response(
+            JSON.stringify({
+              ...SAMPLE_CATALOG,
+              tracks: [
+                ...SAMPLE_CATALOG.tracks,
+                {
+                  id: 'neon_city',
+                  displayName: '霓虹都市立交',
+                  modelUrl: '/assets/tracks/neon_city/track.glb',
+                  metaUrl: '/assets/tracks/neon_city/meta.json',
+                  totalLength: 1000,
+                  defaultLaps: 2,
+                  skyPreset: 'neon_night',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (input === '/assets-hd/catalog-hd.json') {
+          return new Response(JSON.stringify(makeCatalog()), { status: 200 });
+        }
+        if (input.endsWith('/meta.json')) {
+          return new Response(
+            JSON.stringify({ schemaVersion: 1, id: 'track', totalLength: 1000, triggers: [] }),
+            { status: 200 },
+          );
+        }
+        if (input.startsWith('/assets-hd/tracks/')) {
+          fetchedHdUrls.push(input);
+          return new Response(new Uint8Array([1, 2, 3, 4]), {
+            status: 200,
+            headers: { 'content-length': '4' },
+          });
+        }
+        return new Response('', { status: 404 });
+      }),
+    );
+
+    const setupManager = () => {
+      const m = new AssetManager({ hdCache });
+      (m as unknown as {
+        loader: {
+          parseAsync: (buf: ArrayBuffer, path: string) => Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>;
+        };
+      }).loader.parseAsync = vi.fn(async () => ({ scene: makeScene('hd_track'), animations: [] }));
+      return m;
+    };
+
+    // Session 1: cold cache downloads both tracks and persists them.
+    const m1 = setupManager();
+    await m1.loadCatalog();
+    await m1.loadHdCatalog();
+    m1.setHdEnabled(true);
+    await m1.preloadAllHdAssets();
+    expect(fetchedHdUrls).toEqual([
+      '/assets-hd/tracks/sunny_seaside/track.glb?v=sea-v1',
+      '/assets-hd/tracks/neon_city/track.glb?v=neon-v1',
+    ]);
+    expect(await m1.getHdCacheStats()).toEqual({ count: 2, totalBytes: 8 });
+    m1.dispose();
+
+    // Session 2: unchanged versions hit persistent cache (0 network fetches).
+    fetchedHdUrls.length = 0;
+    const m2 = setupManager();
+    await m2.loadCatalog();
+    await m2.loadHdCatalog();
+    m2.setHdEnabled(true);
+    await m2.preloadAllHdAssets();
+    expect(fetchedHdUrls).toEqual([]);
+    expect(m2.hasTrack('sunny_seaside')).toBe(true);
+    expect(m2.hasTrack('neon_city')).toBe(true);
+    m2.dispose();
+
+    // Session 3: only neon_city updated -> prunes old neon-v1 and downloads only neon-v2.
+    fetchedHdUrls.length = 0;
+    trackNeonVersion = 'neon-v2';
+    const m3 = setupManager();
+    await m3.loadCatalog();
+    await m3.loadHdCatalog();
+    m3.setHdEnabled(true);
+    await m3.preloadAllHdAssets();
+    expect(fetchedHdUrls).toEqual(['/assets-hd/tracks/neon_city/track.glb?v=neon-v2']);
+    expect(await hdCache.get('track:neon_city', 'neon-v1')).toBeNull();
+    expect(await hdCache.get('track:neon_city', 'neon-v2')).not.toBeNull();
+
+    const cleared = await m3.clearHdCache();
+    expect(cleared).toEqual({ count: 2, totalBytes: 8 });
+    expect(await m3.getHdCacheStats()).toEqual({ count: 0, totalBytes: 0 });
+    m3.dispose();
+  });
+
+  it('self-heals corrupted cached HD entries by deleting and refetching once', async () => {
+    const hdCache = createMemoryHdAssetCache();
+    await hdCache.put('prop:rock', 'rock-v1', new Uint8Array([0, 0, 0]).buffer);
+    let fetchCount = 0;
+    let parseCount = 0;
+    const fallbackSpy = vi.fn();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        if (input === '/assets-hd/catalog-hd.json') {
+          return new Response(
+            JSON.stringify({
+              schemaVersion: 1,
+              profile: 'ultra',
+              generatedAt: '2027-01-01T00:00:00.000Z',
+              vehicles: [],
+              tracks: [],
+              props: {
+                items: [],
+                hats: [],
+                decor: [
+                  {
+                    id: 'rock',
+                    modelUrl: '/assets-hd/props/rock.glb',
+                    sizeBytes: 4,
+                    sha256: 'rock-v1',
+                    version: 'rock-v1',
+                  },
+                ],
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (input.startsWith('/assets-hd/props/rock.glb?v=rock-v1')) {
+          fetchCount += 1;
+          return new Response(new Uint8Array([9, 8, 7, 6]), {
+            status: 200,
+            headers: { 'content-length': '4' },
+          });
+        }
+        return new Response('', { status: 404 });
+      }),
+    );
+
+    const manager = new AssetManager({ hdCache });
+    manager.setHdCallbacks({ onFallback: fallbackSpy });
+    (manager as unknown as {
+      loader: {
+        parseAsync: (buf: ArrayBuffer, path: string) => Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>;
+      };
+    }).loader.parseAsync = vi.fn(async () => {
+      parseCount += 1;
+      if (parseCount === 1) throw new Error('corrupt glb');
+      return { scene: makeScene('healed_rock'), animations: [] };
+    });
+
+    await manager.loadHdCatalog();
+    manager.setHdEnabled(true);
+    const asset = await manager.loadProp('rock');
+    expect(asset.scene.name).toBe('healed_rock');
+    expect(fetchCount).toBe(1);
+    expect(parseCount).toBe(2);
+    expect(fallbackSpy).not.toHaveBeenCalled();
+    const repaired = await hdCache.get('prop:rock', 'rock-v1');
+    expect(repaired ? Array.from(new Uint8Array(repaired)) : null).toEqual([9, 8, 7, 6]);
     manager.dispose();
   });
 });

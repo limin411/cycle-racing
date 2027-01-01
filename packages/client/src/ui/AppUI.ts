@@ -108,6 +108,8 @@ export interface AppUIHandlers {
   onProfileRecovered?(profileId: string, displayName: string): void;
   getProfileId?(): string | null;
   onSettingsChange(settings: UiSettings): void;
+  onSettingsOpen?(): void;
+  onClearHdCache?(): Promise<void> | void;
   onPreviewChange?(preview: { vehicleId: string; color: string; hatId: string | null }): void;
   onOpenTvMode?(): void;
 }
@@ -773,6 +775,10 @@ const SHELL_HTML = `
       <span class="setting-label" data-i18n="settings.quality"></span>
       <button id="quality-select" type="button" class="select-input"></button>
     </label>
+    <div id="hd-cache-row" class="setting-row" hidden>
+      <span id="hd-cache-label" class="setting-label"></span>
+      <button id="hd-cache-clear-btn" type="button" class="btn btn-small btn-ghost settings-fs-btn"></button>
+    </div>
     <label class="setting-row" for="autocruise-toggle">
       <span class="setting-label" data-i18n="settings.autoCruise"></span>
       <input id="autocruise-toggle" type="checkbox" class="toggle-input" />
@@ -1049,6 +1055,11 @@ export class AppUI {
   private settingsCloseBtn!: HTMLButtonElement;
   private qualitySelect!: CustomSelect;
   private hdAssetsAvailable = false;
+  private hdCacheRow!: HTMLElement;
+  private hdCacheLabel!: HTMLElement;
+  private hdCacheClearBtn!: HTMLButtonElement;
+  private hdCacheBytes = 0;
+  private hdCacheClearing = false;
   private autocruiseToggle!: HTMLInputElement;
   private steerModeSelect!: CustomSelect;
   private soundToggle!: HTMLInputElement;
@@ -1672,6 +1683,9 @@ export class AppUI {
     this.settingsCloseBtn = requireEl<HTMLButtonElement>(this.root, '#settings-close-btn');
     this.settingsLanguageSelect = this.createCustomSelect('#settings-language-select');
     this.qualitySelect = this.createCustomSelect('#quality-select');
+    this.hdCacheRow = requireEl<HTMLElement>(this.root, '#hd-cache-row');
+    this.hdCacheLabel = requireEl<HTMLElement>(this.root, '#hd-cache-label');
+    this.hdCacheClearBtn = requireEl<HTMLButtonElement>(this.root, '#hd-cache-clear-btn');
     this.autocruiseToggle = requireEl<HTMLInputElement>(this.root, '#autocruise-toggle');
     this.steerModeSelect = this.createCustomSelect('#steer-mode-select');
     this.soundToggle = requireEl<HTMLInputElement>(this.root, '#sound-toggle');
@@ -2033,9 +2047,30 @@ export class AppUI {
   /** Enable or disable the desktop-only Ultra HD quality option after probing RustFS catalog. */
   setHdAssetsAvailable(available: boolean): void {
     this.hdAssetsAvailable = available;
+    this.renderHdCacheRow();
     if (!this.qualitySelect) return;
     this.qualitySelect.setOptions(this.buildQualityOptions());
     this.qualitySelect.value = this.settings.quality;
+  }
+
+  /** Update the persisted IndexedDB HD cache size displayed in Settings. */
+  setHdCacheBytes(bytes: number): void {
+    this.hdCacheBytes = Math.max(0, Number(bytes) || 0);
+    this.renderHdCacheRow();
+  }
+
+  private renderHdCacheRow(): void {
+    if (!this.hdCacheRow || !this.hdCacheLabel || !this.hdCacheClearBtn) return;
+    const show = !this.isMobile && (this.hdAssetsAvailable || this.hdCacheBytes > 0);
+    this.hdCacheRow.hidden = !show;
+    if (!show) return;
+    const size =
+      this.hdCacheBytes <= 0
+        ? '0'
+        : Math.max(0.1, this.hdCacheBytes / (1024 * 1024)).toFixed(1);
+    this.hdCacheLabel.textContent = t('settings.hdCache', { size });
+    this.hdCacheClearBtn.textContent = t('settings.hdCacheClear');
+    this.hdCacheClearBtn.disabled = this.hdCacheBytes <= 0 || this.hdCacheClearing;
   }
 
   private selectColor(color: string): void {
@@ -2296,6 +2331,15 @@ export class AppUI {
 
     this.qualitySelect.onChange((value) => {
       if (isQualityTier(value)) this.applyUserSettings({ quality: value });
+    });
+    this.hdCacheClearBtn.addEventListener('click', () => {
+      if (this.hdCacheClearing || !this.handlers.onClearHdCache) return;
+      this.hdCacheClearing = true;
+      this.renderHdCacheRow();
+      void Promise.resolve(this.handlers.onClearHdCache()).finally(() => {
+        this.hdCacheClearing = false;
+        if (!this.disposed) this.renderHdCacheRow();
+      });
     });
     this.autocruiseToggle.addEventListener('change', () => {
       this.applyUserSettings({ autoCruise: this.autocruiseToggle.checked });
@@ -3390,6 +3434,7 @@ export class AppUI {
       ? t('hint.cruiseOn')
       : t('hint.cruiseOff');
     this.pcHintCruise.classList.toggle('is-active', this.settings.autoCruise);
+    this.renderHdCacheRow();
 
     const previousMode = this.mobileControls.dataset.steerMode;
     this.mobileControls.dataset.steerMode = mode;
@@ -3414,7 +3459,10 @@ export class AppUI {
     this.settingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     this.globalSettingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     this.root.dataset.settingsOpen = open ? 'true' : 'false';
-    if (open) this.syncSettingsUi();
+    if (open) {
+      this.syncSettingsUi();
+      this.handlers.onSettingsOpen?.();
+    }
   }
 
   /* ---------------------------------------------------------------------- */
