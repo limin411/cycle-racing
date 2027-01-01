@@ -318,30 +318,37 @@ def _sample_track(curve_obj, spec: dict) -> _Track:
 
 def _seaside_materials() -> dict:
     return {
-        "MAT_Road": pk.make_pbr_mat("MAT_Road_Seaside", albedo="asphalt_sunny_albedo.png", normal="asphalt_normal.png", roughness_map="asphalt_rough.png", normal_strength=0.65),
-        "MAT_LineWhite": pk.make_pbr_mat("MAT_LineWhite", color=(0.98, 0.98, 0.98), roughness=0.45),
-        "MAT_CurbRed": pk.make_pbr_mat("MAT_CurbRed", color=(0.96, 0.30, 0.24), roughness=0.52),
-        "MAT_CurbCream": pk.make_pbr_mat("MAT_CurbCream", color=(0.99, 0.96, 0.88), roughness=0.52),
-        "MAT_Sand": pk.make_pbr_mat("MAT_Sand", albedo="sand_albedo.png", normal="sand_normal.png", roughness_map="sand_rough.png", normal_strength=0.6),
-        "MAT_Grass": pk.make_pbr_mat("MAT_Grass", albedo="grass_albedo.png", normal="grass_normal.png", roughness_map="grass_rough.png", normal_strength=0.65),
-        "MAT_Wood": pk.make_pbr_mat("MAT_Wood", albedo="wood_albedo.png", normal="wood_normal.png", roughness_map="wood_rough.png", normal_strength=0.7),
-        "MAT_Concrete": pk.make_pbr_mat("MAT_Concrete", albedo="concrete_albedo.png", normal="concrete_normal.png", roughness_map="concrete_rough.png", normal_strength=0.65),
-        "MAT_Rock": pk.make_pbr_mat("MAT_Rock", albedo="rock_albedo.png", normal="rock_normal.png", roughness_map="rock_rough.png", normal_strength=0.85),
-        "MAT_Roof": pk.make_pbr_mat("MAT_Roof", albedo="roof_albedo.png", normal="roof_normal.png", roughness_map="roof_rough.png", normal_strength=0.8),
-        "MAT_VillaFacade": pk.make_pbr_mat("MAT_VillaFacade", albedo="seaside_facade.png", normal="plaster_normal.png", normal_strength=0.3, roughness=0.66),
-        "MAT_PlasterCream": pk.make_pbr_mat("MAT_PlasterCream", albedo="plaster_cream_albedo.png", normal="plaster_normal.png", roughness=0.72),
-        "MAT_AwningTeal": pk.make_pbr_mat("MAT_AwningTeal", albedo="awning_teal.png", roughness=0.68, double_sided=True),
-        "MAT_AwningCoral": pk.make_pbr_mat("MAT_AwningCoral", albedo="awning_coral.png", roughness=0.68, double_sided=True),
-        "MAT_Lighthouse": pk.make_pbr_mat("MAT_Lighthouse", albedo="lighthouse_stripes.png", roughness=0.45),
-        "MAT_StartBanner": pk.make_pbr_mat("MAT_StartBanner_Seaside", albedo="start_banner_seaside.png", roughness=0.42, double_sided=True),
-        "MAT_BbResort": pk.make_pbr_mat("MAT_BbResort", albedo="billboard_seaside_resort.png", roughness=0.36, coat=0.4),
-        "MAT_BbSurf": pk.make_pbr_mat("MAT_BbSurf", albedo="billboard_seaside_surf.png", roughness=0.36, coat=0.4),
-        "MAT_Steel": pk.make_pbr_mat("MAT_Steel_White", color=(0.96, 0.97, 1.0), roughness=0.24, metallic=0.45, coat=0.6),
-        "MAT_Coral": pk.make_pbr_mat("MAT_CoralAccent", color=(1.0, 0.36, 0.28), roughness=0.32, coat=0.5),
-        "MAT_Yellow": pk.make_pbr_mat("MAT_YellowAccent", color=(1.0, 0.80, 0.16), roughness=0.30, coat=0.5),
-        "MAT_Teal": pk.make_pbr_mat("MAT_TealAccent", color=(0.12, 0.78, 0.88), roughness=0.30, coat=0.5),
-        "MAT_Pink": pk.make_pbr_mat("MAT_PinkAccent", color=(1.0, 0.42, 0.68), roughness=0.30, coat=0.5),
-        "MAT_WarmBulb": pk.make_pbr_mat("MAT_WarmBulb", color=(1.0, 0.96, 0.76), emission=(1.0, 0.88, 0.50), emission_strength=3.0, roughness=0.12),
+        "MAT_Road": pk.make_pbr_mat("MAT_Road_Seaside", albedo="asphalt_sunny_albedo.png", normal="asphalt_normal.png", roughness_map="asphalt_rough.png", normal_strength=0.55),
+        "MAT_LineWhite": pk.make_pbr_mat("MAT_LineWhite", color=(0.99, 0.99, 0.98), roughness=0.44),
+        "MAT_CurbRed": pk.make_pbr_mat("MAT_CurbRed", color=(0.98, 0.34, 0.26), roughness=0.48),
+        "MAT_CurbCream": pk.make_pbr_mat("MAT_CurbCream", color=(0.99, 0.96, 0.88), roughness=0.48),
+        "MAT_Sand": pk.make_pbr_mat("MAT_Sand_Seaside", albedo="seaside_sand.png", roughness=0.78),
+        "MAT_Grass": pk.make_pbr_mat("MAT_Grass_Seaside", albedo="seaside_grass_meadow.png", roughness=0.74),
+        "MAT_Wood": pk.make_pbr_mat("MAT_Wood_Seaside", albedo="seaside_boardwalk_wood.png", roughness=0.56),
+        "MAT_StoneWall": pk.make_pbr_mat("MAT_StoneWall_Seaside", albedo="seaside_stone_wall.png", roughness=0.70),
+        "MAT_CliffRock": pk.make_pbr_mat("MAT_CliffRock_Seaside", albedo="seaside_cliff_rock.png", roughness=0.74),
+        "MAT_Roof": pk.make_pbr_mat("MAT_Roof_Seaside", albedo="seaside_roof_tiles.png", roughness=0.52),
+        "MAT_VillaCoral": pk.make_pbr_mat("MAT_VillaCoral", albedo="seaside_facade.png", roughness=0.62),
+        "MAT_VillaYellow": pk.make_pbr_mat("MAT_VillaYellow", albedo="seaside_facade_yellow.png", roughness=0.62),
+        "MAT_VillaBlue": pk.make_pbr_mat("MAT_VillaBlue", albedo="seaside_facade_blue.png", roughness=0.62),
+        "MAT_Shopfront": pk.make_pbr_mat("MAT_Shopfront", albedo="seaside_shopfront.png", roughness=0.52),
+        "MAT_PlasterCream": pk.make_pbr_mat("MAT_PlasterCream", color=(0.99, 0.95, 0.87), roughness=0.66),
+        "MAT_AwningTeal": pk.make_pbr_mat("MAT_AwningTeal", albedo="seaside_awning_teal.png", roughness=0.60, double_sided=True),
+        "MAT_AwningCoral": pk.make_pbr_mat("MAT_AwningCoral", albedo="seaside_awning_coral.png", roughness=0.60, double_sided=True),
+        "MAT_Lighthouse": pk.make_pbr_mat("MAT_Lighthouse", albedo="lighthouse_stripes.png", roughness=0.42),
+        "MAT_StartBanner": pk.make_pbr_mat("MAT_StartBanner_Seaside", albedo="start_banner_seaside.png", roughness=0.38, double_sided=True),
+        "MAT_BbResort": pk.make_pbr_mat("MAT_BbResort", albedo="billboard_seaside_resort.png", roughness=0.34, coat=0.4),
+        "MAT_BbSurf": pk.make_pbr_mat("MAT_BbSurf", albedo="billboard_seaside_surf.png", roughness=0.34, coat=0.4),
+        "MAT_Steel": pk.make_pbr_mat("MAT_Steel_White", color=(0.97, 0.98, 0.99), roughness=0.28, metallic=0.25, coat=0.5),
+        "MAT_Coral": pk.make_pbr_mat("MAT_CoralAccent", color=(0.99, 0.36, 0.28), roughness=0.34, coat=0.45),
+        "MAT_Yellow": pk.make_pbr_mat("MAT_YellowAccent", color=(1.0, 0.82, 0.18), roughness=0.30, coat=0.45),
+        "MAT_Teal": pk.make_pbr_mat("MAT_TealAccent", color=(0.14, 0.74, 0.84), roughness=0.30, coat=0.45),
+        "MAT_Pink": pk.make_pbr_mat("MAT_PinkAccent", color=(0.98, 0.38, 0.66), roughness=0.38, coat=0.35),
+        "MAT_Foliage": pk.make_pbr_mat("MAT_Foliage_Seaside", color=(0.20, 0.68, 0.28), roughness=0.66),
+        "MAT_Foam": pk.make_pbr_mat("MAT_Foam_Seaside", color=(0.96, 0.99, 1.0), roughness=0.42),
+        "MAT_CopperDome": pk.make_pbr_mat("MAT_CopperDome", color=(0.24, 0.74, 0.66), roughness=0.34, metallic=0.35, coat=0.5),
+        "MAT_Glass": pk.make_pbr_mat("MAT_Glass_Seaside", color=(0.10, 0.34, 0.52), roughness=0.08, metallic=0.45, coat=1.0),
+        "MAT_WarmBulb": pk.make_pbr_mat("MAT_WarmBulb", color=(1.0, 0.96, 0.78), emission=(1.0, 0.88, 0.50), emission_strength=3.0, roughness=0.12),
         "MAT_BoostPad": pk.make_boost_pad_mat(),
         "MAT_Ramp": pk.make_pbr_mat("MAT_Ramp", color=(1.0, 0.74, 0.14), emission=(1.0, 0.62, 0.10), emission_strength=0.65, roughness=0.28, coat=0.5),
         "MAT_Water": pk.make_water_surface_mat("MAT_Water_Seaside"),
@@ -470,37 +477,56 @@ def _add_strip(
 
 
 def _add_start_arch(g: pk.PbrGeo, st: dict, theme: str) -> None:
-    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 1.15
+    hw = st["road_width"] * 0.5 + st["shoulder_width"] + (2.40 if theme == "seaside" else 1.35)
     rh = _flat_right(st)
     tf = _flat_tangent(st)
     p = st["pos_b"]
     rz = _face_dir(tf.x, tf.y)
-    # Two chunky sculpted gantry towers
+    # Two grand gantry towers
     for side in (-1.0, 1.0):
         base = p + rh * (side * hw)
         if theme == "seaside":
-            g.tube([base + Vector((0, 0, -0.5)), base + Vector((0, 0, 8.8))], [0.68, 0.52], 12, "MAT_Steel")
-            g.sphere(base + Vector((0, 0, 9.1)), 0.65, 0.65, 0.65, "MAT_Coral", segs=12, rings=8)
-            g.tube([base + Vector((0, 0, 1.0)), base + Vector((0, 0, 1.5))], 0.70, 12, "MAT_Teal")
+            # Sculpted Mediterranean resort clock-tower gantry pylons!
+            g.beveled_box(base + Vector((0, 0, -0.4)), (1.45, 1.45, 1.45), "MAT_StoneWall", bevel=0.12, rot_z=rz, uv_scale=0.35)
+            g.beveled_box(base + Vector((0, 0, 1.15)), (1.58, 1.58, 0.22), "MAT_PlasterCream", bevel=0.06, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 5.2)), (1.15, 1.15, 4.1), "MAT_PlasterCream", bevel=0.08, rot_z=rz)
+            # Decorative coral/teal recessed side panels & arched clock face medallion
+            g.beveled_box(base + Vector((0, 0, 5.2)) + tf * 1.14, (0.72, 0.08, 2.8), "MAT_Teal", bevel=0.04, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 5.2)) - tf * 1.14, (0.72, 0.08, 2.8), "MAT_Teal", bevel=0.04, rot_z=rz)
+            g.beveled_box(base + Vector((0, 0, 9.45)), (1.42, 1.42, 0.28), "MAT_StoneWall", bevel=0.08, rot_z=rz)
+            g.revolve_z([(1.52, 9.72), (1.05, 10.65), (0.38, 11.45), (0.06, 11.75)], 8, "MAT_CopperDome", center=(base.x, base.y, base.z), cap_bottom=True)
+            g.tube([base + Vector((0, 0, 11.7)), base + Vector((0, 0, 13.0))], 0.06, 6, "MAT_Yellow")
+            g.tri(base + Vector((0, 0, 12.95)), base + rh * (side * 1.25) + Vector((0, 0, 12.68)), base + Vector((0, 0, 12.35)), "MAT_Coral")
         else:
             g.beveled_box(base + Vector((0, 0, 4.4)), (0.68, 0.85, 4.8), "MAT_Steel", bevel=0.14, rot_z=rz)
             g.beveled_box(base + Vector((0, 0, 4.5)) - rh * (side * 0.65), (0.12, 0.14, 4.4), "MAT_NeonCyan", bevel=0.04, rot_z=rz)
             g.beveled_box(base + Vector((0, 0, 9.3)), (0.85, 0.95, 0.35), "MAT_NeonPink", bevel=0.08, rot_z=rz)
 
-    # Overhead banner beam displaying our bespoke AI checkered/neon arch texture!
-    c = p + Vector((0, 0, 7.6))
-    half_h = 2.0
-    th = 0.42
+    # Overhead banner beam displaying our bespoke checkered/neon arch texture!
+    half_h = 2.05
+    th = 0.56
+    z_mid = 7.75
     L = p + rh * (-hw)
     R = p + rh * hw
-    g.quad(L + Vector((0, 0, 7.6 - half_h)) + tf * th, R + Vector((0, 0, 7.6 - half_h)) + tf * th,
-           R + Vector((0, 0, 7.6 + half_h)) + tf * th, L + Vector((0, 0, 7.6 + half_h)) + tf * th,
+    if theme == "seaside":
+        # Thick cream-stone sculpted fascia casing behind banner
+        g.beveled_box(p + Vector((0, 0, z_mid)), (hw - 0.8, th * 0.9, half_h + 0.25), "MAT_PlasterCream", bevel=0.12, rot_z=rz)
+        g.beveled_box(p + Vector((0, 0, z_mid + half_h + 0.36)), (hw - 0.6, th + 0.24, 0.22), "MAT_Coral", bevel=0.08, rot_z=rz)
+        g.beveled_box(p + Vector((0, 0, z_mid - half_h - 0.28)), (hw - 0.6, th + 0.18, 0.18), "MAT_Teal", bevel=0.06, rot_z=rz)
+        # Crown bunting flags across the top of the gantry beam!
+        for fi in range(11):
+            t_f = -0.78 + fi * (1.56 / 10.0)
+            fp = p + rh * (t_f * hw) + Vector((0, 0, z_mid + half_h + 0.62))
+            fm = ("MAT_Coral", "MAT_Yellow", "MAT_Teal", "MAT_Pink")[fi % 4]
+            g.tube([fp, fp + Vector((0, 0, 1.35))], 0.045, 5, "MAT_Steel")
+            g.tri(fp + Vector((0, 0, 1.32)), fp + rh * 0.72 + Vector((0, 0, 1.06)), fp + Vector((0, 0, 0.78)), fm)
+    g.quad(L + Vector((0, 0, z_mid - half_h)) + tf * th, R + Vector((0, 0, z_mid - half_h)) + tf * th,
+           R + Vector((0, 0, z_mid + half_h)) + tf * th, L + Vector((0, 0, z_mid + half_h)) + tf * th,
            "MAT_StartBanner", [(0, 0), (1, 0), (1, 1), (0, 1)])
-    g.quad(R + Vector((0, 0, 7.6 - half_h)) - tf * th, L + Vector((0, 0, 7.6 - half_h)) - tf * th,
-           L + Vector((0, 0, 7.6 + half_h)) - tf * th, R + Vector((0, 0, 7.6 + half_h)) - tf * th,
+    g.quad(R + Vector((0, 0, z_mid - half_h)) - tf * th, L + Vector((0, 0, z_mid - half_h)) - tf * th,
+           L + Vector((0, 0, z_mid + half_h)) - tf * th, R + Vector((0, 0, z_mid + half_h)) - tf * th,
            "MAT_StartBanner", [(0, 0), (1, 0), (1, 1), (0, 1)])
-    # Top/bottom frame trim
-    for z in (7.6 - half_h - 0.16, 7.6 + half_h + 0.16):
+    for z in (z_mid - half_h - 0.18, z_mid + half_h + 0.18):
         g.tube([L + Vector((0, 0, z)), R + Vector((0, 0, z))], 0.24, 10, "MAT_Yellow" if theme == "seaside" else "MAT_NeonCyan")
     # Crisp checkered finish stripe painted flat on the road surface (lift 0.045 m)
     for col_i in range(10):
@@ -547,89 +573,307 @@ def _add_boost_and_ramps(g: pk.PbrGeo, plan: dict) -> None:
 # ===========================================================================
 
 
-def _add_villa(g: pk.PbrGeo, pos: Vector, rot_z: float, w: float, d: float, h: float, awning_mat: str) -> None:
-    """Mediterranean resort villa using AI arched-window/flowerbox facade texture."""
-    # Stone plinth + textured stucco walls + terracotta hip roof + shop awning!
-    g.beveled_box(pos + Vector((0, 0, 0.35)), (w * 0.53, d * 0.53, 0.35), "MAT_Concrete", bevel=0.06, rot_z=rot_z)
-    g.box(pos + Vector((0, 0, 0.7 + h * 0.5)), (w * 0.5, d * 0.5, h * 0.5), "MAT_PlasterCream",
-          side_mat="MAT_VillaFacade", top_mat="MAT_PlasterCream", side_uvs_fit=True, rot_z=rot_z)
-    # Terracotta hip roof overhang
-    rx = w * 0.58
-    ry = d * 0.58
-    z0 = 0.7 + h
+def _add_bush_cluster(g: pk.PbrGeo, pos: Vector, scale: float = 1.0, *, with_flowers: bool = True, flower_mat: str = "MAT_Pink") -> None:
+    """Lush stylized coastal shrub & bougainvillea bush cluster."""
+    offsets = ((0.0, 0.0, 0.58, 0.85, 0.78, 0.62), (0.62, 0.28, 0.42, 0.62, 0.56, 0.48), (-0.56, 0.34, 0.38, 0.58, 0.52, 0.45))
+    for ox, oy, oz, rx, ry, rz in offsets:
+        g.sphere(pos + Vector((ox * scale, oy * scale, oz * scale)), rx * scale, ry * scale, rz * scale, "MAT_Foliage", segs=8, rings=6)
+    if with_flowers:
+        for fx, fy, fz in ((0.18, -0.52, 0.78), (-0.42, -0.18, 0.68), (0.66, 0.02, 0.66), (-0.12, 0.48, 0.88)):
+            g.sphere(pos + Vector((fx * scale, fy * scale, fz * scale)), 0.22 * scale, 0.22 * scale, 0.18 * scale, flower_mat, segs=6, rings=4)
+
+
+def _add_cypress(g: pk.PbrGeo, pos: Vector, h: float = 7.5, r: float = 0.82) -> None:
+    """Classic slender sunlit Mediterranean Italian cypress silhouette."""
+    g.tube([pos + Vector((0, 0, -0.5)), pos + Vector((0, 0, 1.4))], r * 0.22, 6, "MAT_Wood")
+    g.revolve_z(
+        [(r * 0.45, 1.1), (r * 0.85, h * 0.28), (r * 0.72, h * 0.56), (r * 0.38, h * 0.82), (0.08, h)],
+        8, "MAT_Foliage", center=(pos.x, pos.y, pos.z), cap_bottom=True, cap_top=True,
+    )
+
+
+def _add_villa(
+    g: pk.PbrGeo,
+    pos: Vector,
+    rot_z: float,
+    w: float,
+    d: float,
+    h: float,
+    awning_mat: str,
+    *,
+    facade_mat: str = "MAT_VillaCoral",
+    has_shopfront: bool = False,
+    has_chimney: bool = False,
+    foundation_drop: float = 3.2,
+    roof_style: str = "hip",
+) -> None:
+    """Sculpted Mediterranean resort villa with stone plinth, shopfront arcade,
+    3D balcony ledges, pastel arched-window facade, awning & terracotta tile roof."""
     czr, szr = math.cos(rot_z), math.sin(rot_z)
 
     def _p(x, y, z):
         return pos + Vector((x * czr - y * szr, x * szr + y * czr, z))
 
-    g.quad(_p(-rx, -ry, z0), _p(rx, -ry, z0), _p(rx * 0.25, -ry * 0.15, z0 + 2.4), _p(-rx * 0.25, -ry * 0.15, z0 + 2.4), "MAT_Roof", [(0, 0), (2, 0), (1.3, 1.4), (0.7, 1.4)])
-    g.quad(_p(rx, -ry, z0), _p(rx, ry, z0), _p(rx * 0.25, ry * 0.15, z0 + 2.4), _p(rx * 0.25, -ry * 0.15, z0 + 2.4), "MAT_Roof", [(0, 0), (2, 0), (1.3, 1.4), (0.7, 1.4)])
-    g.quad(_p(rx, ry, z0), _p(-rx, ry, z0), _p(-rx * 0.25, ry * 0.15, z0 + 2.4), _p(rx * 0.25, ry * 0.15, z0 + 2.4), "MAT_Roof", [(0, 0), (2, 0), (1.3, 1.4), (0.7, 1.4)])
-    g.quad(_p(-rx, ry, z0), _p(-rx, -ry, z0), _p(-rx * 0.25, -ry * 0.15, z0 + 2.4), _p(-rx * 0.25, ry * 0.15, z0 + 2.4), "MAT_Roof", [(0, 0), (2, 0), (1.3, 1.4), (0.7, 1.4)])
-    # Charming striped front cafe awning
-    g.quad(_p(-w * 0.48, -d * 0.50, 3.2), _p(w * 0.48, -d * 0.50, 3.2),
-           _p(w * 0.48, -d * 0.50 - 2.1, 2.35), _p(-w * 0.48, -d * 0.50 - 2.1, 2.35), awning_mat, [(0, 0), (1.5, 0), (1.5, 1), (0, 1)])
-    # Porch timber deck + leaning surfboards
-    g.beveled_box(_p(0, -d * 0.5 - 1.2, 0.25), (w * 0.5, 1.3, 0.25), "MAT_Wood", bevel=0.05, rot_z=rot_z)
+    fit = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    # Deep cream limestone foundation plinth plunging well below terrain/water (never floats!)
+    plinth_top = 0.85
+    plinth_h = plinth_top + foundation_drop
+    g.box(_p(0, 0, plinth_top - plinth_h * 0.5), (w * 0.53, d * 0.53, plinth_h * 0.5), "MAT_StoneWall", rot_z=rot_z, uv_scale=0.28)
+    g.beveled_box(_p(0, 0, plinth_top + 0.08), (w * 0.56, d * 0.56, 0.14), "MAT_PlasterCream", bevel=0.04, rot_z=rot_z)
+
+    body_z0 = plinth_top + 0.16
+    if has_shopfront and h >= 6.8:
+        # Ground-floor gelato / café / surfshop 3-bay arcade!
+        shop_h = 3.45
+        g.box(_p(0, 0, body_z0 + shop_h * 0.5), (w * 0.51, d * 0.51, shop_h * 0.5), "MAT_PlasterCream",
+              side_mat="MAT_Shopfront", top_mat="MAT_PlasterCream", side_uvs_fit=True, rot_z=rot_z)
+        g.beveled_box(_p(0, 0, body_z0 + shop_h + 0.10), (w * 0.55, d * 0.55, 0.14), "MAT_PlasterCream", bevel=0.04, rot_z=rot_z)
+        upper_z0 = body_z0 + shop_h + 0.20
+        upper_h = max(3.6, h - shop_h)
+        g.box(_p(0, 0, upper_z0 + upper_h * 0.5), (w * 0.50, d * 0.50, upper_h * 0.5), "MAT_PlasterCream",
+              side_mat=facade_mat, top_mat="MAT_PlasterCream", side_uvs_fit=True, rot_z=rot_z)
+        z_top = upper_z0 + upper_h
+        # Sculpted front awning above ground-floor shop bay
+        aw_z = body_z0 + 3.22
+        g.quad(_p(-w * 0.50, -d * 0.51, aw_z), _p(w * 0.50, -d * 0.51, aw_z),
+               _p(w * 0.50, -d * 0.51 - 2.35, aw_z - 0.92), _p(-w * 0.50, -d * 0.51 - 2.35, aw_z - 0.92), awning_mat, [(0, 0), (1.6, 0), (1.6, 1), (0, 1)])
+        g.quad(_p(w * 0.50, -d * 0.51 - 2.35, aw_z - 0.92), _p(-w * 0.50, -d * 0.51 - 2.35, aw_z - 0.92),
+               _p(-w * 0.50, -d * 0.51 - 2.35, aw_z - 1.18), _p(w * 0.50, -d * 0.51 - 2.35, aw_z - 1.18), awning_mat, [(0, 0.8), (1.6, 0.8), (1.6, 1.0), (0, 1.0)])
+        # Cute front wooden pergola posts supporting café awning
+        for sx in (-w * 0.45, w * 0.45):
+            g.tube([_p(sx, -d * 0.51 - 2.20, 0.2), _p(sx, -d * 0.51 - 2.20, aw_z - 1.0)], 0.11, 6, "MAT_Steel")
+        # Extruded decorative 3D balcony slab on upper front floor
+        g.beveled_box(_p(0, -d * 0.53 - 0.42, upper_z0 + 0.14), (w * 0.36, 0.48, 0.14), "MAT_PlasterCream", bevel=0.04, rot_z=rot_z)
+        g.tube([_p(-w * 0.34, -d * 0.53 - 0.82, upper_z0 + 0.98), _p(w * 0.34, -d * 0.53 - 0.82, upper_z0 + 0.98)], 0.06, 6, "MAT_Steel")
+        for bx in (-w * 0.32, 0.0, w * 0.32):
+            g.tube([_p(bx, -d * 0.53 - 0.82, upper_z0 + 0.22), _p(bx, -d * 0.53 - 0.82, upper_z0 + 0.98)], 0.05, 6, "MAT_Steel")
+        # Small colorful flower boxes on the upper balcony
+        g.beveled_box(_p(0, -d * 0.53 - 0.72, upper_z0 + 0.38), (w * 0.24, 0.18, 0.16), "MAT_Coral", bevel=0.03, rot_z=rot_z)
+        g.sphere(_p(-w * 0.12, -d * 0.53 - 0.72, upper_z0 + 0.62), 0.34, 0.26, 0.24, "MAT_Foliage", segs=7, rings=5)
+        g.sphere(_p(w * 0.12, -d * 0.53 - 0.72, upper_z0 + 0.64), 0.34, 0.26, 0.24, "MAT_Pink", segs=7, rings=5)
+    else:
+        g.box(_p(0, 0, body_z0 + h * 0.5), (w * 0.50, d * 0.50, h * 0.5), "MAT_PlasterCream",
+              side_mat=facade_mat, top_mat="MAT_PlasterCream", side_uvs_fit=True, rot_z=rot_z)
+        z_top = body_z0 + h
+        g.quad(_p(-w * 0.48, -d * 0.50, body_z0 + 3.1), _p(w * 0.48, -d * 0.50, body_z0 + 3.1),
+               _p(w * 0.48, -d * 0.50 - 2.0, body_z0 + 2.25), _p(-w * 0.48, -d * 0.50 - 2.0, body_z0 + 2.25), awning_mat, [(0, 0), (1.5, 0), (1.5, 1), (0, 1)])
+
+    # Cream eaves cornice band
+    g.beveled_box(_p(0, 0, z_top + 0.14), (w * 0.55, d * 0.55, 0.20), "MAT_PlasterCream", bevel=0.05, rot_z=rot_z)
+    rx, ry = w * 0.59, d * 0.59
+    z0 = z_top + 0.24
+    rh_peak = 2.75 if roof_style == "hip" else 3.15
+    if roof_style == "gable":
+        g.quad(_p(-rx, -ry, z0), _p(rx, -ry, z0), _p(rx, 0.0, z0 + rh_peak), _p(-rx, 0.0, z0 + rh_peak), "MAT_Roof", [(0, 0), (2.2, 0), (2.2, 1.5), (0, 1.5)])
+        g.quad(_p(rx, ry, z0), _p(-rx, ry, z0), _p(-rx, 0.0, z0 + rh_peak), _p(rx, 0.0, z0 + rh_peak), "MAT_Roof", [(0, 0), (2.2, 0), (2.2, 1.5), (0, 1.5)])
+        g.tri(_p(-w * 0.50, -d * 0.50, z0), _p(-w * 0.50, 0.0, z0 + rh_peak), _p(-w * 0.50, d * 0.50, z0), "MAT_PlasterCream")
+        g.tri(_p(w * 0.50, d * 0.50, z0), _p(w * 0.50, 0.0, z0 + rh_peak), _p(w * 0.50, -d * 0.50, z0), "MAT_PlasterCream")
+    else:
+        g.quad(_p(-rx, -ry, z0), _p(rx, -ry, z0), _p(rx * 0.28, -ry * 0.14, z0 + rh_peak), _p(-rx * 0.28, -ry * 0.14, z0 + rh_peak), "MAT_Roof", [(0, 0), (2.2, 0), (1.4, 1.5), (0.8, 1.5)])
+        g.quad(_p(rx, -ry, z0), _p(rx, ry, z0), _p(rx * 0.28, ry * 0.14, z0 + rh_peak), _p(rx * 0.28, -ry * 0.14, z0 + rh_peak), "MAT_Roof", [(0, 0), (2.2, 0), (1.4, 1.5), (0.8, 1.5)])
+        g.quad(_p(rx, ry, z0), _p(-rx, ry, z0), _p(-rx * 0.28, ry * 0.14, z0 + rh_peak), _p(rx * 0.28, ry * 0.14, z0 + rh_peak), "MAT_Roof", [(0, 0), (2.2, 0), (1.4, 1.5), (0.8, 1.5)])
+        g.quad(_p(-rx, ry, z0), _p(-rx, -ry, z0), _p(-rx * 0.28, -ry * 0.14, z0 + rh_peak), _p(-rx * 0.28, ry * 0.14, z0 + rh_peak), "MAT_Roof", [(0, 0), (2.2, 0), (1.4, 1.5), (0.8, 1.5)])
+    if has_chimney:
+        g.beveled_box(_p(w * 0.22, d * 0.12, z0 + rh_peak * 0.85), (0.48, 0.48, 1.15), "MAT_PlasterCream", bevel=0.05, rot_z=rot_z)
+        g.beveled_box(_p(w * 0.22, d * 0.12, z0 + rh_peak * 0.85 + 1.22), (0.62, 0.62, 0.14), "MAT_Coral", bevel=0.04, rot_z=rot_z)
+    # Cozy timber front deck terrace + pair of colorful potted plants
+    g.beveled_box(_p(0, -d * 0.50 - 1.5, plinth_top - 0.12), (w * 0.52, 1.55, 0.20), "MAT_Wood", bevel=0.05, rot_z=rot_z, uv_scale=0.35)
+    for sx in (-w * 0.38, w * 0.38):
+        g.revolve_z([(0.32, 0.0), (0.42, 0.58)], 8, "MAT_Coral", center=_p(sx, -d * 0.52 - 0.55, plinth_top + 0.06), cap_bottom=True, cap_top=True)
+        g.sphere(_p(sx, -d * 0.52 - 0.55, plinth_top + 0.82), 0.44, 0.44, 0.42, "MAT_Foliage", segs=7, rings=5)
+
+
+def _add_cafe_table(g: pk.PbrGeo, pos: Vector, mat_umbrella: str) -> None:
+    """Charming outdoor café bistro table with mini striped parasol & 2 stools."""
+    g.tube([pos + Vector((0, 0, 0.0)), pos + Vector((0, 0, 0.90))], 0.08, 6, "MAT_Steel")
+    g.revolve_z([(0.72, 0.88), (0.72, 0.98)], 10, "MAT_PlasterCream", center=(pos.x, pos.y, pos.z), cap_bottom=True, cap_top=True)
+    g.tube([pos + Vector((0, 0, 0.92)), pos + Vector((0, 0, 2.55))], 0.048, 6, "MAT_Wood")
+    g.revolve_z([(0.05, 2.66), (0.85, 2.40), (1.38, 2.12)], 10, mat_umbrella, center=(pos.x, pos.y, pos.z), explicit_uv=True, u_repeat=1.0)
+    for sx in (-0.98, 0.98):
+        g.tube([pos + Vector((sx, 0, 0.0)), pos + Vector((sx, 0, 0.52))], 0.09, 6, "MAT_Teal")
+        g.sphere(pos + Vector((sx, 0, 0.56)), 0.24, 0.24, 0.08, "MAT_Coral", segs=8, rings=5)
 
 
 def _add_ferris_wheel(g: pk.PbrGeo, center: Vector, rot_z: float) -> None:
-    """Iconic colorful coastal Ferris wheel towering behind the boardwalk bay!"""
-    R = 18.0
+    """Iconic colorful coastal Carnival Ferris wheel with octagonal pier plaza & ticket kiosk!"""
+    R = 19.5
     czr, szr = math.cos(rot_z), math.sin(rot_z)
 
     def _p(x, y, z):
         return center + Vector((x * czr - y * szr, x * szr + y * czr, z))
 
-    hub_z = R + 5.5
-    # Twin white A-frame support legs
-    for sx in (-3.2, 3.2):
-        g.tube([_p(sx, -11.5, 0.0), _p(sx, 0.0, hub_z)], 0.72, 10, "MAT_Steel")
-        g.tube([_p(sx, 11.5, 0.0), _p(sx, 0.0, hub_z)], 0.72, 10, "MAT_Steel")
-    g.tube([_p(-4.2, 0, hub_z), _p(4.2, 0, hub_z)], 1.25, 14, "MAT_Coral")
-    # Dual outer glowing wheel rims
-    n_gond = 14
-    for sx in (-1.8, 1.8):
-        rim = [_p(sx, math.cos(2 * math.pi * i / 28) * R, hub_z + math.sin(2 * math.pi * i / 28) * R) for i in range(28)]
-        g.tube(rim, 0.42, 8, "MAT_Steel", closed=True)
+    # Sculpted octagonal timber-and-stone carnival deck base dipping deep below water!
+    g.revolve_z([(16.8, -2.5), (16.4, 1.35)], 12, "MAT_StoneWall", center=(center.x, center.y, center.z), cap_top=True, uv_scale=0.14)
+    g.revolve_z([(15.4, 1.35), (15.4, 1.62)], 12, "MAT_Wood", center=(center.x, center.y, center.z), cap_top=True, uv_scale=0.18)
+    # Striped ticket booth kiosk in front of the wheel plaza
+    tb = _p(-10.5, -5.5, 1.6)
+    g.beveled_box(tb + Vector((0, 0, 1.85)), (2.4, 1.8, 1.85), "MAT_PlasterCream", bevel=0.08, rot_z=rot_z)
+    g.beveled_box(tb + Vector((0, 0, 1.95)), (2.0, 1.88, 0.85), "MAT_Glass", bevel=0.04, rot_z=rot_z)
+    g.revolve_z([(3.6, 3.65), (1.8, 4.75), (0.12, 5.45)], 8, "MAT_AwningCoral", center=(tb.x, tb.y, tb.z), cap_bottom=True, explicit_uv=True, u_repeat=1.5)
+    g.sphere(tb + Vector((0, 0, 5.65)), 0.34, 0.34, 0.34, "MAT_Yellow", segs=8, rings=6)
+
+    hub_z = R + 7.2
+    # Heavy sculpted white-and-teal twin A-frame support legs + horizontal cross-braces
+    for sx in (-3.6, 3.6):
+        g.tube([_p(sx, -12.6, 1.2), _p(sx, 0.0, hub_z)], [0.95, 0.68], 10, "MAT_Steel")
+        g.tube([_p(sx, 12.6, 1.2), _p(sx, 0.0, hub_z)], [0.95, 0.68], 10, "MAT_Steel")
+        for fz in (0.35, 0.68):
+            yb = 12.6 * (1.0 - fz)
+            zz = 1.2 + (hub_z - 1.2) * fz
+            g.tube([_p(sx, -yb, zz), _p(sx, yb, zz)], 0.36, 8, "MAT_Teal")
+    g.tube([_p(-4.8, 0, hub_z), _p(4.8, 0, hub_z)], 1.45, 12, "MAT_Coral")
+    # Decorative sunburst hub medallion on both sides!
+    for sx in (-4.9, 4.9):
+        g.sphere(_p(sx, 0, hub_z), 0.65, 2.55, 2.55, "MAT_Yellow", segs=12, rings=8)
+        g.sphere(_p(sx + (0.45 if sx > 0 else -0.45), 0, hub_z), 0.38, 1.15, 1.15, "MAT_WarmBulb", segs=10, rings=6)
+
+    # Dual concentric glowing rims + 16 truss spokes + colorful enclosed carnival gondolas!
+    n_gond = 16
+    for sx in (-2.05, 2.05):
+        rim_out = [_p(sx, math.cos(2 * math.pi * i / 32) * R, hub_z + math.sin(2 * math.pi * i / 32) * R) for i in range(32)]
+        rim_in = [_p(sx, math.cos(2 * math.pi * i / 32) * (R * 0.72), hub_z + math.sin(2 * math.pi * i / 32) * (R * 0.72)) for i in range(32)]
+        g.tube(rim_out, 0.46, 8, "MAT_Steel", closed=True)
+        g.tube(rim_in, 0.28, 6, "MAT_Teal", closed=True)
     gond_mats = ("MAT_Coral", "MAT_Yellow", "MAT_Teal", "MAT_Pink")
     for i in range(n_gond):
         a = 2.0 * math.pi * i / n_gond
         ry, rz = math.cos(a) * R, hub_z + math.sin(a) * R
-        g.tube([_p(-1.8, 0, hub_z), _p(-1.8, ry, rz)], 0.16, 6, "MAT_Steel")
-        g.tube([_p(1.8, 0, hub_z), _p(1.8, ry, rz)], 0.16, 6, "MAT_Steel")
-        g.tube([_p(-1.8, ry, rz), _p(1.8, ry, rz)], 0.18, 6, "MAT_WarmBulb")
+        g.tube([_p(-2.05, 0, hub_z), _p(-2.05, ry, rz)], 0.18, 6, "MAT_Steel")
+        g.tube([_p(2.05, 0, hub_z), _p(2.05, ry, rz)], 0.18, 6, "MAT_Steel")
+        g.tube([_p(-2.05, ry, rz), _p(2.05, ry, rz)], 0.22, 6, "MAT_WarmBulb")
         gm = gond_mats[i % len(gond_mats)]
-        g.sphere(_p(0.0, ry, rz - 1.55), 1.35, 1.25, 1.35, gm, segs=10, rings=8)
-        g.sphere(_p(0.0, ry, rz - 0.55), 0.75, 0.75, 0.35, "MAT_Steel", segs=8, rings=5)
+        g.sphere(_p(0.0, ry, rz - 1.65), 1.52, 1.38, 1.30, gm, segs=10, rings=7)
+        g.sphere(_p(0.0, ry, rz - 1.48), 1.56, 1.15, 0.50, "MAT_Glass", segs=10, rings=5)
+        g.revolve_z([(1.48, -0.78), (0.35, -0.25)], 8, "MAT_PlasterCream", center=_p(0.0, ry, rz), cap_bottom=True)
 
 
 def _add_pier_and_gazebo(g: pk.PbrGeo, base: Vector, dir_xy: Vector) -> None:
-    """Real timber boardwalk pier + charming striped coastal gazebo pavilion."""
+    """Grand carnival boardwalk pier with arched gate, market kiosks, bollards & dome gazebo!"""
     fwd = Vector((dir_xy.x, dir_xy.y, 0.0)).normalized()
     right = Vector((-fwd.y, fwd.x, 0.0))
     rz = _face_dir(fwd.x, fwd.y)
-    # Pier timber planks extending over the bay
-    length = 30.0
+    length = 34.0
     center = base + fwd * (length * 0.5)
-    g.beveled_box(center + Vector((0, 0, 2.0)), (4.8, length * 0.5, 0.35), "MAT_Wood", bevel=0.06, rot_z=rz)
-    for k in range(0, 32, 6):
+    # Wide honey-wood plank deck + structural cross-beams + deep timber pilings with foam collars!
+    g.beveled_box(center + Vector((0, 0, 2.05)), (5.8, length * 0.5, 0.38), "MAT_Wood", bevel=0.06, rot_z=rz, uv_scale=0.18)
+    g.beveled_box(center + Vector((0, 0, 1.58)), (5.4, length * 0.5, 0.28), "MAT_StoneWall", bevel=0.05, rot_z=rz, uv_scale=0.2)
+    for k in range(2, 36, 6):
         p = base + fwd * k
-        for s in (-4.0, 4.0):
-            g.tube([p + right * s + Vector((0, 0, -2.0)), p + right * s + Vector((0, 0, 3.2))], 0.28, 8, "MAT_Wood")
-    # Side railings
-    for s in (-4.3, 4.3):
-        g.tube([base + right * s + Vector((0, 0, 3.1)), base + fwd * length + right * s + Vector((0, 0, 3.1))], 0.10, 6, "MAT_Steel")
-    # Open octagonal gazebo pavilion at pier head!
-    end = base + fwd * (length + 2.5)
-    g.revolve_z([(7.8, -1.5), (8.2, 2.35)], 8, "MAT_Wood", center=(end.x, end.y, 0), cap_top=True)
+        for s in (-4.8, 4.8):
+            g.tube([p + right * s + Vector((0, 0, -2.2)), p + right * s + Vector((0, 0, 3.25))], 0.34, 8, "MAT_Wood")
+            g.sphere(p + right * s + Vector((0, 0, 3.32)), 0.40, 0.40, 0.22, "MAT_Teal", segs=8, rings=5)
+            g.revolve_z([(0.72, 0.04), (0.36, 0.14)], 8, "MAT_Foam", center=(p.x + right.x * s, p.y + right.y * s, SEA_LEVEL), cap_top=True)
+    # Side white railings
+    for s in (-5.2, 5.2):
+        g.tube([base + right * s + Vector((0, 0, 3.10)), base + fwd * length + right * s + Vector((0, 0, 3.10))], 0.11, 6, "MAT_Steel")
+        g.tube([base + right * s + Vector((0, 0, 2.68)), base + fwd * length + right * s + Vector((0, 0, 2.68))], 0.08, 6, "MAT_Steel")
+    # Cute arched pier entrance portal near base
+    ent = base + fwd * 3.5
+    for s in (-4.6, 4.6):
+        g.beveled_box(ent + right * s + Vector((0, 0, 4.2)), (0.48, 0.48, 2.15), "MAT_PlasterCream", bevel=0.06, rot_z=rz)
+        g.sphere(ent + right * s + Vector((0, 0, 6.55)), 0.42, 0.42, 0.42, "MAT_WarmBulb", segs=8, rings=6)
+    g.tube([ent + right * (-4.6) + Vector((0, 0, 6.2)), ent + Vector((0, 0, 7.6)), ent + right * 4.6 + Vector((0, 0, 6.2))], 0.28, 8, "MAT_Teal")
+    # Two charming striped harbor kiosk booths mid-pier!
+    for k_d, side, am in ((13.5, -3.3, "MAT_AwningCoral"), (22.5, 3.3, "MAT_AwningTeal")):
+        kp = base + fwd * k_d + right * side
+        g.beveled_box(kp + Vector((0, 0, 3.15)), (1.55, 2.15, 0.85), "MAT_PlasterCream", bevel=0.06, rot_z=rz)
+        g.beveled_box(kp + Vector((0, 0, 4.02)), (1.72, 2.30, 0.14), "MAT_Wood", bevel=0.04, rot_z=rz)
+        for sx in (-1.35, 1.35):
+            for sy in (-1.9, 1.9):
+                g.tube([kp + right * sx + fwd * sy + Vector((0, 0, 3.9)), kp + right * sx + fwd * sy + Vector((0, 0, 5.5))], 0.08, 6, "MAT_Steel")
+        g.revolve_z([(2.95, 5.38), (1.40, 6.32), (0.14, 6.95)], 4, am, center=(kp.x, kp.y, kp.z), cap_bottom=True, explicit_uv=True, u_repeat=2.0)
+
+    # Grand octagonal dome gazebo pavilion at pier head!
+    end = base + fwd * (length + 4.0)
+    g.revolve_z([(9.4, -2.2), (9.8, 2.45)], 10, "MAT_StoneWall", center=(end.x, end.y, 0), cap_top=True, uv_scale=0.16)
+    g.revolve_z([(8.9, 2.45), (8.9, 2.68)], 10, "MAT_Wood", center=(end.x, end.y, 0), cap_top=True, uv_scale=0.18)
+    g.revolve_z([(11.6, SEA_LEVEL + 0.04), (9.9, SEA_LEVEL + 0.12)], 12, "MAT_Foam", center=(end.x, end.y, 0))
     for i in range(8):
         a = 2 * math.pi * i / 8
-        px, py = end.x + math.cos(a) * 6.5, end.y + math.sin(a) * 6.5
-        g.tube([(px, py, 2.3), (px, py, 6.8)], 0.22, 8, "MAT_Steel")
-    g.revolve_z([(8.4, 6.7), (4.5, 8.8), (0.3, 10.6)], 8, "MAT_AwningCoral", center=(end.x, end.y, 0), cap_bottom=True, explicit_uv=True, u_repeat=2.0)
-    g.sphere((end.x, end.y, 10.9), 0.55, 0.55, 0.65, "MAT_Yellow", segs=10, rings=8)
-    g.sphere((end.x, end.y, 5.8), 0.65, 0.65, 0.65, "MAT_WarmBulb", segs=10, rings=8)
+        px, py = end.x + math.cos(a) * 7.2, end.y + math.sin(a) * 7.2
+        g.tube([(px, py, 2.6), (px, py, 7.6)], 0.28, 8, "MAT_Steel")
+        g.beveled_box((px, py, 2.95), (0.48, 0.48, 0.35), "MAT_StoneWall", bevel=0.06)
+    g.revolve_z([(9.4, 7.45), (6.6, 9.25), (3.6, 11.2), (0.4, 12.6)], 8, "MAT_AwningCoral", center=(end.x, end.y, 0), cap_bottom=True, explicit_uv=True, u_repeat=2.0)
+    g.sphere((end.x, end.y, 13.0), 0.72, 0.72, 0.85, "MAT_Yellow", segs=10, rings=8)
+    g.sphere((end.x, end.y, 6.2), 0.88, 0.88, 0.88, "MAT_WarmBulb", segs=10, rings=8)
+
+
+def _add_marina_dock(g: pk.PbrGeo, base: Vector, dir_xy: Vector) -> None:
+    """Small wooden harbor finger dock with mooring bollards & glowing post caps."""
+    fwd = Vector((dir_xy.x, dir_xy.y, 0.0)).normalized()
+    right = Vector((-fwd.y, fwd.x, 0.0))
+    rz = _face_dir(fwd.x, fwd.y)
+    L = 19.0
+    g.beveled_box(base + fwd * (L * 0.5) + Vector((0, 0, 1.35)), (2.4, L * 0.5, 0.26), "MAT_Wood", bevel=0.05, rot_z=rz, uv_scale=0.22)
+    for k in (2.0, 9.0, 16.0):
+        for s in (-2.05, 2.05):
+            pp = base + fwd * k + right * s
+            g.tube([pp + Vector((0, 0, -2.0)), pp + Vector((0, 0, 2.55))], 0.24, 8, "MAT_Wood")
+            if k == 16.0:
+                g.sphere(pp + Vector((0, 0, 2.75)), 0.26, 0.26, 0.26, "MAT_WarmBulb", segs=8, rings=5)
+
+
+def _add_windmill(g: pk.PbrGeo, pos: Vector, rot_z: float) -> None:
+    """Charming hilltop Mediterranean whitewashed stone windmill with 4 lattice sails!"""
+    czr, szr = math.cos(rot_z), math.sin(rot_z)
+
+    def _p(x, y, z):
+        return pos + Vector((x * czr - y * szr, x * szr + y * czr, z))
+
+    g.revolve_z([(6.2, -5.0), (5.6, 1.2), (4.6, 8.5), (3.9, 13.8), (4.3, 14.3)], 12, "MAT_PlasterCream", center=(pos.x, pos.y, pos.z), cap_top=True)
+    g.revolve_z([(6.5, -5.0), (5.8, 1.5)], 12, "MAT_StoneWall", center=(pos.x, pos.y, pos.z), cap_top=True, uv_scale=0.2)
+    g.revolve_z([(4.8, 14.2), (2.6, 16.8), (0.2, 19.2)], 12, "MAT_Roof", center=(pos.x, pos.y, pos.z), cap_bottom=True, uv_scale=0.25)
+    g.sphere(_p(0, 0, 19.45), 0.45, 0.45, 0.55, "MAT_Yellow", segs=8, rings=6)
+    # Teak front door & arched lookout windows
+    g.beveled_box(_p(0, -5.25, 2.2), (1.05, 0.28, 1.45), "MAT_Wood", bevel=0.05, rot_z=rot_z)
+    for wz in (7.4, 11.2):
+        g.beveled_box(_p(0, -4.45 + (wz - 7.4) * 0.14, wz), (0.72, 0.28, 0.86), "MAT_Glass", bevel=0.04, rot_z=rot_z)
+    # Iconic 4 tilted windmill lattice sails facing -Y
+    hub = _p(0, -4.55, 13.4)
+    g.tube([_p(0, -3.5, 13.4), _p(0, -5.2, 13.4)], 0.55, 10, "MAT_Teal")
+    g.sphere(_p(0, -5.3, 13.4), 0.62, 0.42, 0.62, "MAT_Coral", segs=8, rings=6)
+    for si in range(4):
+        ang = math.radians(32.0 + si * 90.0)
+        ca, sa = math.cos(ang), math.sin(ang)
+        ux, uz = ca, sa
+        vx, vz = -sa, ca
+        tip = hub + Vector((ux * 11.2 * czr, ux * 11.2 * szr, uz * 11.2))
+        g.tube([hub, tip], 0.20, 6, "MAT_Wood")
+        s0 = hub + Vector((ux * 2.4 * czr, ux * 2.4 * szr, uz * 2.4))
+        s1 = hub + Vector((ux * 10.6 * czr, ux * 10.6 * szr, uz * 10.6))
+        lat = Vector((vx * czr, vx * szr, vz))
+        g.quad(s0 + lat * 0.25, s1 + lat * 0.25, s1 + lat * 2.05, s0 + lat * 2.05, "MAT_AwningTeal", [(0, 0), (1, 0), (1, 1), (0, 1)])
+
+
+def _add_belvedere_tower(g: pk.PbrGeo, pos: Vector) -> None:
+    """Coastal hilltop arched stone bell-tower with copper dome overlooking the bay."""
+    g.beveled_box(pos + Vector((0, 0, -2.5)), (4.6, 4.6, 3.8), "MAT_StoneWall", bevel=0.14, uv_scale=0.2)
+    g.beveled_box(pos + Vector((0, 0, 5.2)), (3.4, 3.4, 4.2), "MAT_PlasterCream", bevel=0.12)
+    for sx in (-2.4, 2.4):
+        for sy in (-2.4, 2.4):
+            g.beveled_box(pos + Vector((sx, sy, 11.2)), (0.68, 0.68, 2.2), "MAT_PlasterCream", bevel=0.06)
+    g.sphere(pos + Vector((0, 0, 10.8)), 0.72, 0.72, 0.92, "MAT_Yellow", segs=8, rings=6)
+    g.beveled_box(pos + Vector((0, 0, 13.55)), (3.55, 3.55, 0.35), "MAT_StoneWall", bevel=0.08)
+    g.revolve_z([(3.6, 13.85), (2.8, 15.8), (1.3, 17.5), (0.14, 18.4)], 10, "MAT_CopperDome", center=(pos.x, pos.y, pos.z), cap_bottom=True)
+    g.sphere(pos + Vector((0, 0, 18.65)), 0.35, 0.35, 0.35, "MAT_Yellow", segs=8, rings=6)
+
+
+def _add_beach_cabana(g: pk.PbrGeo, pos: Vector, rot_z: float, awning_mat: str) -> None:
+    """Sunny wooden surf shack / striped coastal cabana on golden beach sand."""
+    czr, szr = math.cos(rot_z), math.sin(rot_z)
+
+    def _p(x, y, z):
+        return pos + Vector((x * czr - y * szr, x * szr + y * czr, z))
+
+    g.beveled_box(_p(0, 0, -0.4), (3.4, 2.6, 1.1), "MAT_Wood", bevel=0.06, rot_z=rot_z, uv_scale=0.3)
+    for sx in (-2.8, 2.8):
+        for sy in (-2.0, 2.0):
+            g.tube([_p(sx, sy, 0.6), _p(sx, sy, 4.1)], 0.14, 6, "MAT_Steel")
+    g.beveled_box(_p(0, 0.9, 2.1), (2.9, 1.0, 1.35), "MAT_PlasterCream", bevel=0.06, rot_z=rot_z)
+    g.revolve_z([(4.6, 3.95), (2.2, 5.25), (0.2, 6.05)], 4, awning_mat, center=(pos.x, pos.y, pos.z), cap_bottom=True, explicit_uv=True, u_repeat=2.0)
+    # Two colorful surfboards propped outside cabana
+    g.sphere(_p(-2.2, -2.15, 1.8), 0.32, 0.08, 1.45, "MAT_Yellow", segs=8, rings=6)
+    g.sphere(_p(2.2, -2.15, 1.65), 0.30, 0.08, 1.32, "MAT_Teal", segs=8, rings=6)
 
 
 def _add_seaside_billboard(g: pk.PbrGeo, pos: Vector, rot_z: float, mat_name: str) -> None:
@@ -638,25 +882,101 @@ def _add_seaside_billboard(g: pk.PbrGeo, pos: Vector, rot_z: float, mat_name: st
     def _p(x, y, z):
         return pos + Vector((x * czr - y * szr, x * szr + y * czr, z))
 
-    for sx in (-4.2, 4.2):
-        g.tube([_p(sx, 0, -0.5), _p(sx, 0, 8.8)], 0.34, 10, "MAT_Wood")
-    g.beveled_box(_p(0, 0, 6.2), (5.5, 0.35, 3.15), "MAT_Wood", bevel=0.14, rot_z=rot_z)
+    for sx in (-4.4, 4.4):
+        g.beveled_box(_p(sx, 0, -0.4), (0.58, 0.58, 1.0), "MAT_StoneWall", bevel=0.06, rot_z=rot_z)
+        g.tube([_p(sx, 0, 0.4), _p(sx, 0, 9.3)], 0.36, 10, "MAT_Steel")
+        g.sphere(_p(sx, 0, 9.6), 0.42, 0.42, 0.42, "MAT_Coral", segs=8, rings=6)
+    g.beveled_box(_p(0, 0, 6.4), (5.8, 0.42, 3.25), "MAT_Wood", bevel=0.14, rot_z=rot_z)
     fit = [(0, 0), (1, 0), (1, 1), (0, 1)]
-    g.quad(_p(-5.1, -0.38, 3.35), _p(5.1, -0.38, 3.35), _p(5.1, -0.38, 9.05), _p(-5.1, -0.38, 9.05), mat_name, fit)
-    g.quad(_p(5.1, 0.38, 3.35), _p(-5.1, 0.38, 3.35), _p(-5.1, 0.38, 9.05), _p(5.1, 0.38, 9.05), mat_name, fit)
+    g.quad(_p(-5.3, -0.46, 3.50), _p(5.3, -0.46, 3.50), _p(5.3, -0.46, 9.30), _p(-5.3, -0.46, 9.30), mat_name, fit)
+    g.quad(_p(5.3, 0.46, 3.50), _p(-5.3, 0.46, 3.50), _p(-5.3, 0.46, 9.30), _p(5.3, 0.46, 9.30), mat_name, fit)
 
 
-def _add_coastal_island(g: pk.PbrGeo, cx: float, cy: float, rx: float, ry: float, h: float, seed: float) -> None:
-    segs = 20
+def _add_coastal_island(
+    g: pk.PbrGeo,
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    h: float,
+    seed: float,
+    *,
+    segs: int = 16,
+    add_foam: bool = True,
+    add_trees: bool = False,
+    add_village_specks: bool = False,
+) -> None:
+    """Sculpted sunlit Mediterranean limestone cliff island with irregular ridge
+    silhouette, bright golden sandy shore, foam collar & optional trees/village."""
+    if add_foam:
+        f_in = []
+        f_out = []
+        for s in range(segs):
+            a = 2 * math.pi * s / segs
+            wob = 1.0 + 0.22 * math.sin(3 * a + seed) + 0.14 * math.cos(5 * a - seed * 1.4) + 0.08 * math.sin(7 * a + seed * 0.7)
+            f_in.append((cx + math.cos(a) * rx * 1.02 * wob, cy + math.sin(a) * ry * 1.02 * wob, SEA_LEVEL + 0.14))
+            f_out.append((cx + math.cos(a) * rx * 1.24 * wob, cy + math.sin(a) * ry * 1.24 * wob, SEA_LEVEL + 0.05))
+        for s in range(segs):
+            s2 = (s + 1) % segs
+            g.quad(f_in[s], f_out[s], f_out[s2], f_in[s2], "MAT_Foam")
+
     rings = []
-    for lvl, (sc, z) in enumerate(((1.22, -1.5), (1.0, SEA_LEVEL + 0.15), (0.72, h * 0.55), (0.42, h * 0.90), (0.14, h))):
+    # Natural stepped coastal cliff headlands -> rounded meadow hill crests!
+    profile = ((1.14, -2.0), (1.02, SEA_LEVEL + 0.25), (0.90, h * 0.32), (0.76, h * 0.46), (0.56, h * 0.76), (0.32, h * 0.96), (0.10, h * 1.08))
+    for li, (sc, z) in enumerate(profile):
         row = []
         for s in range(segs):
             a = 2 * math.pi * s / segs
-            wob = 1.0 + 0.16 * math.sin(3 * a + seed) + 0.10 * math.cos(5 * a - seed * 1.4)
-            row.append((cx + math.cos(a) * rx * sc * wob, cy + math.sin(a) * ry * sc * wob, z))
+            wob = 1.0 + 0.20 * math.sin(3 * a + seed) + 0.13 * math.cos(5 * a - seed * 1.4) + 0.06 * math.sin(7 * a + seed * 0.7)
+            ridge_bump = (0.12 * math.sin(4 * a + seed * 2.1) * h) if li >= 4 else 0.0
+            row.append((cx + math.cos(a) * rx * sc * wob, cy + math.sin(a) * ry * sc * wob, z + ridge_bump))
         rings.append(row)
-    g.loft_rings(rings, "MAT_Grass", mats_per_band=["MAT_Sand", "MAT_Rock", "MAT_Grass", "MAT_Grass"], cap_end=True, uv_scale=0.05)
+    g.loft_rings(
+        rings,
+        "MAT_Grass",
+        mats_per_band=["MAT_Sand", "MAT_CliffRock", "MAT_CliffRock", "MAT_Grass", "MAT_Grass", "MAT_Grass"],
+        cap_end=True,
+        uv_scale=0.028,
+    )
+    if add_trees:
+        for ti in range(8):
+            ta = seed + ti * 0.82
+            rad_f = 0.20 + 0.18 * (ti % 2)
+            tx = cx + math.cos(ta) * rx * rad_f
+            ty = cy + math.sin(ta) * ry * rad_f
+            _add_cypress(g, Vector((tx, ty, h * (0.86 if rad_f < 0.3 else 0.76))), h=max(7.5, h * 0.26), r=max(0.85, rx * 0.028))
+    if add_village_specks:
+        # Distant pastel Amalfi-style hilltop village clusters on coastal headland islands!
+        colors = ("MAT_PlasterCream", "MAT_Coral", "MAT_Yellow", "MAT_Teal")
+        for vi in range(5):
+            va = seed + vi * 0.75
+            vx = cx + math.cos(va) * rx * (0.28 + 0.12 * (vi % 2))
+            vy = cy + math.sin(va) * ry * (0.28 + 0.12 * (vi % 2))
+            vz = h * (0.76 - 0.08 * (vi % 2))
+            g.beveled_box((vx, vy, vz + 2.4), (3.8, 3.2, 3.4), colors[vi % 4], bevel=0.15, rot_z=va)
+            g.revolve_z([(5.8, vz + 5.6), (0.6, vz + 8.6)], 4, "MAT_Roof", center=(vx, vy, 0.0), cap_bottom=True)
+
+
+def _add_sea_stack_arch(g: pk.PbrGeo, center: Vector, rot_z: float, span: float = 16.0, h: float = 17.0) -> None:
+    """Dramatic warm limestone natural sea-arch framing lagoon sightlines."""
+    czr, szr = math.cos(rot_z), math.sin(rot_z)
+
+    def _p(x, y, z):
+        return center + Vector((x * czr - y * szr, x * szr + y * czr, z))
+
+    pts = [_p(math.cos(math.pi * k / 10.0) * span * 0.5, math.sin(k * 0.7) * 0.9, -2.0 + math.sin(math.pi * k / 10.0) * (h + 2.0)) for k in range(11)]
+    rads = [4.6 - 1.6 * math.sin(math.pi * k / 10.0) for k in range(11)]
+    g.tube(pts, rads, 7, "MAT_CliffRock", uv_scale=0.08)
+    _add_bush_cluster(g, _p(0.0, 0.0, h - 0.6), scale=2.2, with_flowers=False)
+    for sx in (-span * 0.5, span * 0.5):
+        g.revolve_z([(6.4, SEA_LEVEL + 0.04), (4.6, SEA_LEVEL + 0.14)], 10, "MAT_Foam", center=(_p(sx, 0, 0).x, _p(sx, 0, 0).y, 0.0))
+
+
+def _add_buoy(g: pk.PbrGeo, cx: float, cy: float, color_mat: str) -> None:
+    g.revolve_z([(2.1, SEA_LEVEL + 0.03), (1.3, SEA_LEVEL + 0.10)], 10, "MAT_Foam", center=(cx, cy, 0.0))
+    g.revolve_z([(1.15, SEA_LEVEL - 0.2), (1.28, SEA_LEVEL + 0.55), (0.85, SEA_LEVEL + 0.95)], 10, color_mat, center=(cx, cy, 0.0), cap_top=True)
+    g.tube([(cx, cy, SEA_LEVEL + 0.9), (cx, cy, SEA_LEVEL + 2.55)], [0.16, 0.10], 6, "MAT_Steel")
+    g.sphere((cx, cy, SEA_LEVEL + 2.75), 0.28, 0.28, 0.28, "MAT_WarmBulb", segs=8, rings=5)
 
 
 def build_seaside(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> None:
@@ -671,7 +991,7 @@ def build_seaside(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> 
         st["hill"] = _zone(st["s"], h0, h1, 30.0, total)
         st["cw"] = _zone(st["s"], c0, c1, 22.0, total)
 
-    # 1. Asphalt track road + crisp dashed center & solid edge lines + sculpted curbs
+    # 1. Asphalt track road + crisp dashed center & solid edge lines + raised coral/cream curbs
     _add_strip(g, trk, lambda st: _pt(st, -st["road_width"] * 0.5), lambda st: _pt(st, st["road_width"] * 0.5), "MAT_Road", u_scale=0.18, v_scale=0.18)
     _add_strip(g, trk, lambda st: _pt(st, -0.14, 0.036), lambda st: _pt(st, 0.14, 0.036), "MAT_LineWhite",
                mat_fn=lambda i, _st: "MAT_LineWhite" if (i % 6) < 3 else "MAT_Road")
@@ -680,122 +1000,296 @@ def build_seaside(trk: _Track, spec: dict, mats: dict, c_visual, plan: dict) -> 
                    lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 - 0.36), 0.035),
                    lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 - 0.08), 0.035),
                    "MAT_LineWhite", flip=(sd < 0))
-        # Raised colorful coastal curbs
         _add_strip(g, trk,
                    lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5), 0.08),
-                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.55), 0.08),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.58), 0.08),
                    "MAT_CurbRed",
                    mat_fn=lambda i, _st: "MAT_CurbRed" if (i % 4) < 2 else "MAT_CurbCream",
                    flip=(sd < 0))
-        # Wood boardwalk / sandy coastal shoulder
+        # Zone-themed coastal shoulder (honey-wood boardwalk / golden sand / stone promenade!)
         _add_strip(g, trk,
-                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.55), 0.02),
+                   lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + 0.58), 0.02),
                    lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"]), 0.0),
                    "MAT_Sand",
-                   mat_fn=lambda _i, st: "MAT_Wood" if st["bw"] > 0.4 or st["cw"] > 0.4 else "MAT_Sand",
+                   mat_fn=lambda _i, st: "MAT_Wood" if st["bw"] > 0.35 else ("MAT_StoneWall" if st["cw"] > 0.35 else ("MAT_Grass" if st["hill"] > 0.45 else "MAT_Sand")),
                    u_scale=0.22, v_scale=0.22, flip=(sd < 0))
-        # Wide sweeping coastal embankments into beach / grassy hills / seawall
+        # Wide sculpted sweeping embankments down into sandy coves, lush meadows & masonry seawalls!
         _add_strip(g, trk,
                    lambda st, s=sd: _pt(st, s * (st["road_width"] * 0.5 + st["shoulder_width"]), 0.0),
-                   lambda st, s=sd: Vector((st["pos_b"].x + _flat_right(st).x * s * (st["road_width"] * 0.5 + st["shoulder_width"] + (18.0 if st["cw"] < 0.4 else 1.2)),
-                                            st["pos_b"].y + _flat_right(st).y * s * (st["road_width"] * 0.5 + st["shoulder_width"] + (18.0 if st["cw"] < 0.4 else 1.2)),
-                                            SEA_LEVEL - 0.6 if st["cw"] > 0.4 else SEA_LEVEL + 0.05)),
+                   lambda st, s=sd: Vector((
+                       st["pos_b"].x + _flat_right(st).x * s * (
+                           st["road_width"] * 0.5 + st["shoulder_width"]
+                           + (30.0 if (st["bw"] > 0.35 and s < 0) else 2.2 if st["cw"] > 0.35 else 24.0 if st["hill"] > 0.35 else 18.0)
+                       ),
+                       st["pos_b"].y + _flat_right(st).y * s * (
+                           st["road_width"] * 0.5 + st["shoulder_width"]
+                           + (30.0 if (st["bw"] > 0.35 and s < 0) else 2.2 if st["cw"] > 0.35 else 24.0 if st["hill"] > 0.35 else 18.0)
+                       ),
+                       (st["pos_b"].z - 0.15) if (st["bw"] > 0.35 and s < 0) else (SEA_LEVEL - 1.2 if st["cw"] > 0.35 else SEA_LEVEL + 0.08),
+                   )),
                    "MAT_Sand",
-                   mat_fn=lambda _i, st: "MAT_Concrete" if st["cw"] > 0.4 else ("MAT_Grass" if st["hill"] > 0.4 else "MAT_Sand"),
-                   u_scale=0.06, v_scale=0.06, flip=(sd < 0))
+                   mat_fn=lambda _i, st, s=sd: "MAT_Wood" if (st["bw"] > 0.35 and s < 0) else ("MAT_StoneWall" if st["cw"] > 0.35 else ("MAT_Grass" if st["hill"] > 0.38 else "MAT_Sand")),
+                   u_scale=0.07, v_scale=0.07, flip=(sd < 0))
+        # Outer retaining cliff backdrop skirt beneath boardwalk plaza / causeway seawall
+        _add_strip(g, trk,
+                   lambda st, s=sd: Vector((
+                       st["pos_b"].x + _flat_right(st).x * s * (st["road_width"] * 0.5 + st["shoulder_width"] + (30.0 if (st["bw"] > 0.35 and s < 0) else 2.2)),
+                       st["pos_b"].y + _flat_right(st).y * s * (st["road_width"] * 0.5 + st["shoulder_width"] + (30.0 if (st["bw"] > 0.35 and s < 0) else 2.2)),
+                       (st["pos_b"].z - 0.15) if (st["bw"] > 0.35 and s < 0) else SEA_LEVEL + 0.08,
+                   )),
+                   lambda st, s=sd: Vector((
+                       st["pos_b"].x + _flat_right(st).x * s * (st["road_width"] * 0.5 + st["shoulder_width"] + (31.5 if (st["bw"] > 0.35 and s < 0) else 4.5)),
+                       st["pos_b"].y + _flat_right(st).y * s * (st["road_width"] * 0.5 + st["shoulder_width"] + (31.5 if (st["bw"] > 0.35 and s < 0) else 4.5)),
+                       SEA_LEVEL - 1.5,
+                   )),
+                   "MAT_StoneWall",
+                   u_scale=0.08, v_scale=0.08, flip=(sd < 0))
+
+    # Crisp stone seawall balustrade parapets (strictly outside |d| >= wall + 0.58 m!)
+    for i in range(0, len(trk.stations), 3):
+        st = trk.stations[i]
+        if st["cw"] < 0.35 and st["hill"] < 0.45 and st["bw"] < 0.45:
+            continue
+        rh = _flat_right(st)
+        rz = _face_dir(st["tangent_b"].x, st["tangent_b"].y)
+        sides = (-1.0, 1.0) if st["cw"] > 0.35 else (1.0,)
+        for sd in sides:
+            d_rail = sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 0.72)
+            p_post = st["pos_b"] + rh * d_rail
+            st_next = trk.stations[(i + 3) % len(trk.stations)]
+            rh_n = _flat_right(st_next)
+            p_next = st_next["pos_b"] + rh_n * (sd * (st_next["road_width"] * 0.5 + st_next["shoulder_width"] + 0.72))
+            if st["cw"] > 0.35:
+                # Ornate cream-limestone causeway parapet + square pier caps + arched sea pier below!
+                g.tube([p_post + Vector((0, 0, 0.48)), p_next + Vector((0, 0, 0.48))], 0.24, 6, "MAT_StoneWall")
+                g.tube([p_post + Vector((0, 0, 0.96)), p_next + Vector((0, 0, 0.96))], 0.16, 6, "MAT_PlasterCream")
+                if i % 6 == 0:
+                    g.beveled_box(p_post + Vector((0, 0, 0.62)), (0.36, 0.36, 0.68), "MAT_StoneWall", bevel=0.05, rot_z=rz)
+                    g.sphere(p_post + Vector((0, 0, 1.48)), 0.20, 0.20, 0.20, "MAT_Teal" if (i % 12 == 0) else "MAT_WarmBulb", segs=8, rings=5)
+                if i % 9 == 0:
+                    # Causeway stone pier plunging into sea with foam ring (kept strictly outside |d| <= wall!)
+                    p_pier = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 1.85))
+                    pier_top = p_post.z - 0.15
+                    pier_bot = SEA_LEVEL - 1.5
+                    g.beveled_box(Vector((p_pier.x, p_pier.y, (pier_top + pier_bot) * 0.5)), (1.15, 1.25, abs(pier_top - pier_bot) * 0.5), "MAT_StoneWall", bevel=0.10, rot_z=rz, uv_scale=0.18)
+                    g.revolve_z([(2.45, SEA_LEVEL + 0.04), (1.45, SEA_LEVEL + 0.12)], 8, "MAT_Foam", center=(p_pier.x, p_pier.y, 0.0))
+            elif st["bw"] > 0.45 and sd > 0:
+                # Clean white coastal boardwalk promenade railing overlooking the turquoise lagoon!
+                g.tube([p_post + Vector((0, 0, 0.96)), p_next + Vector((0, 0, 0.96))], 0.09, 6, "MAT_Steel")
+                g.tube([p_post + Vector((0, 0, 0.52)), p_next + Vector((0, 0, 0.52))], 0.06, 6, "MAT_Steel")
+                if i % 3 == 0:
+                    g.beveled_box(p_post + Vector((0, 0, 0.52)), (0.14, 0.14, 0.54), "MAT_Steel", bevel=0.03)
+                    if i % 9 == 0:
+                        g.sphere(p_post + Vector((0, 0, 1.18)), 0.16, 0.16, 0.16, "MAT_WarmBulb", segs=8, rings=5)
+            elif st["hill"] > 0.45 and sd > 0:
+                # Low sunny limestone cliffside parapet on the inner hill overlook!
+                g.tube([p_post + Vector((0, 0, 0.52)), p_next + Vector((0, 0, 0.52))], 0.28, 6, "MAT_StoneWall")
+                g.tube([p_post + Vector((0, 0, 0.90)), p_next + Vector((0, 0, 0.90))], 0.16, 6, "MAT_PlasterCream")
 
     # 2. Vast clean ocean surface disc (`MAT_Water_Seaside` replaced by custom GLSL shader in client!)
-    R_SEA = 720.0
+    R_SEA = 740.0
     segs_sea = 64
     c_sea = g.vert((0.0, 0.0, SEA_LEVEL))
     ring = [g.vert((math.cos(2 * math.pi * i / segs_sea) * R_SEA, math.sin(2 * math.pi * i / segs_sea) * R_SEA, SEA_LEVEL)) for i in range(segs_sea)]
     for i in range(segs_sea):
         g.face((c_sea, ring[i], ring[(i + 1) % segs_sea]), "MAT_Water", [(0.5, 0.5), (0, 0), (1, 0)])
 
-    # 3. Gorgeous Lighthouse Island inside the turquoise bay!
-    _add_coastal_island(g, -48.0, -8.0, 26.0, 21.0, 5.2, 1.2)
-    lh = Vector((-50.0, -6.0, 5.0))
-    g.revolve_z([(4.8, 0.0), (4.0, 3.0), (3.1, 14.0), (2.4, 22.0), (2.9, 22.8), (2.9, 23.8)], 20, "MAT_Lighthouse", center=(lh.x, lh.y, lh.z), explicit_uv=True, v_repeat=1.5)
-    g.revolve_z([(2.1, 23.8), (2.1, 27.0)], 16, "MAT_WarmBulb", center=(lh.x, lh.y, lh.z))
-    g.revolve_z([(3.2, 27.0), (1.8, 29.2), (0.15, 30.8)], 16, "MAT_Coral", center=(lh.x, lh.y, lh.z), cap_bottom=True)
-    _add_villa(g, Vector((-39.0, -12.0, 4.4)), 0.8, 8.5, 6.2, 4.6, "MAT_AwningTeal")
+    # 3. Hero Lighthouse Island inside the turquoise bay (front-center in join.png!)
+    _add_coastal_island(g, -48.0, -8.0, 29.0, 23.0, 6.2, 1.2, segs=18, add_foam=True, add_trees=True)
+    lh = Vector((-50.0, -6.0, 5.6))
+    # Octagonal stone base plinth + red/white striped tower + corbeled gallery + lantern + copper dome!
+    g.revolve_z([(6.2, -1.8), (5.6, 1.8), (5.9, 2.2)], 12, "MAT_StoneWall", center=(lh.x, lh.y, lh.z), cap_top=True, uv_scale=0.18)
+    g.revolve_z([(4.8, 2.0), (4.1, 6.0), (3.2, 16.5), (2.5, 24.5), (3.3, 25.3), (3.5, 26.2)], 20, "MAT_Lighthouse", center=(lh.x, lh.y, lh.z), explicit_uv=True, v_repeat=1.5)
+    # Gallery walkway railing
+    for gi in range(10):
+        ga = 2 * math.pi * gi / 10
+        g.tube([lh + Vector((math.cos(ga) * 3.3, math.sin(ga) * 3.3, 26.1)), lh + Vector((math.cos(ga) * 3.3, math.sin(ga) * 3.3, 27.6))], 0.09, 6, "MAT_Steel")
+    g.tube([lh + Vector((math.cos(2 * math.pi * i / 16) * 3.3, math.sin(2 * math.pi * i / 16) * 3.3, 27.6)) for i in range(16)], 0.09, 6, "MAT_Steel", closed=True)
+    g.revolve_z([(2.2, 26.1), (2.2, 29.6)], 16, "MAT_WarmBulb", center=(lh.x, lh.y, lh.z))
+    for mi in range(6):
+        ma = 2 * math.pi * mi / 6
+        g.tube([lh + Vector((math.cos(ma) * 2.28, math.sin(ma) * 2.28, 26.1)), lh + Vector((math.cos(ma) * 2.28, math.sin(ma) * 2.28, 29.6))], 0.11, 6, "MAT_Steel")
+    g.revolve_z([(3.3, 29.6), (2.1, 32.0), (0.6, 33.4), (0.12, 34.4)], 14, "MAT_CopperDome", center=(lh.x, lh.y, lh.z), cap_bottom=True)
+    g.sphere(lh + Vector((0, 0, 34.7)), 0.42, 0.42, 0.48, "MAT_Yellow", segs=8, rings=6)
+    _add_villa(g, Vector((-38.0, -14.0, 4.9)), 0.8, 9.0, 6.4, 4.8, "MAT_AwningTeal", facade_mat="MAT_VillaBlue", has_chimney=True, foundation_drop=5.0)
+    _add_marina_dock(g, Vector((-32.0, 3.5, 0.2)), Vector((0.8, 0.6, 0.0)))
+    _add_bush_cluster(g, Vector((-44.0, -18.0, 5.2)), scale=1.8, flower_mat="MAT_Pink")
+    _add_bush_cluster(g, Vector((-57.0, 1.0, 5.0)), scale=1.6, flower_mat="MAT_Yellow")
 
-    # Extra scenic sandy cays & distant horizon mountain islands (NO flat empty horizon!)
-    _add_coastal_island(g, 38.0, 18.0, 18.0, 14.0, 3.2, 2.7)
-    _add_coastal_island(g, 15.0, 56.0, 12.0, 9.0, 2.4, 4.1)
-    for cx, cy, rx, ry, h, sd in (
-        (-360.0, 180.0, 115.0, 82.0, 58.0, 0.5),
-        (-140.0, 360.0, 130.0, 86.0, 68.0, 1.3),
-        (180.0, 340.0, 140.0, 95.0, 62.0, 2.4),
-        (370.0, 90.0, 120.0, 78.0, 54.0, 3.7),
-        (310.0, -290.0, 135.0, 92.0, 48.0, 4.5),
-        (-280.0, -320.0, 125.0, 88.0, 50.0, 5.2),
-        (-420.0, -40.0, 96.0, 76.0, 42.0, 6.1),
+    # Inner lagoon scenic cays, sea-arch & buoys (rich depth in join.png & causeway!)
+    _add_coastal_island(g, 38.0, 18.0, 20.0, 15.0, 4.8, 2.7, segs=16, add_foam=True, add_trees=True)
+    _add_belvedere_tower(g, Vector((38.0, 18.0, 3.6)))
+    _add_coastal_island(g, 14.0, 56.0, 14.0, 11.0, 2.8, 4.1, segs=14, add_foam=True)
+    _add_beach_cabana(g, Vector((14.0, 56.0, 2.1)), -0.7, "MAT_AwningCoral")
+    _add_sea_stack_arch(g, Vector((-88.0, -34.0, 0.0)), 0.62, span=19.0, h=18.0)
+    _add_sea_stack_arch(g, Vector((195.0, -24.0, 0.0)), -0.35, span=22.0, h=20.0)
+    for bx, by, bm in ((28.0, -48.0, "MAT_Coral"), (78.0, -42.0, "MAT_Yellow"), (-18.0, -56.0, "MAT_Teal"), (168.0, -68.0, "MAT_Coral")):
+        _add_buoy(g, bx, by, bm)
+
+    # 360° Sculpted Archipelago Horizon (layered warm limestone cliff headlands + villages + cypresses!)
+    for cx, cy, rx, ry, h, sd, village in (
+        (-360.0, 190.0, 128.0, 86.0, 62.0, 0.5, True),
+        (-145.0, 365.0, 140.0, 92.0, 74.0, 1.3, True),
+        (175.0, 345.0, 148.0, 98.0, 68.0, 2.4, True),
+        (375.0, 95.0, 130.0, 84.0, 58.0, 3.7, False),
+        (320.0, -295.0, 145.0, 96.0, 52.0, 4.5, True),
+        (20.0, -340.0, 125.0, 76.0, 46.0, 5.7, False),
+        (-280.0, -320.0, 135.0, 92.0, 54.0, 5.2, True),
+        (-420.0, -45.0, 108.0, 82.0, 48.0, 6.1, False),
+        (-240.0, 260.0, 84.0, 60.0, 38.0, 2.9, False),
     ):
-        _add_coastal_island(g, cx, cy, rx, ry, h, sd)
+        _add_coastal_island(g, cx, cy, rx, ry, h, sd, segs=18, add_foam=True, add_trees=True, add_village_specks=village)
 
-    # 4. Mediterranean Boardwalk Village lining start/finish & beach straights!
-    village_spots = [
-        (-1.2, -1.0, 14.5, 9.5, 7.2, 7.5, "MAT_AwningCoral"),
-        (-0.5, -1.0, 15.0, 10.5, 7.8, 9.2, "MAT_AwningTeal"),
-        (0.25, -1.0, 14.0, 9.0, 7.0, 6.8, "MAT_AwningCoral"),
-        (0.95, -1.0, 14.8, 11.0, 8.0, 10.0, "MAT_AwningTeal"),
-        (1.65, -1.0, 14.2, 8.8, 6.8, 7.0, "MAT_AwningCoral"),
-        (2.4, -1.0, 14.6, 10.0, 7.5, 8.4, "MAT_AwningTeal"),
-        (3.1, -1.0, 15.2, 9.5, 7.2, 7.2, "MAT_AwningCoral"),
-        (4.8, -1.0, 16.0, 9.0, 7.0, 7.8, "MAT_AwningTeal"),
-        (6.4, -1.0, 16.5, 10.0, 7.6, 8.5, "MAT_AwningCoral"),
-        (8.2, -1.0, 16.0, 9.5, 7.2, 7.2, "MAT_AwningTeal"),
-        (10.0, -1.0, 15.5, 10.2, 7.5, 8.2, "MAT_AwningCoral"),
-        (11.8, -1.0, 15.5, 9.0, 7.0, 6.8, "MAT_AwningTeal"),
+    # 4. Sculpted Tiered Hilltop Backdrop Ridge behind the Hill Zone & Town!
+    for k, side, extra, rx, ry, h, sd in (
+        (-1.4, -1.0, 68.0, 26.0, 22.0, 28.0, 0.7),
+        (0.1, -1.0, 72.0, 30.0, 24.0, 34.0, 1.9),
+        (1.6, -1.0, 74.0, 28.0, 24.0, 30.0, 3.1),
+        (3.4, -1.0, 58.0, 24.0, 20.0, 26.0, 4.2),
+        (4.8, -1.0, 56.0, 26.0, 22.0, 30.0, 5.1),
+        (6.1, -1.0, 60.0, 30.0, 24.0, 34.0, 0.4),
+        (7.4, -1.0, 56.0, 26.0, 22.0, 28.0, 2.2),
+        (9.2, -1.0, 58.0, 24.0, 20.0, 24.0, 3.8),
+        (11.0, -1.0, 60.0, 26.0, 22.0, 26.0, 4.9),
+    ):
+        st = trk.at_ctrl(k)
+        rh = _flat_right(st)
+        d_hill = st["road_width"] * 0.5 + st["shoulder_width"] + extra
+        _add_coastal_island(
+            g,
+            st["pos_b"].x + rh.x * side * d_hill,
+            st["pos_b"].y + rh.y * side * d_hill,
+            rx, ry, st["pos_b"].z + h, sd, segs=14, add_foam=False, add_trees=True,
+        )
+
+    # 5. Vibrant Tiered Mediterranean Resort Village (front arcade row + upper hillside row!)
+    facades = ("MAT_VillaCoral", "MAT_VillaYellow", "MAT_VillaBlue")
+    awnings = ("MAT_AwningCoral", "MAT_AwningTeal")
+    front_village = [
+        (-1.6, -1.0, 14.5, 10.0, 7.6, 8.2, True, "hip"),
+        (-0.9, -1.0, 14.8, 10.8, 8.0, 10.4, True, "gable"),
+        (-0.2, -1.0, 14.2, 9.8, 7.4, 8.8, True, "hip"),
+        (0.55, -1.0, 14.6, 11.2, 8.2, 11.0, True, "gable"),
+        (1.25, -1.0, 14.2, 9.6, 7.4, 8.6, True, "hip"),
+        (2.35, -1.0, 14.8, 10.0, 7.6, 9.2, True, "gable"),
+        (2.75, -1.0, 14.6, 10.4, 7.8, 9.8, True, "hip"),
+        (3.15, -1.0, 15.2, 9.8, 7.4, 8.0, False, "gable"),
+        (4.5, -1.0, 16.5, 9.6, 7.4, 8.6, False, "gable"),
+        (5.5, -1.0, 17.5, 10.4, 7.8, 9.6, False, "hip"),
+        (6.8, -1.0, 16.8, 10.0, 7.4, 8.4, False, "gable"),
+        (8.3, -1.0, 16.0, 10.2, 7.6, 8.8, True, "hip"),
+        (9.8, -1.0, 16.2, 9.8, 7.4, 8.0, True, "gable"),
+        (10.8, -1.0, 16.0, 10.6, 7.8, 9.2, True, "hip"),
+        (11.9, -1.0, 16.2, 9.6, 7.4, 7.8, False, "gable"),
     ]
-    for k, side, extra, w, d, h, am in village_spots:
+    for idx, (k, side, extra, w, d, h, has_shop, rstyle) in enumerate(front_village):
         st = trk.at_ctrl(k)
         rh = _flat_right(st)
         dist = st["road_width"] * 0.5 + st["shoulder_width"] + extra
-        pos = Vector((st["pos_b"].x + rh.x * side * dist, st["pos_b"].y + rh.y * side * dist, max(SEA_LEVEL + 0.1, st["pos_b"].z - 0.8)))
+        pos = Vector((st["pos_b"].x + rh.x * side * dist, st["pos_b"].y + rh.y * side * dist, max(SEA_LEVEL + 0.4, st["pos_b"].z - 0.6)))
         rot = _face_dir(-rh.x * side, -rh.y * side)
-        _add_villa(g, pos, rot, w, d, h, am)
+        _add_villa(
+            g, pos, rot, w, d, h, awnings[idx % 2],
+            facade_mat=facades[idx % 3],
+            has_shopfront=has_shop,
+            has_chimney=(idx % 2 == 0),
+            foundation_drop=4.5,
+            roof_style=rstyle,
+        )
+        # Outdoor boardwalk café tables & lush flower bushes right in front of boardwalk shops!
+        if has_shop and k < 3.0:
+            tf_c = _flat_tangent(st)
+            t_pos = st["pos_b"] + rh * (side * (st["road_width"] * 0.5 + st["shoulder_width"] + 5.2)) + tf_c * 3.0
+            _add_cafe_table(g, Vector((t_pos.x, t_pos.y, max(SEA_LEVEL + 0.6, st["pos_b"].z - 0.1))), awnings[(idx + 1) % 2])
+        b_pos = pos + _flat_tangent(st) * (w * 0.62) - rh * (side * 2.5)
+        _add_bush_cluster(g, Vector((b_pos.x, b_pos.y, pos.z + 0.4)), scale=1.35, flower_mat="MAT_Pink" if idx % 2 == 0 else "MAT_Yellow")
 
-    # 5. Boardwalk Pier + Striped Open Gazebo Pavilion + GIANT FERRIS WHEEL!
+    # Second elevated hillside villa tier (Amalfi / Cinque Terre layered skyline!)
+    for idx, (k, extra, elev, w, d, h) in enumerate((
+        (-1.2, 29.0, 2.8, 11.5, 8.2, 10.6),
+        (-0.3, 30.0, 3.4, 12.2, 8.6, 12.0),
+        (0.8, 30.0, 3.2, 11.0, 8.0, 10.8),
+        (2.8, 29.0, 2.6, 11.6, 8.2, 9.8),
+        (5.0, 29.0, 2.8, 10.8, 7.8, 9.4),
+        (7.2, 28.0, 2.4, 11.4, 8.0, 9.2),
+    )):
+        st = trk.at_ctrl(k)
+        rh = _flat_right(st)
+        dist = st["road_width"] * 0.5 + st["shoulder_width"] + extra
+        pos = Vector((st["pos_b"].x - rh.x * dist, st["pos_b"].y - rh.y * dist, max(SEA_LEVEL + 2.0, st["pos_b"].z + elev)))
+        rot = _face_dir(rh.x, rh.y)
+        _add_villa(g, pos, rot, w, d, h, awnings[(idx + 1) % 2], facade_mat=facades[(idx + 1) % 3], has_chimney=True, foundation_drop=14.0, roof_style="hip" if idx % 2 == 0 else "gable")
+
+    # 6. Iconic Landmarks: Carnival Pier + Gazebo, Marina Dock, Giant Ferris Wheel, Windmill & Beach Cabanas!
     st_pier = trk.at_ctrl(0.8)
     rh_p = _flat_right(st_pier)
-    pier_base = Vector((st_pier["pos_b"].x + rh_p.x * 10.5, st_pier["pos_b"].y + rh_p.y * 10.5, SEA_LEVEL))
-    _add_pier_and_gazebo(g, pier_base, rh_p)
-    st_fw = trk.at_ctrl(1.9)
+    pier_off = st_pier["road_width"] * 0.5 + st_pier["shoulder_width"] + 2.0
+    _add_pier_and_gazebo(g, Vector((st_pier["pos_b"].x + rh_p.x * pier_off, st_pier["pos_b"].y + rh_p.y * pier_off, SEA_LEVEL)), rh_p)
+    st_dock = trk.at_ctrl(2.15)
+    rh_dk = _flat_right(st_dock)
+    dock_off = st_dock["road_width"] * 0.5 + st_dock["shoulder_width"] + 2.4
+    _add_marina_dock(g, Vector((st_dock["pos_b"].x + rh_dk.x * dock_off, st_dock["pos_b"].y + rh_dk.y * dock_off, SEA_LEVEL)), rh_dk)
+    st_dock2 = trk.at_ctrl(10.5)
+    rh_dk2 = _flat_right(st_dock2)
+    dock2_off = st_dock2["road_width"] * 0.5 + st_dock2["shoulder_width"] + 2.8
+    _add_marina_dock(g, Vector((st_dock2["pos_b"].x + rh_dk2.x * dock2_off, st_dock2["pos_b"].y + rh_dk2.y * dock2_off, SEA_LEVEL)), rh_dk2)
+    st_fw = trk.at_ctrl(1.85)
     rh_fw = _flat_right(st_fw)
-    _add_ferris_wheel(g, Vector((st_fw["pos_b"].x - rh_fw.x * 36.0, st_fw["pos_b"].y - rh_fw.y * 36.0, SEA_LEVEL + 0.6)), _face_dir(rh_fw.x, rh_fw.y))
+    _add_ferris_wheel(g, Vector((st_fw["pos_b"].x - rh_fw.x * 39.0, st_fw["pos_b"].y - rh_fw.y * 39.0, SEA_LEVEL + 0.5)), _face_dir(rh_fw.x, rh_fw.y))
+    # Hilltop Windmill overlooking the coastal curve!
+    st_wm = trk.at_ctrl(5.9)
+    rh_wm = _flat_right(st_wm)
+    _add_windmill(g, st_wm["pos_b"] - rh_wm * 31.0 + Vector((0, 0, 5.8)), _face_dir(rh_wm.x, rh_wm.y))
+    # Sunny Beach Cabanas lining the golden cove!
+    for k, side, extra, am in ((9.2, 1.0, 7.6, "MAT_AwningCoral"), (11.5, 1.0, 8.2, "MAT_AwningTeal"), (12.3, 1.0, 8.4, "MAT_AwningCoral")):
+        st_c = trk.at_ctrl(k)
+        rh_c = _flat_right(st_c)
+        cp = st_c["pos_b"] + rh_c * (side * (st_c["road_width"] * 0.5 + st_c["shoulder_width"] + extra))
+        _add_beach_cabana(g, Vector((cp.x, cp.y, max(SEA_LEVEL + 0.5, st_c["pos_b"].z - 0.8))), _face_dir(-rh_c.x, -rh_c.y), am)
 
-    # 6. Seaside Custom AI Billboards!
-    for k, side, mat in ((0.45, 1.0, "MAT_BbResort"), (2.8, 1.0, "MAT_BbSurf"), (9.4, -1.0, "MAT_BbResort"), (15.8, -1.0, "MAT_BbSurf")):
+    # 7. Seaside Custom AI Billboards + lush cypress/bush clusters along hillside bends!
+    for k, side, mat in ((0.45, 1.0, "MAT_BbResort"), (2.8, 1.0, "MAT_BbSurf"), (7.6, -1.0, "MAT_BbResort"), (15.6, -1.0, "MAT_BbSurf")):
         st = trk.at_ctrl(k)
         rh = _flat_right(st)
-        pos = st["pos_b"] + rh * (side * (st["road_width"] * 0.5 + st["shoulder_width"] + 5.8))
+        pos = st["pos_b"] + rh * (side * (st["road_width"] * 0.5 + st["shoulder_width"] + 6.4))
         _add_seaside_billboard(g, pos, _face_dir(-rh.x * side, -rh.y * side), mat)
 
-    # 7. Festive overhead string-lights & colorful bunting across the boardwalk straight!
-    for k in (-0.5, 0.7, 1.8, 3.0):
+    for k, side, extra, h_c in (
+        (3.8, -1.0, 8.8, 8.5), (4.2, -1.0, 9.6, 10.2), (5.2, -1.0, 9.0, 9.4), (6.3, -1.0, 9.2, 11.0),
+        (7.5, -1.0, 9.0, 9.8), (8.9, -1.0, 9.5, 8.8), (11.2, -1.0, 9.2, 9.6),
+    ):
         st = trk.at_ctrl(k)
-        hw = st["road_width"] * 0.5 + st["shoulder_width"] + 1.4
+        rh = _flat_right(st)
+        cp = st["pos_b"] + rh * (side * (st["road_width"] * 0.5 + st["shoulder_width"] + extra))
+        _add_cypress(g, cp - Vector((0, 0, 0.5)), h=h_c, r=1.25)
+        _add_bush_cluster(g, cp + _flat_tangent(st) * 3.0 - Vector((0, 0, 0.3)), scale=1.45, flower_mat="MAT_Pink")
+
+    # 8. Ornate Coastal Twin-Post Festive String-Light & Bunting Arches across boardwalk straight!
+    for k in (-0.6, 0.72, 1.85, 3.0):
+        st = trk.at_ctrl(k)
+        hw = st["road_width"] * 0.5 + st["shoulder_width"] + 1.55
         rh = _flat_right(st)
         for sd in (-1.0, 1.0):
-            g.tube([st["pos_b"] + rh * (sd * hw) + Vector((0, 0, -0.2)), st["pos_b"] + rh * (sd * hw) + Vector((0, 0, 7.6))], 0.14, 6, "MAT_Wood")
-        for s_i in range(9):
-            t0 = s_i / 9.0
-            t1 = (s_i + 1) / 9.0
+            pb = st["pos_b"] + rh * (sd * hw)
+            g.beveled_box(pb + Vector((0, 0, 0.25)), (0.42, 0.42, 0.65), "MAT_StoneWall", bevel=0.06)
+            g.tube([pb + Vector((0, 0, 0.8)), pb + Vector((0, 0, 8.1))], [0.20, 0.16], 8, "MAT_Teal")
+            g.sphere(pb + Vector((0, 0, 8.28)), 0.28, 0.28, 0.28, "MAT_Yellow", segs=8, rings=6)
+        for s_i in range(11):
+            t0 = s_i / 11.0
+            t1 = (s_i + 1) / 11.0
             d0, d1 = -hw + 2 * hw * t0, -hw + 2 * hw * t1
-            z0 = 7.4 - 1.15 * math.sin(t0 * math.pi)
-            z1 = 7.4 - 1.15 * math.sin(t1 * math.pi)
+            z0 = 7.9 - 1.15 * math.sin(t0 * math.pi)
+            z1 = 7.9 - 1.15 * math.sin(t1 * math.pi)
             p0 = st["pos_b"] + rh * d0 + Vector((0, 0, z0))
             p1 = st["pos_b"] + rh * d1 + Vector((0, 0, z1))
-            g.tube([p0, p1], 0.04, 4, "MAT_Steel")
+            g.tube([p0, p1], 0.045, 4, "MAT_Steel")
             fm = ("MAT_Coral", "MAT_Yellow", "MAT_Teal", "MAT_Pink")[s_i % 4]
             pm = (p0 + p1) * 0.5
-            g.tri(p0, p1, pm + Vector((0, 0, -0.68)), fm)
+            g.tri(p0, p1, pm + Vector((0, 0, -0.78)), fm)
             if s_i % 2 == 0:
-                g.sphere(pm + Vector((0, 0, -0.10)), 0.14, 0.14, 0.14, "MAT_WarmBulb", segs=8, rings=6)
+                g.sphere(pm + Vector((0, 0, -0.14)), 0.18, 0.18, 0.18, "MAT_WarmBulb", segs=8, rings=6)
 
-    # 8. Start/Finish Grand Arch + Boost Pads + Ramps
+    # 9. Start/Finish Grand Arch + Boost Pads + Ramps
     _add_start_arch(g, trk.at(0.0), "seaside")
     _add_boost_and_ramps(g, plan)
 
@@ -1081,49 +1575,70 @@ def place_instances(trk: _Track, spec: dict, c_inst) -> None:
         def edge(st, extra: float) -> float:
             return st["road_width"] * 0.5 + hw + extra
 
-        # Lush dense palm tree promenade!
+        # Lush dense multi-cluster palm tree promenade lining boardwalk, hill & cove!
         for i, (k, side, extra, sc) in enumerate([
-            (-1.4, -1.0, 4.5, 1.15), (-0.7, -1.0, 5.2, 1.05), (0.05, -1.0, 4.8, 1.25), (0.8, -1.0, 5.0, 1.10),
-            (1.5, -1.0, 4.6, 1.20), (2.2, -1.0, 5.4, 1.08), (2.8, 1.0, 5.8, 1.12), (3.6, -1.0, 5.5, 1.22),
-            (4.3, -1.0, 5.2, 1.15), (5.5, -1.0, 5.8, 1.08), (7.1, 1.0, 5.6, 1.18), (8.4, 1.0, 5.8, 1.20),
-            (9.8, 1.0, 5.4, 1.05), (11.3, 1.0, 5.8, 1.15),
+            (-1.8, -1.0, 5.4, 1.18), (-1.4, -1.0, 4.8, 1.24), (-0.7, -1.0, 5.6, 1.05), (-0.1, -1.0, 5.0, 1.32),
+            (0.4, -1.0, 5.8, 1.12), (0.85, -1.0, 4.9, 1.20), (1.35, -1.0, 5.5, 1.28), (1.75, -1.0, 5.0, 1.06),
+            (2.2, -1.0, 5.8, 1.16), (2.75, 1.0, 5.4, 1.18), (3.15, 1.0, 6.8, 1.04), (3.55, -1.0, 5.6, 1.26),
+            (4.1, -1.0, 5.2, 1.14), (4.7, 1.0, 6.2, 1.22), (5.5, -1.0, 6.0, 1.10), (6.4, 1.0, 6.6, 1.20),
+            (7.1, 1.0, 5.8, 1.24), (8.0, 1.0, 6.4, 1.08), (8.5, 1.0, 5.4, 1.26), (9.0, 1.0, 6.8, 1.16),
+            (9.6, 1.0, 5.8, 1.12), (10.1, 1.0, 6.4, 1.28), (10.9, 1.0, 5.6, 1.18), (11.4, 1.0, 6.2, 1.22),
+            (11.9, 1.0, 5.8, 1.10), (12.5, 1.0, 6.4, 1.20), (12.9, -1.0, 6.2, 1.26), (16.1, -1.0, 5.8, 1.20),
+            (16.4, 1.0, 5.6, 1.14), (0.15, 1.0, 6.2, 1.18), (1.45, 1.0, 6.4, 1.10), (2.35, 1.0, 6.2, 1.24),
         ]):
             st = trk.at_ctrl(k)
             add("tree_palm", k, side * edge(st, extra), sc, rot=0.9 * i + 0.4 * side)
+        # Colorful striped beach umbrellas + loungers along golden sandy beaches!
         for i, (k, side, extra, sc) in enumerate([
-            (0.2, 1.0, 3.8, 1.05), (1.1, 1.0, 4.4, 1.0), (1.9, 1.0, 4.0, 1.05), (2.5, 1.0, 4.8, 0.98),
-            (10.7, 1.0, 4.4, 1.02), (11.9, 1.0, 4.2, 1.05), (12.4, 1.0, 4.6, 1.0),
+            (0.2, 1.0, 4.2, 1.08), (1.05, 1.0, 4.8, 1.02), (1.7, 1.0, 4.4, 1.06), (2.5, 1.0, 4.8, 1.00),
+            (3.4, 1.0, 4.6, 1.04), (8.8, 1.0, 4.8, 1.08), (9.4, 1.0, 5.2, 1.02), (10.0, 1.0, 4.6, 1.06),
+            (10.7, 1.0, 4.8, 1.02), (11.2, 1.0, 5.4, 1.08), (11.75, 1.0, 4.6, 1.04), (12.25, 1.0, 5.0, 1.00),
+            (12.6, 1.0, 4.6, 1.05), (9.6, -1.0, 4.8, 1.02), (11.5, -1.0, 4.8, 1.06), (16.2, -1.0, 4.6, 1.04),
         ]):
             st = trk.at_ctrl(k)
             add("beach_umbrella", k, side * edge(st, extra), sc, rot=0.7 * i)
-        for i, (k, side) in enumerate([(-0.9, -1.0), (0.5, 1.0), (1.7, -1.0), (3.2, -1.0), (13.3, 1.0), (14.3, -1.0), (15.3, 1.0)]):
+        # Ornate flower-basket Mediterranean streetlamps framing the full circuit!
+        for i, (k, side) in enumerate([
+            (-1.5, -1.0), (-0.85, -1.0), (-0.1, 1.0), (0.6, 1.0), (1.25, -1.0), (1.9, -1.0),
+            (2.65, -1.0), (3.35, -1.0), (4.9, 1.0), (6.7, 1.0), (8.6, -1.0), (10.4, -1.0),
+            (12.1, -1.0), (13.3, 1.0), (14.4, -1.0), (15.4, 1.0),
+        ]):
             st = trk.at_ctrl(k)
-            add("lamp_post", k, side * edge(st, 1.15), 1.0)
-        for i, (k, side, extra) in enumerate([(1.5, 1.0, 7.2), (11.0, -1.0, 6.8)]):
+            add("lamp_post", k, side * edge(st, 1.45), 1.02)
+        for i, (k, side, extra) in enumerate([(1.5, 1.0, 7.6), (8.9, 1.0, 7.8), (11.0, -1.0, 7.4), (12.4, 1.0, 8.2)]):
             st = trk.at_ctrl(k)
             add("lifeguard_tower", k, side * edge(st, extra), 1.18)
+        # Sculpted sunlit coastal limestone boulder clusters anchoring coves & cliff edges!
         for i, (k, side, extra, sc) in enumerate([
-            (10.9, 1.0, 7.8, 1.8), (11.8, 1.0, 8.2, 1.4), (6.3, -1.0, 7.2, 1.9), (4.6, -1.0, 6.8, 1.5),
-            (7.8, 1.0, 8.0, 1.6),
+            (3.7, 1.0, 7.2, 1.7), (4.5, -1.0, 6.8, 1.5), (4.9, 1.0, 7.8, 1.9), (5.6, -1.0, 7.2, 1.6),
+            (6.2, 1.0, 8.4, 2.0), (6.9, -1.0, 7.4, 1.6), (7.6, 1.0, 8.2, 1.8), (8.2, 1.0, 7.8, 1.5),
+            (9.9, 1.0, 8.6, 1.6), (10.8, 1.0, 8.2, 1.8), (11.8, 1.0, 8.4, 1.5), (12.8, 1.0, 7.4, 1.9),
+            (16.0, 1.0, 7.8, 1.7), (1.3, 1.0, 7.8, 1.3),
         ]):
             st = trk.at_ctrl(k)
             add("rock", k, side * edge(st, extra), sc, rot=1.3 * i)
+        # Colorful Mediterranean sloops cruising lagoon & outer bay!
         for i, (bx, by, rot, sc) in enumerate([
-            (205.0, 35.0, 0.6, 2.0), (-215.0, -35.0, 2.4, 1.8), (25.0, 182.0, 1.2, 2.1),
-            (20.0, -30.0, -0.7, 1.7), (-18.0, 42.0, 2.1, 1.6),
+            (205.0, 35.0, 0.6, 2.1), (-215.0, -35.0, 2.4, 1.9), (25.0, 182.0, 1.2, 2.2),
+            (20.0, -30.0, -0.7, 1.8), (-18.0, 42.0, 2.1, 1.7), (62.0, -14.0, 0.3, 1.6),
+            (72.0, 48.0, -1.4, 1.9), (-62.0, -72.0, 1.0, 1.6), (225.0, -98.0, -0.4, 2.0),
+            (-205.0, 118.0, 2.2, 2.0),
         ]):
             add_abs("sailboat", Vector((bx, by, SEA_LEVEL - 0.06)), rot, sc, {
                 "anim_kind": "bob", "anim_speed": 0.28 + 0.05 * i, "anim_phase": 1.1 * i, "anim_amp": 0.22 + 0.03 * i,
             })
-        for i, (s_off, side) in enumerate([(-28.0, -1.0), (-28.0, 1.0), (52.0, -1.0)]):
+        # Festive coastal grandstands with cheering spectators (kept clear of Ferris wheel plaza!)
+        for i, (s_off, side) in enumerate([(-28.0, -1.0), (-28.0, 1.0), (156.0, -1.0), (520.0, -1.0), (942.0, -1.0)]):
             st = trk.at(s_off)
-            add("spectator_stand", 0.0, side * edge(st, 4.6), 1.05, s=s_off)
+            add("spectator_stand", 0.0, side * edge(st, 5.2), 1.06, s=s_off)
+        # Plump stylized arcade cumulus clouds ringing the sky!
         for i, (k, dx, dz, sc) in enumerate([
-            (1.0, 0.0, 40.0, 3.6), (5.5, 10.0, 48.0, 4.2), (11.5, -12.0, 38.0, 3.4), (15.0, 18.0, 44.0, 3.8),
+            (0.6, 0.0, 42.0, 3.8), (2.8, 12.0, 52.0, 4.4), (5.2, -10.0, 48.0, 4.0), (7.6, 16.0, 58.0, 4.6),
+            (9.8, -14.0, 44.0, 3.6), (11.8, 10.0, 50.0, 4.2), (14.2, -18.0, 46.0, 4.0), (16.0, 14.0, 62.0, 4.8),
         ]):
             st = trk.at_ctrl(k)
             add_abs("cloud", st["pos_b"] + Vector((dx, 0.0, dz)), 0.5 * i, sc, {
-                "anim_kind": "drift", "anim_speed": 0.03 + 0.01 * i, "anim_phase": 2.0 * i, "anim_amp": 8.0 + 1.5 * i,
+                "anim_kind": "drift", "anim_speed": 0.03 + 0.008 * i, "anim_phase": 1.7 * i, "anim_amp": 8.0 + 1.5 * i,
             })
     else:
         LANE = 5.4
