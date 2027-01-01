@@ -46,7 +46,11 @@
    - 程序化正式车辆/骑手/道具头饰、阳光海滨环道 + 霓虹都市立交、昼夜天空预设、AI 难度三档、资产管线命令与人工交接项
 8. **[08-modeling-optimization.md](./08-modeling-optimization.md)** *(全面优化建模任务书)*
    - 四组资产（车辆+骑手 / 道具+头饰 / 路边装饰 / 两条赛道）的重做口径、新面数与性能预算、每组验收与本地提交节奏、实施结果与全量验证
-9. **[changelog/](../changelog/README.md)** *(变更留痕)*
+9. **[09-product-roadmap.md](./09-product-roadmap.md)** *(产品中长期演进蓝图 v0.2 → v1.0)*
+   - 经访谈确认的玩法、内容、模式、轻社交、`/tv` 活动大屏、PostgreSQL 可选持久化、匿名档案/口令认领与内网 K3s 部署规划
+10. **[10-v0.2-implementation-plan.md](./10-v0.2-implementation-plan.md)** *(`v0.2` 可执行任务书)*
+    - 锁定大奖赛积分表、车型轻特性数值、车铃/表情、PostgreSQL 降级策略、认领安全规则与 `deploy/k3s/` 交付范围
+11. **[changelog/](../changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](../changelog/README.md) 新增一条变更记录并更新索引表。
