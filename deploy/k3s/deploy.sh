@@ -63,8 +63,18 @@ echo "==> Checking cluster resource headroom"
 "${KUBECTL[@]}" top nodes 2>/dev/null || true
 "${KUBECTL[@]}" describe node | sed -n '/Allocated resources:/,/Events:/p' || true
 
+ensure_base_image() {
+  local img="$1"
+  if ! docker image inspect "${img}" >/dev/null 2>&1; then
+    echo "==> Pulling base image ${img}"
+    docker pull --platform=linux/amd64 "${img}"
+  fi
+}
+
+ensure_base_image "node:24-alpine"
+
 echo "==> Building image ${IMAGE_REF} from ${REPO_ROOT}"
-docker build --platform=linux/amd64 -f "${REPO_ROOT}/Dockerfile" -t "${IMAGE_REF}" "${REPO_ROOT}"
+docker build --pull=false --platform=linux/amd64 -f "${REPO_ROOT}/Dockerfile" -t "${IMAGE_REF}" "${REPO_ROOT}"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
