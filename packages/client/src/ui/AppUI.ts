@@ -411,6 +411,10 @@ function configKey(config: RoomConfig): string {
   ].join('|');
 }
 
+const KEYBOARD_ICON_SVG = `<svg class="pc-inline-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg>`;
+const GAMEPAD_ICON_SVG = `<svg class="pc-inline-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 12.5h3M8.5 11v3M15.5 11.5h.01M17.5 13.5h.01"/></svg>`;
+const BOLT_ICON_SVG = `<svg class="pc-inline-icon pc-bolt-icon" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M13.2 2L4.5 13.4h6.1L9.8 22l9.7-12h-6.3L13.2 2z"/></svg>`;
+
 const SHELL_HTML = `
 <div id="connection-status" class="connection-status" data-state="connecting" role="status" aria-live="polite">
   <span class="conn-dot" aria-hidden="true"></span>
@@ -549,6 +553,21 @@ const SHELL_HTML = `
         <button id="start-race-btn" type="button" class="btn btn-primary btn-start" data-testid="start-race-btn">开始比赛</button>
         <p id="guest-hint" class="guest-hint">等待房主开始比赛…</p>
       </div>
+
+      <div class="lobby-controls-hint" aria-label="PC 键位提示">
+        <span class="lobby-hint-title">${KEYBOARD_ICON_SVG}<span>键盘操作</span></span>
+        <span class="pc-hint-item"><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span>转向</span>
+        <span class="pc-hint-sep" aria-hidden="true"></span>
+        <span class="pc-hint-item"><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span>加/刹</span>
+        <span class="pc-hint-sep" aria-hidden="true"></span>
+        <span class="pc-hint-item is-accent-boost"><kbd>Shift</kbd>冲刺 / 起步</span>
+        <span class="pc-hint-sep" aria-hidden="true"></span>
+        <span class="pc-hint-item is-accent-item"><kbd>Space</kbd>道具</span>
+        <span class="pc-hint-sep" aria-hidden="true"></span>
+        <span class="pc-hint-item"><kbd>C</kbd>后视</span>
+        <span class="pc-hint-sep" aria-hidden="true"></span>
+        <span class="pc-hint-item"><kbd>T</kbd>巡航</span>
+      </div>
     </main>
   </div>
 </section>
@@ -574,6 +593,7 @@ const SHELL_HTML = `
       <div id="hud-boost" class="hud-boost" role="progressbar" aria-label="氮气能量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div id="hud-boost-fill" class="hud-boost-fill"></div>
         <span class="hud-boost-icon" aria-hidden="true">⚡</span>
+        <kbd class="hud-kbd hud-kbd-boost" aria-hidden="true">Shift</kbd>
         <span id="hud-boost-text" class="hud-boost-text">0</span>
       </div>
       <div id="hud-status" class="hud-status" hidden></div>
@@ -583,6 +603,7 @@ const SHELL_HTML = `
       <div id="hud-item" class="hud-chip hud-item-chip is-empty" data-item-id="" aria-label="当前无道具">
         <span id="hud-item-icon" class="hud-item-icon" aria-hidden="true">🎁</span>
         <span id="hud-item-label" class="hud-item-label">无道具</span>
+        <kbd class="hud-kbd hud-kbd-item" aria-hidden="true">Space</kbd>
       </div>
       <div id="hud-perf" class="hud-perf">0 FPS · 0 DC</div>
       <button id="settings-btn" type="button" class="hud-icon-btn" aria-label="设置" title="设置" aria-expanded="false">⚙️</button>
@@ -590,6 +611,29 @@ const SHELL_HTML = `
   </div>
   <canvas id="hud-minimap" class="hud-minimap" width="240" height="240" aria-label="赛道小地图"></canvas>
   <div id="hud-rank-delta" class="hud-rank-delta" aria-live="polite"></div>
+  <div id="pc-controls-hint" class="pc-controls-hint" aria-label="键盘按键提示">
+    <div class="pc-hud-left">
+      <span class="pc-hint-item"><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span><span class="pc-hint-or">/</span><span class="kbd-pair"><kbd>←</kbd><kbd>→</kbd></span>转向</span>
+      <span class="pc-hint-sep" aria-hidden="true"></span>
+      <span class="pc-hint-item"><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span>加/刹</span>
+      <span class="pc-hint-sep" aria-hidden="true"></span>
+      <span class="pc-hint-item"><kbd>C</kbd>后视</span>
+      <span class="pc-hint-sep" aria-hidden="true"></span>
+      <span id="pc-hint-cruise" class="pc-hint-item pc-hint-cruise"><kbd>T</kbd><span id="pc-hint-cruise-label">巡航开</span></span>
+    </div>
+    <div class="pc-hud-right">
+      <div id="pc-hint-item" class="pc-action-card pc-action-use">
+        <span id="pc-hint-item-icon" class="pc-action-icon" aria-hidden="true">🎁</span>
+        <span class="pc-action-text">道具</span>
+        <kbd>Space</kbd>
+      </div>
+      <div id="pc-hint-boost" class="pc-action-card pc-action-boost">
+        <span class="pc-action-icon" aria-hidden="true">${BOLT_ICON_SVG}</span>
+        <span id="pc-hint-boost-label" class="pc-action-text">冲刺</span>
+        <kbd>Shift</kbd>
+      </div>
+    </div>
+  </div>
 </section>
 
 <div id="countdown-overlay" class="countdown-overlay" aria-live="assertive" hidden>
@@ -664,6 +708,25 @@ const SHELL_HTML = `
       <span class="setting-label">音量</span>
       <input id="volume-slider" type="range" class="range-input" min="0" max="100" step="5" value="70" />
     </label>
+    <div class="pc-keymap-section" aria-label="键盘与手柄操控说明">
+      <div class="pc-keymap-title">${KEYBOARD_ICON_SVG}<span>键位说明</span></div>
+      <dl class="pc-keymap-grid">
+        <dt>转向</dt><dd><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span><span class="pc-hint-or">或</span><span class="kbd-pair"><kbd>←</kbd><kbd>→</kbd></span></dd>
+        <dt>加速 / 刹车</dt><dd><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span><span class="pc-hint-or">或</span><span class="kbd-pair"><kbd>↑</kbd><kbd>↓</kbd></span></dd>
+        <dt>冲刺 / 起步</dt><dd class="is-accent-boost"><kbd>Shift</kbd><kbd>J</kbd><kbd>K</kbd></dd>
+        <dt>使用道具</dt><dd class="is-accent-item"><kbd>Space</kbd><kbd>E</kbd><kbd>Enter</kbd></dd>
+        <dt>后视镜</dt><dd><kbd>C</kbd><kbd>B</kbd></dd>
+        <dt>自动巡航</dt><dd><kbd>T</kbd></dd>
+      </dl>
+      <p class="pc-keymap-note">倒计时 1→GO 按 <kbd>Shift</kbd> 完美起步，腾空按 <kbd>Shift</kbd> 摆姿特技</p>
+      <div class="pc-gamepad-strip">
+        <span class="pc-gamepad-label">${GAMEPAD_ICON_SVG}<span>手柄</span></span>
+        <span class="pc-gp-pill">左摇杆 转向</span>
+        <span class="pc-gp-pill">A / RT 冲刺</span>
+        <span class="pc-gp-pill">X / LB 道具</span>
+        <span class="pc-gp-pill">B / LT 刹车</span>
+      </div>
+    </div>
     <p class="settings-tip">画质、音效与自动巡航实时生效；手机转向模式仅触屏操控时生效。</p>
   </div>
 </aside>
@@ -826,6 +889,12 @@ export class AppUI {
   private hudRankDelta!: HTMLElement;
   private hudMinimap!: HTMLCanvasElement;
   private miniMap!: MiniMap;
+  private pcHintBoost!: HTMLElement;
+  private pcHintBoostLabel!: HTMLElement;
+  private pcHintItem!: HTMLElement;
+  private pcHintItemIcon!: HTMLElement;
+  private pcHintCruise!: HTMLElement;
+  private pcHintCruiseLabel!: HTMLElement;
   private settingsBtn!: HTMLButtonElement;
   private globalSettingsBtn!: HTMLButtonElement;
   private joinPending = false;
@@ -1146,6 +1215,7 @@ export class AppUI {
     this.hudBoost.setAttribute('aria-valuenow', '0');
     this.hudBoost.dataset.value = '0';
     this.hudBoost.classList.remove('is-ready', 'is-boosting');
+    this.pcHintBoost.classList.remove('is-ready', 'is-active');
     this.hudBoostText.textContent = '0';
 
     this.hudCache.itemId = 'empty';
@@ -1153,6 +1223,8 @@ export class AppUI {
     this.hudCache.itemRollPct = -1;
     this.hudItem.classList.add('is-empty');
     this.hudItem.classList.remove('has-item', 'is-rolling');
+    this.pcHintItem.classList.remove('is-ready', 'is-rolling');
+    this.pcHintItemIcon.textContent = '🎁';
     this.hudItem.style.removeProperty('--roll-progress');
     this.hudItem.dataset.itemId = '';
     this.hudItemIcon.textContent = '🎁';
@@ -1377,6 +1449,12 @@ export class AppUI {
     this.hudRankDelta = requireEl<HTMLElement>(this.root, '#hud-rank-delta');
     this.hudMinimap = requireEl<HTMLCanvasElement>(this.root, '#hud-minimap');
     this.miniMap = new MiniMap(this.hudMinimap);
+    this.pcHintBoost = requireEl<HTMLElement>(this.root, '#pc-hint-boost');
+    this.pcHintBoostLabel = requireEl<HTMLElement>(this.root, '#pc-hint-boost-label');
+    this.pcHintItem = requireEl<HTMLElement>(this.root, '#pc-hint-item');
+    this.pcHintItemIcon = requireEl<HTMLElement>(this.root, '#pc-hint-item-icon');
+    this.pcHintCruise = requireEl<HTMLElement>(this.root, '#pc-hint-cruise');
+    this.pcHintCruiseLabel = requireEl<HTMLElement>(this.root, '#pc-hint-cruise-label');
     this.settingsBtn = requireEl<HTMLButtonElement>(this.root, '#settings-btn');
     this.globalSettingsBtn = requireEl<HTMLButtonElement>(this.root, '#global-settings-btn');
 
@@ -2076,6 +2154,7 @@ export class AppUI {
     this.root.dataset.connection = this.connectionState;
     this.root.dataset.settingsOpen = this.settingsOpen ? 'true' : 'false';
     this.root.dataset.steerMode = this.settings.mobileSteerMode;
+    this.pcHintBoostLabel.textContent = this.phase === 'countdown' ? '起步' : '冲刺';
     if (this.hudCache.boosting === null) this.root.dataset.boosting = 'false';
   }
 
@@ -2155,6 +2234,8 @@ export class AppUI {
       this.hudBoostText.textContent = String(pct);
       this.hudBoost.classList.toggle('is-ready', ready);
       this.hudBoost.classList.toggle('is-boosting', boosting);
+      this.pcHintBoost.classList.toggle('is-ready', ready);
+      this.pcHintBoost.classList.toggle('is-active', boosting);
     }
 
     const heldItem = snapshot.heldItem ?? null;
@@ -2180,6 +2261,9 @@ export class AppUI {
       if (itemSlot.mode === 'ready' && meta && activeItem) {
         this.hudItem.classList.remove('is-empty', 'is-rolling');
         this.hudItem.classList.add('has-item');
+        this.pcHintItem.classList.add('is-ready');
+        this.pcHintItem.classList.remove('is-rolling');
+        this.pcHintItemIcon.textContent = meta.icon;
         this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
         this.hudItemLabel.textContent = meta.label;
@@ -2188,6 +2272,9 @@ export class AppUI {
       } else if (itemSlot.mode === 'rolling' && meta && activeItem) {
         this.hudItem.classList.remove('is-empty', 'has-item');
         this.hudItem.classList.add('is-rolling');
+        this.pcHintItem.classList.remove('is-ready');
+        this.pcHintItem.classList.add('is-rolling');
+        this.pcHintItemIcon.textContent = meta.icon;
         this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
         this.hudItemLabel.textContent = '抽取中…';
@@ -2196,6 +2283,8 @@ export class AppUI {
       } else {
         this.hudItem.classList.add('is-empty');
         this.hudItem.classList.remove('has-item', 'is-rolling');
+        this.pcHintItem.classList.remove('is-ready', 'is-rolling');
+        this.pcHintItemIcon.textContent = '🎁';
         this.hudItem.dataset.itemId = '';
         this.hudItemIcon.textContent = '🎁';
         this.hudItemLabel.textContent = '无道具';
@@ -2443,6 +2532,9 @@ export class AppUI {
     }
     const volumePct = String(Math.round(this.settings.masterVolume * 100));
     if (this.volumeSlider.value !== volumePct) this.volumeSlider.value = volumePct;
+
+    this.pcHintCruiseLabel.textContent = this.settings.autoCruise ? '巡航开' : '巡航关';
+    this.pcHintCruise.classList.toggle('is-active', this.settings.autoCruise);
 
     const previousMode = this.mobileControls.dataset.steerMode;
     this.mobileControls.dataset.steerMode = mode;
