@@ -6,25 +6,25 @@
 
 基於 **Three.js + Blender + Node.js WebSocket** 的區域網路（LAN）多人網頁 3D 街機自行車派對競速遊戲。房主一條指令開房，同一 Wi-Fi 下的 **PC 電腦（鍵盤）** 與 **手機（瀏覽器觸控，橫向 / 直向自適應）** 掃描 QR Code 零安裝即刻同場開賽。
 
-![陽光海濱環道實機畫面](./docs/screenshots/sunny-seaside.png)
+![陽光海濱環道實機畫面](./docs/screenshots/zh-TW/sunny-seaside.png)
 
 ## 畫面預覽
 
 | 加入房間與 3D 展示台 | 房間大廳與掃碼加入 |
 | :---: | :---: |
-| ![加入房間](./docs/screenshots/join.png) | ![房間大廳](./docs/screenshots/lobby.png) |
+| ![加入房間](./docs/screenshots/zh-TW/join.png) | ![房間大廳](./docs/screenshots/zh-TW/lobby.png) |
 
 | 霓虹都市立交（夜間賽） | 蒼翠林道越野 |
 | :---: | :---: |
-| ![霓虹都市立交](./docs/screenshots/neon-city.png) | ![蒼翠林道越野](./docs/screenshots/forest-trail.png) |
+| ![霓虹都市立交](./docs/screenshots/zh-TW/neon-city.png) | ![蒼翠林道越野](./docs/screenshots/zh-TW/forest-trail.png) |
 
 | 雪山木屋小鎮 | 赤岩峽谷環道 |
 | :---: | :---: |
-| ![雪山木屋小鎮](./docs/screenshots/snow-village.png) | ![赤岩峽谷環道](./docs/screenshots/desert-canyon.png) |
+| ![雪山木屋小鎮](./docs/screenshots/zh-TW/snow-village.png) | ![赤岩峽谷環道](./docs/screenshots/zh-TW/desert-canyon.png) |
 
 | 雲端糖果樂園 |
 | :---: |
-| ![雲端糖果樂園](./docs/screenshots/sky-park.png) |
+| ![雲端糖果樂園](./docs/screenshots/zh-TW/sky-park.png) |
 
 ## 核心特色
 

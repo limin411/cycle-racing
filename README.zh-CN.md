@@ -6,25 +6,25 @@
 
 基于 **Three.js + Blender + Node.js WebSocket** 的局域网（LAN）多人网页 3D 街机自行车派对竞速游戏。房主一条命令开房，同一 Wi-Fi 下的 **PC 电脑（键盘）** 与 **手机（浏览器触屏，横屏 / 竖屏自适应）** 扫码零安装即刻同屏开赛。
 
-![阳光海滨环道实机画面](./docs/screenshots/sunny-seaside.png)
+![阳光海滨环道实机画面](./docs/screenshots/zh-CN/sunny-seaside.png)
 
 ## 界面预览
 
 | 加入房间与 3D 展示台 | 房间大厅与扫码加入 |
 | :---: | :---: |
-| ![加入房间](./docs/screenshots/join.png) | ![房间大厅](./docs/screenshots/lobby.png) |
+| ![加入房间](./docs/screenshots/zh-CN/join.png) | ![房间大厅](./docs/screenshots/zh-CN/lobby.png) |
 
 | 霓虹都市立交（夜间赛） | 苍翠林道越野 |
 | :---: | :---: |
-| ![霓虹都市立交](./docs/screenshots/neon-city.png) | ![苍翠林道越野](./docs/screenshots/forest-trail.png) |
+| ![霓虹都市立交](./docs/screenshots/zh-CN/neon-city.png) | ![苍翠林道越野](./docs/screenshots/zh-CN/forest-trail.png) |
 
 | 雪山木屋小镇 | 赤岩峡谷环道 |
 | :---: | :---: |
-| ![雪山木屋小镇](./docs/screenshots/snow-village.png) | ![赤岩峡谷环道](./docs/screenshots/desert-canyon.png) |
+| ![雪山木屋小镇](./docs/screenshots/zh-CN/snow-village.png) | ![赤岩峡谷环道](./docs/screenshots/zh-CN/desert-canyon.png) |
 
 | 云端糖果乐园 |
 | :---: |
-| ![云端糖果乐园](./docs/screenshots/sky-park.png) |
+| ![云端糖果乐园](./docs/screenshots/zh-CN/sky-park.png) |
 
 ## 核心特性
 

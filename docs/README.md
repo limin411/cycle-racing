@@ -37,6 +37,13 @@ Welcome to the **Cycle Racing** documentation hub.
 
 ## Screenshots (`docs/screenshots/`)
 
-- [Sunny Seaside Loop](./screenshots/sunny-seaside.png)
-- [Join Room & 3D Showcase](./screenshots/join.png)
-- [Neon City Overpass](./screenshots/neon-city.png)
+Localized `1280×720` Ultra HD screenshots are organized by UI language under [`en/`](./screenshots/en/), [`zh-CN/`](./screenshots/zh-CN/), and [`zh-TW/`](./screenshots/zh-TW/):
+
+- **Join Room & 3D Showcase**: [EN](./screenshots/en/join.png) · [简体中文](./screenshots/zh-CN/join.png) · [繁體中文](./screenshots/zh-TW/join.png)
+- **Room Lobby & QR Code**: [EN](./screenshots/en/lobby.png) · [简体中文](./screenshots/zh-CN/lobby.png) · [繁體中文](./screenshots/zh-TW/lobby.png)
+- **Sunny Seaside Loop**: [EN](./screenshots/en/sunny-seaside.png) · [简体中文](./screenshots/zh-CN/sunny-seaside.png) · [繁體中文](./screenshots/zh-TW/sunny-seaside.png)
+- **Neon City Overpass**: [EN](./screenshots/en/neon-city.png) · [简体中文](./screenshots/zh-CN/neon-city.png) · [繁體中文](./screenshots/zh-TW/neon-city.png)
+- **Emerald Forest Trail**: [EN](./screenshots/en/forest-trail.png) · [简体中文](./screenshots/zh-CN/forest-trail.png) · [繁體中文](./screenshots/zh-TW/forest-trail.png)
+- **Alpine Snow Village**: [EN](./screenshots/en/snow-village.png) · [简体中文](./screenshots/zh-CN/snow-village.png) · [繁體中文](./screenshots/zh-TW/snow-village.png)
+- **Red Rock Canyon**: [EN](./screenshots/en/desert-canyon.png) · [简体中文](./screenshots/zh-CN/desert-canyon.png) · [繁體中文](./screenshots/zh-TW/desert-canyon.png)
+- **Cloud Candy Park**: [EN](./screenshots/en/sky-park.png) · [简体中文](./screenshots/zh-CN/sky-park.png) · [繁體中文](./screenshots/zh-TW/sky-park.png)

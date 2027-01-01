@@ -6,25 +6,25 @@
 
 A LAN multiplayer 3D arcade party cycling game built with **Three.js**, **Blender**, and **Node.js WebSocket**. Start the server with a single command, then scan the QR code from **PCs (keyboard)** and **phones (touchscreen, portrait or landscape)** on the same Wi-Fi network to jump straight into a race with zero installation.
 
-![Sunny Seaside Loop gameplay](./docs/screenshots/sunny-seaside.png)
+![Sunny Seaside Loop gameplay](./docs/screenshots/en/sunny-seaside.png)
 
 ## Screenshots
 
 | Join Room & 3D Showcase | Room Lobby & QR Code |
 | :---: | :---: |
-| ![Join room](./docs/screenshots/join.png) | ![Room lobby](./docs/screenshots/lobby.png) |
+| ![Join room](./docs/screenshots/en/join.png) | ![Room lobby](./docs/screenshots/en/lobby.png) |
 
 | Neon City Overpass (Night Race) | Emerald Forest Trail |
 | :---: | :---: |
-| ![Neon City Overpass](./docs/screenshots/neon-city.png) | ![Emerald Forest Trail](./docs/screenshots/forest-trail.png) |
+| ![Neon City Overpass](./docs/screenshots/en/neon-city.png) | ![Emerald Forest Trail](./docs/screenshots/en/forest-trail.png) |
 
 | Alpine Snow Village | Red Rock Canyon |
 | :---: | :---: |
-| ![Alpine Snow Village](./docs/screenshots/snow-village.png) | ![Red Rock Canyon](./docs/screenshots/desert-canyon.png) |
+| ![Alpine Snow Village](./docs/screenshots/en/snow-village.png) | ![Red Rock Canyon](./docs/screenshots/en/desert-canyon.png) |
 
 | Cloud Candy Park |
 | :---: |
-| ![Cloud Candy Park](./docs/screenshots/sky-park.png) |
+| ![Cloud Candy Park](./docs/screenshots/en/sky-park.png) |
 
 ## Features
 
