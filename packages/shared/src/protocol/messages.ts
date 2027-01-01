@@ -41,6 +41,17 @@ export interface GhostReplay {
   frames: GhostFrame[];
   createdAt: string;
 }
+
+export interface EventConfig {
+  title: string;
+  subtitle: string;
+  announcement: string;
+  accentColor: string;
+  disabledTracks: string[];
+  defaultMode: GameMode;
+  unlockAllCosmetics: boolean;
+  updatedAt?: string;
+}
 export type ItemId =
   | 'energy_drink'
   | 'banana_peel'

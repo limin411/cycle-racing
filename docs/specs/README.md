@@ -54,7 +54,9 @@
     - 4 条全新 Blender 主题赛道、3 辆正式自行车、4 种新聚会道具（6 → 10）、4 款新头饰（4 → 8）、4 首原创 BGM 与新天空/天气预设
 12. **[12-v0.4-implementation-plan.md](./12-v0.4-implementation-plan.md)** *(`v0.4` 全模式与 `/tv` 大屏任务书)*
     - 淘汰赛、红蓝团队对抗、疯狂道具乱斗、计时挑战影子幽灵车与独立只读 `/tv` 导播投屏入口
-13. **[changelog/](../changelog/README.md)** *(变更留痕)*
+13. **[13-v1.0-implementation-plan.md](./13-v1.0-implementation-plan.md)** *(`v1.0` 开源生态、活动定制与运维收口任务书)*
+    - 活动主题配置、`ADMIN_TOKEN` 管理/导出/清榜接口、PWA Manifest + SW、社区 Mod 脚手架与运维备份指南
+14. **[changelog/](../changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](../changelog/README.md) 新增一条变更记录并更新索引表。

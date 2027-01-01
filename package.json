@@ -1,6 +1,6 @@
 {
   "name": "cycle-racing",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "LAN multiplayer 3D arcade party cycling game built with Three.js, Blender and Node.js WebSocket.",
   "license": "MIT",
   "repository": {
@@ -26,6 +26,7 @@
     "check:docs": "node scripts/check-docs-links.mjs",
     "check:ui": "node scripts/check-no-native-select.mjs",
     "check": "pnpm check:docs && pnpm check:ui && pnpm typecheck && pnpm test && pnpm build",
+    "mod:scaffold": "node scripts/scaffold-mod.mjs",
     "git:sync-remotes": "node scripts/sync-remotes.mjs",
     "dev": "pnpm --parallel --filter @cycle-racing/server --filter @cycle-racing/client dev",
     "build": "pnpm -r build",

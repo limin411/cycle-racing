@@ -2,7 +2,7 @@
  * Persistence interfaces for optional PostgreSQL / zero-DB memory fallback
  * (09-product-roadmap.md §4, 10-v0.2 §1).
  */
-import type { CupState, GameMode, GhostReplay, PartyAward, RaceResultRow, RoomConfig } from '@cycle-racing/shared';
+import type { CupState, EventConfig, GameMode, GhostReplay, PartyAward, RaceResultRow, RoomConfig } from '@cycle-racing/shared';
 
 export type RecordType = 'best_lap' | 'best_race';
 
@@ -133,4 +133,7 @@ export interface PersistenceStore {
   getRecentMatches(limit?: number): Promise<RecentMatchSummary[]>;
   saveGhostReplay(ghost: GhostReplay): Promise<boolean>;
   getBestGhostReplay(trackId: string): Promise<GhostReplay | null>;
+  getEventConfig(): Promise<EventConfig | null>;
+  saveEventConfig(config: EventConfig): Promise<EventConfig>;
+  clearRecords(): Promise<void>;
 }

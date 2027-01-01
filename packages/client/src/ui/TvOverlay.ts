@@ -136,6 +136,19 @@ export class TvOverlay {
     this.raceUrl.textContent = info.lanUrl;
   }
 
+  setEventTheme(opts: { title?: string; announcement?: string }): void {
+    const titleEl = this.el.querySelector('.tv-title');
+    if (titleEl && opts.title) {
+      titleEl.textContent = opts.title;
+    }
+    if (!this.bannerText && opts.announcement) {
+      this.bannerText = opts.announcement;
+      this.bannerEl.hidden = false;
+      const textEl = this.bannerEl.querySelector('.tv-banner-text');
+      if (textEl) textEl.textContent = opts.announcement;
+    }
+  }
+
   setRoom(room: RoomState): void {
     this.room = room;
     this.setPhase(room.phase);

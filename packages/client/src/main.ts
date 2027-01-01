@@ -13,7 +13,7 @@ import {
   ITEM_ROLL_DURATION_MS,
   isEmoteId,
 } from '@cycle-racing/shared';
-import type { EmoteId, GhostReplay, PlayerRole, Posture, RoomConfig, RoomPhase, RoomState, TeamId } from '@cycle-racing/shared';
+import type { EmoteId, EventConfig, GhostReplay, PlayerRole, Posture, RoomConfig, RoomPhase, RoomState, TeamId } from '@cycle-racing/shared';
 
 import { AssetManager } from './engine/AssetManager';
 import {
@@ -1040,6 +1040,33 @@ async function main(): Promise<void> {
   });
 
   startLoop();
+
+  // v1.0: Fetch optional event customization (title / banner / accent color).
+  void fetch('/api/event-config')
+    .then((res) => (res.ok ? res.json() : null))
+    .then((cfg: EventConfig | null) => {
+      if (!cfg || disposed) return;
+      if (cfg.accentColor && /^#[0-9a-fA-F]{6}$/.test(cfg.accentColor)) {
+        document.documentElement.style.setProperty('--event-accent', cfg.accentColor);
+      }
+      if (cfg.title) {
+        document.title = cfg.subtitle ? `${cfg.title} — ${cfg.subtitle}` : cfg.title;
+      }
+      tvOverlay?.setEventTheme({ title: cfg.title, announcement: cfg.announcement });
+    })
+    .catch(() => undefined);
+
+  // v1.0: Register PWA Service Worker strictly on HTTPS or localhost.
+  if (
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    typeof location !== 'undefined' &&
+    (location.protocol === 'https:' ||
+      location.hostname === 'localhost' ||
+      location.hostname === '127.0.0.1')
+  ) {
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  }
 
   if (bootPlaceholder) bootPlaceholder.remove();
   const app = document.querySelector<HTMLDivElement>('#app');

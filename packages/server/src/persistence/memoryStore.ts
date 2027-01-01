@@ -4,7 +4,7 @@
  * box without running PostgreSQL.
  */
 import { randomUUID } from 'node:crypto';
-import type { GhostReplay } from '@cycle-racing/shared';
+import type { EventConfig, GhostReplay } from '@cycle-racing/shared';
 
 import {
   hashSecret,
@@ -62,6 +62,7 @@ export class MemoryStore implements PersistenceStore {
   private readonly records = new Map<string, MemoryRecord>();
   private readonly matches: RecentMatchSummary[] = [];
   private readonly ghosts = new Map<string, GhostReplay>();
+  private eventConfig: EventConfig | null = null;
 
   async init(): Promise<void> {
     /* zero setup required */
@@ -332,5 +333,25 @@ export class MemoryStore implements PersistenceStore {
     const found = this.ghosts.get(trackId);
     if (!found) return null;
     return { ...found, frames: found.frames.map((f) => ({ ...f })) };
+  }
+
+  async getEventConfig(): Promise<EventConfig | null> {
+    return this.eventConfig ? { ...this.eventConfig, disabledTracks: [...this.eventConfig.disabledTracks] } : null;
+  }
+
+  async saveEventConfig(config: EventConfig): Promise<EventConfig> {
+    const saved: EventConfig = {
+      ...config,
+      disabledTracks: [...config.disabledTracks],
+      updatedAt: new Date().toISOString(),
+    };
+    this.eventConfig = saved;
+    return { ...saved, disabledTracks: [...saved.disabledTracks] };
+  }
+
+  async clearRecords(): Promise<void> {
+    this.records.clear();
+    this.matches.length = 0;
+    this.ghosts.clear();
   }
 }

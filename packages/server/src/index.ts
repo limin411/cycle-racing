@@ -9,12 +9,17 @@
  * - Handles SIGINT/SIGTERM graceful shutdown.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { SHARED_PACKAGE_NAME } from '@cycle-racing/shared';
+import {
+  SHARED_PACKAGE_NAME,
+  isGameMode,
+  type EventConfig,
+} from '@cycle-racing/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import { getLanInfo, parseLanConfig, type LanInfo } from './http/lan.js';
@@ -47,6 +52,7 @@ const MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.ico': 'image/x-icon',
   '.wasm': 'application/wasm',
   '.txt': 'text/plain; charset=utf-8',
@@ -61,6 +67,8 @@ export interface CreateServerOptions {
   publicUrl?: string;
   /** Optional persistence backend (defaults to env DATABASE_URL or MemoryStore). */
   persistence?: PersistenceStore;
+  /** Optional admin bearer token (defaults to env ADMIN_TOKEN; empty disables admin endpoints). */
+  adminToken?: string;
   /** Static client build directory (defaults to packages/client/dist). */
   staticDir?: string;
   /** RoomManager overrides (clock injection, countdown/snapshot tuning...). */
@@ -109,8 +117,45 @@ interface HttpContext {
   room: () => RoomManager | undefined;
   lanInfo: () => LanInfo | undefined;
   persistence: () => PersistenceStore | undefined;
+  adminToken: string;
+  defaultEventConfig: EventConfig;
   authLimiter: SlidingWindowRateLimiter;
   staticRoot: string;
+}
+
+function defaultEventConfigFromEnv(): EventConfig {
+  return {
+    title: (process.env.EVENT_TITLE ?? 'Cycle Racing').trim().slice(0, 80) || 'Cycle Racing',
+    subtitle: (process.env.EVENT_SUBTITLE ?? '').trim().slice(0, 160),
+    announcement: (process.env.EVENT_ANNOUNCEMENT ?? '').trim().slice(0, 240),
+    accentColor: '#ff6b4a',
+    disabledTracks: [],
+    defaultMode: 'single',
+    unlockAllCosmetics: true,
+  };
+}
+
+function verifyAdminToken(req: http.IncomingMessage, expectedToken: string): 'disabled' | 'unauthorized' | 'ok' {
+  if (!expectedToken) return 'disabled';
+  const auth = req.headers.authorization;
+  const headerToken = req.headers['x-admin-token'];
+  const raw =
+    typeof auth === 'string' && auth.startsWith('Bearer ')
+      ? auth.slice('Bearer '.length).trim()
+      : typeof headerToken === 'string'
+        ? headerToken.trim()
+        : '';
+  if (!raw) return 'unauthorized';
+  const a = Buffer.from(raw, 'utf8');
+  const b = Buffer.from(expectedToken, 'utf8');
+  if (a.length !== b.length) return 'unauthorized';
+  return crypto.timingSafeEqual(a, b) ? 'ok' : 'unauthorized';
+}
+
+function csvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replaceAll('"', '""')}"`;
 }
 
 const MAX_JSON_BODY_BYTES = 16 * 1024;
@@ -161,6 +206,141 @@ async function handleHttpRequest(
   } catch {
     res.statusCode = 400;
     res.end('Bad Request');
+    return;
+  }
+
+  // v1.0 token-protected admin endpoints (strictly fail-closed when ADMIN_TOKEN is unset).
+  if (url.pathname.startsWith('/api/admin/')) {
+    const authState = verifyAdminToken(req, ctx.adminToken);
+    if (authState === 'disabled') {
+      sendJson(res, 503, { error: 'admin_disabled' }, method);
+      return;
+    }
+    if (authState === 'unauthorized') {
+      sendJson(res, 401, { error: 'unauthorized' }, method);
+      return;
+    }
+    const store = ctx.persistence();
+    if (!store) {
+      sendJson(res, 503, { error: 'not_ready' }, method);
+      return;
+    }
+    if (method === 'POST' && url.pathname === '/api/admin/event-config') {
+      const body = await readJsonBody(req);
+      if (!body) {
+        sendJson(res, 400, { error: 'invalid_json' }, method);
+        return;
+      }
+      const existing = (await store.getEventConfig()) ?? ctx.defaultEventConfig;
+      const title =
+        body.title === undefined
+          ? existing.title
+          : typeof body.title === 'string'
+            ? body.title.trim().slice(0, 80)
+            : null;
+      const subtitle =
+        body.subtitle === undefined
+          ? existing.subtitle
+          : typeof body.subtitle === 'string'
+            ? body.subtitle.trim().slice(0, 160)
+            : null;
+      const announcement =
+        body.announcement === undefined
+          ? existing.announcement
+          : typeof body.announcement === 'string'
+            ? body.announcement.trim().slice(0, 240)
+            : null;
+      const accentColor =
+        body.accentColor === undefined
+          ? existing.accentColor
+          : typeof body.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accentColor.trim())
+            ? body.accentColor.trim()
+            : null;
+      const defaultMode =
+        body.defaultMode === undefined
+          ? existing.defaultMode
+          : isGameMode(body.defaultMode)
+            ? body.defaultMode
+            : null;
+      const unlockAllCosmetics =
+        body.unlockAllCosmetics === undefined
+          ? existing.unlockAllCosmetics
+          : typeof body.unlockAllCosmetics === 'boolean'
+            ? body.unlockAllCosmetics
+            : null;
+      const disabledTracks =
+        body.disabledTracks === undefined
+          ? existing.disabledTracks
+          : Array.isArray(body.disabledTracks) &&
+              body.disabledTracks.every((t) => typeof t === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(t))
+            ? [...new Set(body.disabledTracks as string[])]
+            : null;
+      if (
+        title === null ||
+        subtitle === null ||
+        announcement === null ||
+        accentColor === null ||
+        defaultMode === null ||
+        unlockAllCosmetics === null ||
+        disabledTracks === null
+      ) {
+        sendJson(res, 400, { error: 'invalid_event_config' }, method);
+        return;
+      }
+      const saved = await store.saveEventConfig({
+        title: title || ctx.defaultEventConfig.title,
+        subtitle,
+        announcement,
+        accentColor,
+        defaultMode,
+        unlockAllCosmetics,
+        disabledTracks,
+      });
+      sendJson(res, 200, saved, method);
+      return;
+    }
+    if (method === 'POST' && url.pathname === '/api/admin/reset-records') {
+      await store.clearRecords();
+      sendJson(res, 200, { ok: true }, method);
+      return;
+    }
+    if (method === 'GET' && url.pathname === '/api/admin/export-results.csv') {
+      const matches = await store.getRecentMatches(50);
+      const header = ['match_id', 'ended_at', 'track_id', 'mode', 'laps', 'rank', 'player', 'is_ai', 'vehicle_id', 'finish_time_ms', 'best_lap_ms', 'points']
+        .map(csvCell)
+        .join(',');
+      const lines = [header];
+      for (const m of matches) {
+        for (const r of m.rankings) {
+          lines.push(
+            [
+              m.id,
+              m.endedAt,
+              m.trackId,
+              m.mode,
+              m.laps,
+              r.rank,
+              r.name,
+              r.isAi ? 'true' : 'false',
+              r.vehicleId,
+              r.finishTimeMs ?? '',
+              r.bestLapMs ?? '',
+              r.pointsEarned ?? 0,
+            ]
+              .map(csvCell)
+              .join(','),
+          );
+        }
+      }
+      const body = Buffer.from(lines.join('\n') + '\n', 'utf8');
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="cycle-racing-results.csv"');
+      res.setHeader('Content-Length', String(body.length));
+      res.end(body);
+      return;
+    }
+    sendJson(res, 404, { error: 'not_found' }, method);
     return;
   }
 
@@ -246,6 +426,14 @@ async function handleHttpRequest(
       },
       method,
     );
+    return;
+  }
+
+  // v1.0 GET /api/event-config (public event customization metadata)
+  if (url.pathname === '/api/event-config') {
+    const store = ctx.persistence();
+    const stored = store ? await store.getEventConfig() : null;
+    sendJson(res, 200, stored ?? ctx.defaultEventConfig, method);
     return;
   }
 
@@ -402,6 +590,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
   const staticRoot = path.resolve(options.staticDir ?? DEFAULT_STATIC_DIR);
   const ownedPersistence = !options.persistence;
   const persistence = options.persistence ?? (await createPersistenceStore());
+  const adminToken = (options.adminToken ?? process.env.ADMIN_TOKEN ?? '').trim();
+  const defaultEventConfig = defaultEventConfigFromEnv();
   const authLimiter = new SlidingWindowRateLimiter(20, 60_000);
 
   let room: RoomManager | undefined;
@@ -412,6 +602,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<C
       room: () => room,
       lanInfo: () => lanInfo,
       persistence: () => persistence,
+      adminToken,
+      defaultEventConfig,
       authLimiter,
       staticRoot,
     }).catch(() => {

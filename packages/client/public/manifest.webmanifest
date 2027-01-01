@@ -1,0 +1,19 @@
+{
+  "name": "Cycle Racing — LAN Party",
+  "short_name": "CycleRacing",
+  "description": "Zero-install LAN multiplayer 3D arcade bicycle party racing game.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1220",
+  "theme_color": "#ff6b4a",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

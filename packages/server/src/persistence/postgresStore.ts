@@ -5,7 +5,7 @@
  * scrypt secret hashes. All callers must keep database I/O off the 30 Hz sim loop.
  */
 import { randomUUID } from 'node:crypto';
-import { isGameMode, type GhostReplay } from '@cycle-racing/shared';
+import { isGameMode, type EventConfig, type GhostReplay } from '@cycle-racing/shared';
 import { Pool, type PoolClient } from 'pg';
 
 import {
@@ -653,5 +653,79 @@ export class PostgresStore implements PersistenceStore {
       frames: Array.isArray(row.frames) ? row.frames : [],
       createdAt: new Date(row.created_at).toISOString(),
     };
+  }
+
+  async getEventConfig(): Promise<EventConfig | null> {
+    const res = await this.pool.query(
+      `SELECT title, subtitle, announcement, theme_tokens, unlock_all_cosmetics, updated_at
+         FROM event_configs
+        WHERE key = 'default'`,
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    const tokens = (row.theme_tokens && typeof row.theme_tokens === 'object' ? row.theme_tokens : {}) as Record<
+      string,
+      unknown
+    >;
+    const disabledTracks = Array.isArray(tokens.disabledTracks)
+      ? tokens.disabledTracks.filter((x): x is string => typeof x === 'string')
+      : [];
+    const accentColor =
+      typeof tokens.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(tokens.accentColor)
+        ? tokens.accentColor
+        : '#ff6b4a';
+    const defaultMode = isGameMode(tokens.defaultMode) ? tokens.defaultMode : 'single';
+    return {
+      title: String(row.title ?? 'Cycle Racing'),
+      subtitle: String(row.subtitle ?? ''),
+      announcement: String(row.announcement ?? ''),
+      accentColor,
+      disabledTracks,
+      defaultMode,
+      unlockAllCosmetics: Boolean(row.unlock_all_cosmetics),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  async saveEventConfig(config: EventConfig): Promise<EventConfig> {
+    const tokens = {
+      accentColor: config.accentColor,
+      disabledTracks: config.disabledTracks,
+      defaultMode: config.defaultMode,
+    };
+    const res = await this.pool.query(
+      `INSERT INTO event_configs (key, title, subtitle, announcement, theme_tokens, unlock_all_cosmetics, updated_at)
+       VALUES ('default', $1, $2, $3, $4::jsonb, $5, NOW())
+       ON CONFLICT (key) DO UPDATE
+          SET title = EXCLUDED.title,
+              subtitle = EXCLUDED.subtitle,
+              announcement = EXCLUDED.announcement,
+              theme_tokens = EXCLUDED.theme_tokens,
+              unlock_all_cosmetics = EXCLUDED.unlock_all_cosmetics,
+              updated_at = NOW()
+       RETURNING updated_at`,
+      [config.title, config.subtitle, config.announcement, JSON.stringify(tokens), config.unlockAllCosmetics],
+    );
+    return {
+      ...config,
+      disabledTracks: [...config.disabledTracks],
+      updatedAt: new Date(res.rows[0]?.updated_at ?? Date.now()).toISOString(),
+    };
+  }
+
+  async clearRecords(): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'TRUNCATE TABLE track_records, match_participants, matches, cup_standings, cups, ghost_replays RESTART IDENTITY CASCADE',
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }
