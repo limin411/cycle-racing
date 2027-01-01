@@ -60,6 +60,7 @@ import {
   PELOTON_BELL_SPEED,
   PELOTON_BELL_SPEED_MULT,
   PELOTON_BELL_SPIN_SEC,
+  STATIC_TRACK_IDS,
   TICK_RATE,
   TEAM_COLORS,
   TRIPLE_DRINK_BURST_SEC,
@@ -834,7 +835,9 @@ export class RoomManager {
         trackValid = false;
       }
     }
-    let gpTracksValid = Array.isArray(rawGpTracks) && rawGpTracks.length >= 1 && rawGpTracks.length <= 6;
+    const maxGpTracks = Math.max(12, STATIC_TRACK_IDS.length);
+    let gpTracksValid =
+      Array.isArray(rawGpTracks) && rawGpTracks.length >= 1 && rawGpTracks.length <= maxGpTracks;
     const sanitizedGpTracks: string[] = [];
     if (gpTracksValid && Array.isArray(rawGpTracks)) {
       for (const tid of rawGpTracks) {

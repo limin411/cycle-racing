@@ -108,6 +108,36 @@ describe('v0.3 tracks, vehicles, hats & expanded items', () => {
     }
   });
 
+  it('accepts shenzhen_bay room_config with all 7 formal tracks in gpTracks', () => {
+    const allFormalTracks = [
+      'sunny_seaside',
+      'neon_city',
+      'forest_trail',
+      'snow_village',
+      'desert_canyon',
+      'sky_park',
+      'shenzhen_bay',
+    ];
+    const h = createRaceHarness('sunny_seaside');
+    h.send(h.host, {
+      type: 'room_config',
+      trackId: 'shenzhen_bay',
+      laps: 1,
+      itemsEnabled: true,
+      fillToRacers: 8,
+      rubberBand: true,
+      aiDifficulty: 'medium',
+      vehicleStatsEnabled: true,
+      mode: 'single',
+      gpTracks: allFormalTracks,
+    });
+    expect(h.room.getRoomState().config.trackId).toBe('shenzhen_bay');
+    expect(h.room.getRoomState().config.laps).toBe(1);
+    expect(h.room.getRoomState().config.gpTracks).toEqual(allFormalTracks);
+    h.startRace();
+    expect(h.room.getRoomState().activeTrackId).toBe('shenzhen_bay');
+  });
+
   it('consumes triple_drink across 3 charges and grants super sprint each time', () => {
     const h = createRaceHarness('sky_park');
     h.startRace();

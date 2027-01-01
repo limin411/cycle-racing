@@ -246,8 +246,10 @@ def _szbay_materials() -> dict:
         "MAT_BillboardBay": pk.make_pbr_mat(
             "MAT_Billboard_SzBay",
             albedo="szbay_billboard_bay.png",
-            roughness=0.30,
-            coat=0.45,
+            emission_map="szbay_billboard_bay.png",
+            emission_strength=0.24,
+            roughness=0.34,
+            coat=0.35,
             double_sided=True,
         ),
         "MAT_Steel": pk.make_pbr_mat(
@@ -1155,10 +1157,10 @@ def _build_track() -> dict:
         (240.0, -680.0, 230.0, 120.0, 68.0, 2.1),
         (760.0, -240.0, 220.0, 150.0, 74.0, 3.3),
         (720.0,  200.0, 240.0, 145.0, 78.0, 4.7),
-        # Distant Shenzhen Dananshan / western hills behind Houhai skyline
-        (-540.0, -140.0, 190.0, 210.0, 96.0, 1.4),
-        (-520.0,  360.0, 210.0, 170.0, 88.0, 2.9),
-        ( -80.0,  560.0, 220.0, 120.0, 56.0, 5.1),
+        # Distant Shenzhen Dananshan / western hills pulled west clear of Houhai towers
+        (-690.0, -160.0, 185.0, 205.0, 102.0, 1.4),
+        (-650.0,  380.0, 200.0, 165.0,  92.0, 2.9),
+        ( -80.0,  580.0, 220.0, 120.0,  58.0, 5.1),
     ):
         _add_hill_mound(g, hx, hy, rx, ry, hh, sd, "MAT_HillGreen", segs=18)
 
@@ -1173,7 +1175,7 @@ def _build_track() -> dict:
     for k, sd in ((0.45, -1.0), (5.5, 1.0), (10.1, -1.0)):
         st = trk.at_ctrl(k)
         rh = ft._flat_right(st)
-        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (math.pi * 0.35 if sd < 0 else -math.pi * 0.35)
+        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (math.pi * 0.22 if sd < 0 else -math.pi * 0.22)
         bp = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 9.2))
         _add_billboard_panel(g, Vector((bp.x, bp.y, SEA_LEVEL + 1.6)), yaw, scale=1.0)
 
@@ -1210,10 +1212,10 @@ def _build_track() -> dict:
         rh = ft._flat_right(st)
         rz = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y)
         for sd in (-1.0, 1.0):
-            # Keep lamp/palm safely past road + shoulder + prop footprint
-            d_lamp = sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 3.0)
+            # Seat lamps firmly atop the seawall embankment deck (wall + 1.45 m, deck reaches wall + 1.80 m)
+            d_lamp = sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 1.45)
             p_lamp = st["pos_b"] + rh * d_lamp
-            _add_inst("lamp_post", Vector((p_lamp.x, p_lamp.y, st["pos_b"].z - 0.15)), rz + (math.pi if sd < 0 else 0.0), 1.0)
+            _add_inst("lamp_post", Vector((p_lamp.x, p_lamp.y, st["pos_b"].z - 0.12)), rz + (math.pi if sd < 0 else 0.0), 1.0)
     for i in range(0, len(trk.stations), 24):
         st = trk.stations[i]
         rh = ft._flat_right(st)
@@ -1221,7 +1223,8 @@ def _build_track() -> dict:
         for sd in (-1.0, 1.0):
             d_palm = sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 5.6)
             p_palm = st["pos_b"] + rh * d_palm
-            if sd < 0 or (i < 120 or i > 500 or p_palm.y > 140.0 or p_palm.x < -120.0):
+            # Keep outer palms strictly on inland Nanshan park/city ground (never hovering over bay water)
+            if sd < 0 or _point_in_poly(p_palm.x, p_palm.y, nanshan_poly):
                 _add_inst("tree_palm", Vector((p_palm.x, p_palm.y, SEA_LEVEL + 1.65)), rz + i * 0.4, 0.95 + (i % 3) * 0.12)
 
     # Spectator stands near Start/Finish & Spring Cocoon plaza (outside corridor!)
