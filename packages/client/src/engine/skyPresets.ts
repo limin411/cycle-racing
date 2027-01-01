@@ -5,6 +5,7 @@
 
 export type SkyPresetKey =
   | 'sunny_day'
+  | 'shenzhen_day'
   | 'neon_night'
   | 'forest_morning'
   | 'snow_dusk'
@@ -76,6 +77,34 @@ export const SKY_PRESETS: Record<SkyPresetKey, SkyPresetConfig> = {
     bloomStrength: 0.16,
     bloomRadius: 0.35,
     bloomThreshold: 1.25,
+  },
+  shenzhen_day: {
+    key: 'shenzhen_day',
+    skyTop: 0x0f75eb,
+    skyMid: 0x4cb0ff,
+    skyHorizon: 0xb8e6ff,
+    skyBottom: 0xe6f6ff,
+    skyOffset: 30,
+    skyExponent: 0.66,
+    sunColor: 0xfff6e0,
+    sunGlow: 16,
+    sunDirection: [-0.46, 0.70, 0.54],
+    starIntensity: 0,
+    clearColor: 0x86ccff,
+    fogColor: 0xd0ecff,
+    fogDensity: 0.00044,
+    hemiSky: 0xffffff,
+    hemiGround: 0x729678,
+    hemiIntensity: 0.66,
+    dirColor: 0xfff4dc,
+    dirIntensity: 3.15,
+    fillColor: 0xb8deff,
+    fillIntensity: 0.48,
+    exposure: 1.0,
+    envIntensity: 0.72,
+    bloomStrength: 0.14,
+    bloomRadius: 0.32,
+    bloomThreshold: 1.28,
   },
   neon_night: {
     key: 'neon_night',

@@ -33,6 +33,7 @@ const FORMAL_TRACKS = [
   'snow_village',
   'desert_canyon',
   'sky_park',
+  'shenzhen_bay',
 ];
 const RAY_HEIGHTS = [0.35, 0.75, 1.35, 2.0];
 const SKIP_LATERAL_MAT_PARTS = ['Road', 'Water', 'BoostPad', 'CityGround', 'Ground_'];

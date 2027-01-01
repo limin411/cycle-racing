@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-01T11:54:25.622Z",
+  "generatedAt": "2027-01-01T14:02:25.296Z",
   "vehicles": [
     {
       "id": "aero_vintage",
@@ -83,6 +83,15 @@
       "totalLength": 1000.0259,
       "defaultLaps": 2,
       "skyPreset": "neon_night"
+    },
+    {
+      "id": "shenzhen_bay",
+      "displayName": "深圳湾滨海环道",
+      "modelUrl": "/assets/tracks/shenzhen_bay/track.glb",
+      "metaUrl": "/assets/tracks/shenzhen_bay/meta.json",
+      "totalLength": 1209.0376,
+      "defaultLaps": 2,
+      "skyPreset": "shenzhen_day"
     },
     {
       "id": "sky_park",

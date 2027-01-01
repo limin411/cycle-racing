@@ -244,6 +244,7 @@ export const en = {
   'track.snow_village': 'Alpine Snow Village',
   'track.desert_canyon': 'Red Rock Canyon',
   'track.sky_park': 'Cloud Candy Park',
+  'track.shenzhen_bay': 'Shenzhen Bay Coastal Loop',
   'track.graybox_oval': 'Graybox Test Oval',
 
   'vehicle.road_bike': 'Aero Road Bike',

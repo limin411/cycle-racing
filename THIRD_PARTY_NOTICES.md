@@ -24,6 +24,10 @@ The following 9 base material sets (`albedo`, `normal`, and `rough` maps — 27 
 - Procedural textures synthesized by `blender/scripts/build_textures.py` (character face, jersey, boost pad chevrons, mystery box panel, tire tread, wet asphalt roughness, etc.) are original to this project.
 - `blender/{vehicles,props,tracks}/*.blend` and `packages/client/public/assets/**/*.glb` are project-authored source and exported assets.
 
+### 3. Map Data (`blender/data/shenzhen_bay_osm.json`)
+
+- Geographic coastline, park boundary, inner lake, building footprints/heights, and landmark anchor coordinates for the `shenzhen_bay` track are derived from **OpenStreetMap** data (`© OpenStreetMap contributors`, licensed under the **Open Database License — ODbL 1.0**, https://www.openstreetmap.org/copyright). Commercial brand logos and trademarks are omitted.
+
 ## Audio Assets
 
 - Background music (`packages/client/src/audio/BgmPlayer.ts`) and sound effects are synthesized procedurally in real time using the **Web Audio API**. No third-party copyrighted audio files are bundled.

@@ -67,12 +67,14 @@ describe('sky/lighting presets', () => {
       'desert_noon',
       'forest_morning',
       'neon_night',
+      'shenzhen_day',
       'sky_candy',
       'snow_dusk',
       'sunny_day',
     ]);
     expect(SKY_PRESETS.neon_night.key).toBe('neon_night');
     expect(SKY_PRESETS.sunny_day.key).toBe('sunny_day');
+    expect(SKY_PRESETS.shenzhen_day.key).toBe('shenzhen_day');
     expect(SKY_PRESETS.forest_morning.key).toBe('forest_morning');
     expect(SKY_PRESETS.snow_dusk.key).toBe('snow_dusk');
     expect(SKY_PRESETS.desert_noon.key).toBe('desert_noon');

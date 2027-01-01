@@ -50,6 +50,7 @@ describe('assets catalog & track meta loading', () => {
       'forest_trail',
       'graybox_oval',
       'neon_city',
+      'shenzhen_bay',
       'sky_park',
       'snow_village',
       'sunny_seaside',

@@ -64,6 +64,11 @@ def parse_args() -> argparse.Namespace:
         default="all",
         help="asset subset to generate (default: all formal vehicles, tracks, and hero props)",
     )
+    parser.add_argument(
+        "--id",
+        default=None,
+        help="optional single asset stem to build (e.g. shenzhen_bay)",
+    )
     return parser.parse_args(argv)
 
 
@@ -325,12 +330,16 @@ def main() -> int:
         for p in sorted(STD_VEHICLES_DIR.glob("*.blend")):
             if p.stem.startswith("graybox_"):
                 continue
+            if args.id and p.stem != args.id:
+                continue
             if args.only == "pilot" and p.stem not in PILOT_VEHICLES:
                 continue
             build_hd_vehicle(p)
     if args.only in ("all", "pilot", "tracks"):
         for p in sorted(STD_TRACKS_DIR.glob("*.blend")):
             if p.stem.startswith("graybox_"):
+                continue
+            if args.id and p.stem != args.id:
                 continue
             if args.only == "pilot" and p.stem not in PILOT_TRACKS:
                 continue
@@ -339,6 +348,8 @@ def main() -> int:
         for src in sorted(STD_PROPS_DIR.glob("*.blend")):
             pid = src.stem
             if pid.startswith("graybox_"):
+                continue
+            if args.id and pid != args.id:
                 continue
             levels, angle_deg, disp = HD_PROP_CONFIGS.get(pid, DEFAULT_PROP_CFG)
             build_hd_prop(src, levels=levels, angle_deg=angle_deg, disp=disp)

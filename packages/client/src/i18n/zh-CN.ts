@@ -246,6 +246,7 @@ export const zhCN: MessageDict = {
   'track.snow_village': '雪山木屋小镇',
   'track.desert_canyon': '赤岩峡谷环道',
   'track.sky_park': '云端糖果乐园',
+  'track.shenzhen_bay': '深圳湾滨海环道',
   'track.graybox_oval': '灰盒测试环道',
 
   'vehicle.road_bike': '追风公路车',

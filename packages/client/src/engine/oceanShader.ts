@@ -28,6 +28,7 @@ uniform vec3 uShallowColor;
 uniform vec3 uDeepColor;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uCoastalMode;
 
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
@@ -70,10 +71,15 @@ void main() {
   float hz = waveHeight(vWorldPos.xz + vec2(0.0, eps), uTime, detailFade);
   vec3 N = normalize(vec3((h0 - hx) * 1.65, 1.0, (h0 - hz) * 1.65));
 
-  // Lagoon (inside track loop) glows vibrant tropical turquoise; outer sea deepens to cerulean.
+  // Lagoon (mode 0, sunny_seaside) glows turquoise inside the track loop.
+  // Bay (mode 1, shenzhen_bay) transitions from turquoise along the west/north Nanshan shore
+  // to deep South China Sea cerulean toward the east/south open bay & Hong Kong hills.
   float radial = length(vWorldPos.xz);
   float lagoonMask = 1.0 - smoothstep(105.0, 240.0, radial);
-  vec3 baseCol = mix(uDeepColor, uShallowColor, clamp(lagoonMask * 0.85 + h0 * 0.25, 0.0, 1.0));
+  float shoreDist = max(0.0, vWorldPos.x - 125.0) * 0.72 + max(0.0, vWorldPos.z - 220.0) * 0.78;
+  float bayShallowMask = 1.0 - smoothstep(35.0, 320.0, shoreDist);
+  float shallowMask = mix(lagoonMask, bayShallowMask, uCoastalMode);
+  vec3 baseCol = mix(uDeepColor, uShallowColor, clamp(shallowMask * 0.85 + h0 * 0.25, 0.0, 1.0));
 
   // Soft animated crest foam glints (no harsh banding!)
   float foamMask = smoothstep(0.66, 0.84, h0) * detailFade * 0.32;
@@ -106,19 +112,22 @@ export function createOceanMaterial(config: {
   skyTop: number;
   fogColor: number | null;
   fogDensity: number;
+  coastalMode?: 'lagoon' | 'bay';
 }): THREE.ShaderMaterial {
+  const isBay = config.coastalMode === 'bay';
   return new THREE.ShaderMaterial({
-    name: 'MAT_OceanShader',
+    name: isBay ? 'MAT_BayOceanShader' : 'MAT_OceanShader',
     uniforms: {
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(...config.sunDirection).normalize() },
       uSunColor: { value: new THREE.Color(config.sunColor) },
       uSkyHorizon: { value: new THREE.Color(config.skyHorizon) },
       uSkyTop: { value: new THREE.Color(config.skyTop) },
-      uShallowColor: { value: new THREE.Color(0x14b8c8) },
-      uDeepColor: { value: new THREE.Color(0x0b5ca8) },
+      uShallowColor: { value: new THREE.Color(isBay ? 0x16a8be : 0x14b8c8) },
+      uDeepColor: { value: new THREE.Color(isBay ? 0x0a539c : 0x0b5ca8) },
       uFogColor: { value: new THREE.Color(config.fogColor ?? config.skyHorizon) },
       uFogDensity: { value: config.fogColor !== null ? config.fogDensity : 0 },
+      uCoastalMode: { value: isBay ? 1.0 : 0.0 },
     },
     vertexShader: OCEAN_VERTEX,
     fragmentShader: OCEAN_FRAGMENT,

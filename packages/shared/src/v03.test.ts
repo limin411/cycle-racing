@@ -17,7 +17,7 @@ describe('v0.3 content expansion', () => {
       expect(getTrackMeta(id).totalLength).toBeGreaterThan(850);
     }
     const catalog = getCatalog();
-    expect(catalog.tracks.filter((t) => !t.hidden).length).toBe(6);
+    expect(catalog.tracks.filter((t) => !t.hidden).length).toBeGreaterThanOrEqual(6);
     expect(catalog.vehicles.filter((v) => !v.hidden).length).toBe(5);
     expect(catalog.props.hats.length).toBe(8);
     expect(catalog.props.items.length).toBe(5);

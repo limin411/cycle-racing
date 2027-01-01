@@ -58,7 +58,9 @@
     - 活动主题配置、`ADMIN_TOKEN` 管理/导出/清榜接口、PWA Manifest + SW、社区 Mod 脚手架与运维备份指南
 14. **[14-ultra-hd-blender-tripo-plan.md](./14-ultra-hd-blender-tripo-plan.md)** *(Blender + Tripo 极高画质方案与 RustFS 分发规范)*
     - Tripo + Blender vs 纯 Blender 分工、独立 `ultra` 高清包预算（4K / 60~120 MB）、RustFS 私有桶与 `/assets-hd/*` 流式代理、`sunny_seaside` + `road_bike` 试点计划
-15. **[changelog/](../changelog/README.md)** *(变更留痕)*
+15. **[15-shenzhen-bay-track-plan.md](./15-shenzhen-bay-track-plan.md)** *(深圳湾滨海环道 OSM 实景驱动与 Ultra HD 双档方案)*
+    - 基于真实 OpenStreetMap（ODbL 1.0）海岸线/人才公园/内湖/后海楼群/春笋/春茧/深圳湾大桥轮廓，晴朗蓝天白昼 `shenzhen_day` 预设、单侧海湾着色器升级及 Ultra HD 4K/KTX2/RustFS 同步规划
+16. **[changelog/](../changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](../changelog/README.md) 新增一条变更记录并更新索引表。

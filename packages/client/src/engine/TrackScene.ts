@@ -650,6 +650,11 @@ export class TrackScene {
           this.oceanMaterials.push(ocean);
           return ocean;
         }
+        if (mname.includes('MAT_Water_ShenzhenBay')) {
+          const ocean = createOceanMaterial({ ...presetConfig, coastalMode: 'bay' });
+          this.oceanMaterials.push(ocean);
+          return ocean;
+        }
         const std = m as THREE.MeshStandardMaterial;
         if (std.isMeshStandardMaterial) {
           if (mname.includes('MAT_Skyscraper_')) std.emissiveIntensity = 0.55;

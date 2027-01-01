@@ -246,6 +246,7 @@ export const zhTW: MessageDict = {
   'track.snow_village': '雪山木屋小鎮',
   'track.desert_canyon': '赤岩峽谷環道',
   'track.sky_park': '雲端糖果樂園',
+  'track.shenzhen_bay': '深圳灣濱海環道',
   'track.graybox_oval': '灰盒測試環道',
 
   'vehicle.road_bike': '追風公路車',
