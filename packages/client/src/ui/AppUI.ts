@@ -713,6 +713,12 @@ const SHELL_HTML = `
 </div>
 
 <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
+<div id="hd-progress-banner" class="hd-progress-banner" role="status" aria-live="polite" hidden>
+  <div class="hd-progress-text"></div>
+  <div class="hd-progress-track" aria-hidden="true">
+    <div class="hd-progress-fill"></div>
+  </div>
+</div>
 
 <div id="spectator-banner" class="spectator-banner">
   <span class="spectator-text" data-i18n="spectator.banner"></span>
@@ -906,6 +912,9 @@ export class AppUI {
   private toastHideTimer: number | null = null;
   private toastNextTimer: number | null = null;
   private copyFeedbackTimer: number | null = null;
+  private hdProgressVisible = false;
+  private lastHdProgressAt = 0;
+  private lastHdCompletedCount = -1;
 
   private settingsOpen = false;
   private pendingReady: boolean | null = null;
@@ -1029,6 +1038,9 @@ export class AppUI {
   private countdownOverlay!: HTMLElement;
   private countdownNumber!: HTMLElement;
   private toastBanner!: HTMLElement;
+  private hdProgressBanner!: HTMLElement;
+  private hdProgressText!: HTMLElement;
+  private hdProgressFill!: HTMLElement;
   private spectatorBanner!: HTMLElement;
   private cycleSpectatorBtn!: HTMLButtonElement;
 
@@ -1465,6 +1477,7 @@ export class AppUI {
     }
     this.toastQueue = [];
     this.toastActive = null;
+    this.hideHdDownloadProgress();
     this.pendingConfig = null;
     this.pendingReady = null;
 
@@ -1647,6 +1660,9 @@ export class AppUI {
     this.countdownNumber = requireEl<HTMLElement>(this.root, '#countdown-number');
     this.cancelCountdownBtn = requireEl<HTMLButtonElement>(this.root, '#cancel-countdown-btn');
     this.toastBanner = requireEl<HTMLElement>(this.root, '#toast-banner');
+    this.hdProgressBanner = requireEl<HTMLElement>(this.root, '#hd-progress-banner');
+    this.hdProgressText = requireEl<HTMLElement>(this.hdProgressBanner, '.hd-progress-text');
+    this.hdProgressFill = requireEl<HTMLElement>(this.hdProgressBanner, '.hd-progress-fill');
     this.spectatorBanner = requireEl<HTMLElement>(this.root, '#spectator-banner');
     this.spectatorCheerBtn = requireEl<HTMLButtonElement>(this.root, '#spectator-cheer-btn');
     this.cycleSpectatorBtn = requireEl<HTMLButtonElement>(this.root, '[data-testid="cycle-spectator-btn"]');
@@ -1954,6 +1970,64 @@ export class AppUI {
       { value: 'low', label: t('settings.qualityLow') },
     );
     return options;
+  }
+
+  /** Show or update the live Ultra HD bulk download progress bar. */
+  setHdDownloadProgress(progress: {
+    loadedBytes: number;
+    totalBytes: number;
+    completedCount: number;
+    totalCount: number;
+    done?: boolean;
+  }): void {
+    if (this.disposed) return;
+    if (progress.done || (progress.totalBytes <= 0 && progress.totalCount <= 0)) {
+      this.hideHdDownloadProgress();
+      return;
+    }
+    const clampedTotal = Math.max(0, progress.totalBytes);
+    const clampedLoaded = Math.min(
+      Math.max(0, progress.loadedBytes),
+      clampedTotal || Math.max(0, progress.loadedBytes),
+    );
+    const ratio =
+      clampedTotal > 0
+        ? clampedLoaded / clampedTotal
+        : progress.totalCount > 0
+          ? progress.completedCount / progress.totalCount
+          : 0;
+    const percent = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const shouldUpdate =
+      !this.hdProgressVisible ||
+      progress.completedCount !== this.lastHdCompletedCount ||
+      percent === 0 ||
+      percent === 100 ||
+      now - this.lastHdProgressAt >= 80;
+    if (!shouldUpdate) return;
+    this.lastHdProgressAt = now;
+    this.lastHdCompletedCount = progress.completedCount;
+    this.hdProgressVisible = true;
+    const loadedMb = (clampedLoaded / (1024 * 1024)).toFixed(1);
+    const totalMb = Math.max(0.1, clampedTotal / (1024 * 1024)).toFixed(1);
+    this.hdProgressText.textContent = t('hd.downloadingAll', {
+      loaded: loadedMb,
+      total: totalMb,
+      percent,
+    });
+    this.hdProgressFill.style.width = `${percent}%`;
+    this.hdProgressBanner.hidden = false;
+  }
+
+  /** Hide the live Ultra HD bulk download progress bar. */
+  hideHdDownloadProgress(): void {
+    this.hdProgressVisible = false;
+    this.lastHdProgressAt = 0;
+    this.lastHdCompletedCount = -1;
+    if (!this.hdProgressBanner) return;
+    this.hdProgressBanner.hidden = true;
+    this.hdProgressText.textContent = '';
+    this.hdProgressFill.style.width = '0%';
   }
 
   /** Enable or disable the desktop-only Ultra HD quality option after probing RustFS catalog. */

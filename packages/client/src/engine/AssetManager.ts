@@ -135,6 +135,33 @@ export interface HdDownloadProgress {
   totalBytes: number;
 }
 
+export interface HdBulkProgress {
+  loadedBytes: number;
+  totalBytes: number;
+  completedCount: number;
+  totalCount: number;
+  done: boolean;
+}
+
+export interface HdPreloadOptions {
+  /** Vehicle IDs to download before remaining catalog entries. */
+  priorityVehicleIds?: readonly string[];
+  /** Track IDs to download before remaining catalog entries. */
+  priorityTrackIds?: readonly string[];
+  /** Maximum concurrent HD downloads (defaults to 4). */
+  concurrency?: number;
+  /** Optional cumulative progress listener for this preload call. */
+  onProgress?: HdBulkProgressCallback;
+}
+
+export interface HdPreloadResult {
+  loadedCount: number;
+  failedCount: number;
+  aborted: boolean;
+  totalCount: number;
+  totalBytes: number;
+}
+
 export interface HdFallbackEvent {
   kind: 'vehicle' | 'track' | 'prop';
   id: string;
@@ -142,7 +169,27 @@ export interface HdFallbackEvent {
 }
 
 export type HdProgressCallback = (progress: HdDownloadProgress) => void;
+export type HdBulkProgressCallback = (progress: HdBulkProgress) => void;
 export type HdFallbackCallback = (event: HdFallbackEvent) => void;
+
+interface HdManifestItem {
+  key: string;
+  kind: 'vehicle' | 'track' | 'prop' | 'texture';
+  id: string;
+  sizeBytes: number;
+}
+
+const DEFAULT_HD_PRELOAD_CONCURRENCY = 4;
+
+function createAbortError(message = 'HD asset download aborted'): Error {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
 
 function appendVersion(url: string, version: string | undefined): string {
   if (!version) return url;
@@ -190,13 +237,20 @@ export class AssetManager {
   private readonly hdProps = new Map<string, PropAsset>();
   private readonly hdSharedTextures = new Map<string, THREE.Texture>();
   private readonly hdSharedTexturePromises = new Map<string, Promise<THREE.Texture>>();
-  private hdReleaseGeneration = 0;
+  private hdGeneration = 0;
+  private hdAbortController: AbortController | null = null;
+  private readonly hdProgressBytes = new Map<string, { loaded: number; total: number }>();
+  private readonly hdCompletedKeys = new Set<string>();
+  private readonly hdBulkProgressListeners = new Set<HdBulkProgressCallback>();
+  private hdPreloadPromise: Promise<HdPreloadResult> | null = null;
+  private hdPreloadGen = -1;
   private ktx2Loader: KTX2Loader | null = null;
   private readonly loading = new Map<string, Promise<unknown>>();
   private hdCatalog: HdAssetCatalog | null = null;
   private hdCatalogChecked = false;
   private hdEnabled = false;
   private onHdProgress: HdProgressCallback | null = null;
+  private onHdBulkProgress: HdBulkProgressCallback | null = null;
   private onHdFallback: HdFallbackCallback | null = null;
   private maxAnisotropy = 1;
   private disposed = false;
@@ -271,14 +325,302 @@ export class AssetManager {
 
   setHdCallbacks(callbacks: {
     onProgress?: HdProgressCallback | null;
+    onBulkProgress?: HdBulkProgressCallback | null;
     onFallback?: HdFallbackCallback | null;
   }): void {
     this.onHdProgress = callbacks.onProgress ?? null;
+    this.onHdBulkProgress = callbacks.onBulkProgress ?? null;
     this.onHdFallback = callbacks.onFallback ?? null;
   }
 
   setHdEnabled(enabled: boolean): void {
+    if (this.hdEnabled === enabled) {
+      if (enabled && (!this.hdAbortController || this.hdAbortController.signal.aborted)) {
+        this.hdAbortController = new AbortController();
+        this.seedHdProgress();
+      }
+      return;
+    }
     this.hdEnabled = enabled;
+    if (enabled) {
+      this.hdAbortController = new AbortController();
+      this.seedHdProgress();
+    } else {
+      this.hdGeneration += 1;
+      this.hdAbortController?.abort();
+      this.hdAbortController = null;
+      this.hdPreloadPromise = null;
+      this.hdPreloadGen = -1;
+    }
+  }
+
+  private isHdGenerationCurrent(gen: number): boolean {
+    return !this.disposed && this.hdEnabled && gen === this.hdGeneration;
+  }
+
+  private getHdAbortSignal(): AbortSignal {
+    if (!this.hdAbortController || this.hdAbortController.signal.aborted) {
+      this.hdAbortController = new AbortController();
+    }
+    return this.hdAbortController.signal;
+  }
+
+  private listHdManifestItems(): HdManifestItem[] {
+    if (!this.hdCatalog) return [];
+    const items: HdManifestItem[] = [];
+    const seen = new Set<string>();
+    const add = (kind: HdManifestItem['kind'], id: string, sizeBytes: number): void => {
+      const key = `${kind}:${id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push({ key, kind, id, sizeBytes: Math.max(0, Number(sizeBytes) || 0) });
+    };
+    for (const vehicle of this.hdCatalog.vehicles) {
+      if (this.catalog && !this.catalog.vehicles.some((entry) => entry.id === vehicle.id)) continue;
+      add('vehicle', vehicle.id, vehicle.sizeBytes);
+    }
+    for (const track of this.hdCatalog.tracks) {
+      if (this.catalog && !this.catalog.tracks.some((entry) => entry.id === track.id)) continue;
+      add('track', track.id, track.sizeBytes);
+    }
+    for (const prop of [
+      ...this.hdCatalog.props.items,
+      ...this.hdCatalog.props.hats,
+      ...this.hdCatalog.props.decor,
+    ]) {
+      add('prop', prop.id, prop.sizeBytes);
+    }
+    for (const [name, entry] of Object.entries(this.hdCatalog.textures ?? {})) {
+      add('texture', name, entry.sizeBytes);
+    }
+    return items;
+  }
+
+  private isHdItemCached(item: HdManifestItem): boolean {
+    if (item.kind === 'vehicle') return this.hdVehicles.has(item.id);
+    if (item.kind === 'track') return this.hdTracks.has(item.id);
+    if (item.kind === 'prop') return this.hdProps.has(item.id);
+    return this.hdSharedTextures.has(item.id);
+  }
+
+  private seedHdProgress(): void {
+    const items = this.listHdManifestItems();
+    const validKeys = new Set<string>();
+    for (const item of items) {
+      validKeys.add(item.key);
+      const cached = this.isHdItemCached(item);
+      if (cached) {
+        this.hdProgressBytes.set(item.key, { loaded: item.sizeBytes, total: item.sizeBytes });
+        this.hdCompletedKeys.add(item.key);
+        continue;
+      }
+      const existing = this.hdProgressBytes.get(item.key);
+      const loaded = existing
+        ? item.sizeBytes > 0
+          ? Math.min(existing.loaded, item.sizeBytes)
+          : existing.loaded
+        : 0;
+      this.hdProgressBytes.set(item.key, { loaded, total: item.sizeBytes });
+    }
+    for (const key of this.hdProgressBytes.keys()) {
+      if (!validKeys.has(key)) this.hdProgressBytes.delete(key);
+    }
+    for (const key of this.hdCompletedKeys) {
+      if (!validKeys.has(key)) this.hdCompletedKeys.delete(key);
+    }
+  }
+
+  private updateHdItemProgress(
+    progressKey: string | undefined,
+    loadedBytes: number,
+    totalBytes: number,
+  ): void {
+    if (!progressKey || !this.hdEnabled || !this.hdCatalog) return;
+    const existing = this.hdProgressBytes.get(progressKey);
+    const total = existing && existing.total > 0 ? existing.total : Math.max(0, totalBytes);
+    const clamped = total > 0 ? Math.min(loadedBytes, total) : Math.max(0, loadedBytes);
+    const loaded = existing ? Math.max(existing.loaded, clamped) : clamped;
+    this.hdProgressBytes.set(progressKey, { loaded, total });
+    this.emitHdBulkProgress(false);
+  }
+
+  private markHdItemComplete(progressKey: string | undefined): void {
+    if (!progressKey || !this.hdEnabled || !this.hdCatalog) return;
+    const existing = this.hdProgressBytes.get(progressKey);
+    if (existing) {
+      this.hdProgressBytes.set(progressKey, {
+        loaded: Math.max(existing.loaded, existing.total),
+        total: existing.total,
+      });
+    }
+    this.hdCompletedKeys.add(progressKey);
+    this.emitHdBulkProgress(false);
+  }
+
+  private emitHdBulkProgress(done: boolean): void {
+    if (!this.onHdBulkProgress && this.hdBulkProgressListeners.size === 0) return;
+    const snapshot = this.getHdBulkProgress(done);
+    this.onHdBulkProgress?.(snapshot);
+    for (const listener of this.hdBulkProgressListeners) {
+      listener(snapshot);
+    }
+  }
+
+  getHdBulkProgress(doneOverride?: boolean): HdBulkProgress {
+    const items = this.listHdManifestItems();
+    let loadedBytes = 0;
+    let totalBytes = 0;
+    let completedCount = 0;
+    for (const item of items) {
+      const entry = this.hdProgressBytes.get(item.key);
+      const cached = this.isHdItemCached(item);
+      const total = entry && entry.total > 0 ? entry.total : item.sizeBytes;
+      const loaded = cached ? total : entry ? Math.min(entry.loaded, total || entry.loaded) : 0;
+      totalBytes += total;
+      loadedBytes += loaded;
+      if (cached || this.hdCompletedKeys.has(item.key)) completedCount += 1;
+    }
+    const totalCount = items.length;
+    const done = doneOverride ?? (totalCount > 0 && completedCount >= totalCount);
+    return {
+      loadedBytes: Math.min(loadedBytes, totalBytes || loadedBytes),
+      totalBytes,
+      completedCount,
+      totalCount,
+      done,
+    };
+  }
+
+  getHdTotalBytes(): number {
+    return this.getHdBulkProgress().totalBytes;
+  }
+
+  /**
+   * Download and parse every asset listed in `catalog-hd.json` (vehicles, tracks,
+   * items, hats, decor props and any standalone shared KTX2 textures) using a
+   * bounded concurrency pool. Aborts cleanly if HD mode is disabled or released.
+   */
+  async preloadAllHdAssets(options: HdPreloadOptions = {}): Promise<HdPreloadResult> {
+    if (options.onProgress) {
+      this.hdBulkProgressListeners.add(options.onProgress);
+    }
+    const detachListener = (): void => {
+      if (options.onProgress) this.hdBulkProgressListeners.delete(options.onProgress);
+    };
+
+    if (this.disposed || !this.hdEnabled || !this.hdCatalog || !this.isHdAvailable()) {
+      detachListener();
+      return { loadedCount: 0, failedCount: 0, aborted: false, totalCount: 0, totalBytes: 0 };
+    }
+
+    const gen = this.hdGeneration;
+    if (this.hdPreloadPromise && this.hdPreloadGen === gen) {
+      const current = this.getHdBulkProgress(false);
+      options.onProgress?.(current);
+      try {
+        return await this.hdPreloadPromise;
+      } finally {
+        detachListener();
+      }
+    }
+
+    const promise = (async (): Promise<HdPreloadResult> => {
+      this.seedHdProgress();
+      const allItems = this.listHdManifestItems();
+      const totalCount = allItems.length;
+      const totalBytes = allItems.reduce((sum, item) => sum + item.sizeBytes, 0);
+
+      const priorityVehicleSet = new Set(options.priorityVehicleIds ?? []);
+      const priorityTrackSet = new Set(options.priorityTrackIds ?? []);
+      const vehicles = allItems.filter((item) => item.kind === 'vehicle');
+      const tracks = allItems.filter((item) => item.kind === 'track');
+      const itemProps = new Set(this.hdCatalog?.props.items.map((p) => p.id) ?? []);
+      const hatProps = new Set(this.hdCatalog?.props.hats.map((p) => p.id) ?? []);
+      const props = allItems.filter((item) => item.kind === 'prop');
+      const textures = allItems.filter((item) => item.kind === 'texture');
+
+      const queue: HdManifestItem[] = [
+        ...vehicles.filter((item) => priorityVehicleSet.has(item.id)),
+        ...tracks.filter((item) => priorityTrackSet.has(item.id)),
+        ...vehicles.filter((item) => !priorityVehicleSet.has(item.id)),
+        ...props.filter((item) => itemProps.has(item.id)),
+        ...props.filter((item) => hatProps.has(item.id) && !itemProps.has(item.id)),
+        ...props.filter((item) => !itemProps.has(item.id) && !hatProps.has(item.id)),
+        ...tracks.filter((item) => !priorityTrackSet.has(item.id)),
+        ...textures,
+      ];
+
+      this.emitHdBulkProgress(false);
+
+      let loadedCount = 0;
+      let failedCount = 0;
+      let nextIdx = 0;
+      const concurrency = Math.max(
+        1,
+        Math.min(8, Math.floor(options.concurrency ?? DEFAULT_HD_PRELOAD_CONCURRENCY)),
+      );
+
+      const runTask = async (item: HdManifestItem): Promise<void> => {
+        if (!this.isHdGenerationCurrent(gen)) return;
+        if (this.isHdItemCached(item)) {
+          loadedCount += 1;
+          this.markHdItemComplete(item.key);
+          return;
+        }
+        try {
+          if (item.kind === 'vehicle') {
+            await this.loadVehicle(item.id);
+          } else if (item.kind === 'track') {
+            await this.loadTrack(item.id);
+          } else if (item.kind === 'prop') {
+            await this.loadProp(item.id);
+          } else {
+            await this.loadHdSharedTexture(item.id, gen, this.getHdAbortSignal());
+          }
+          if (!this.isHdGenerationCurrent(gen)) return;
+          if (this.isHdItemCached(item)) {
+            loadedCount += 1;
+          } else {
+            failedCount += 1;
+          }
+          this.markHdItemComplete(item.key);
+        } catch (error) {
+          if (isAbortError(error) || !this.isHdGenerationCurrent(gen)) return;
+          failedCount += 1;
+          this.markHdItemComplete(item.key);
+        }
+      };
+
+      const workerCount = Math.min(concurrency, queue.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (this.isHdGenerationCurrent(gen)) {
+            const idx = nextIdx++;
+            if (idx >= queue.length) break;
+            await runTask(queue[idx]);
+          }
+        }),
+      );
+
+      const aborted = !this.isHdGenerationCurrent(gen);
+      if (!aborted) {
+        this.emitHdBulkProgress(true);
+      }
+      return { loadedCount, failedCount, aborted, totalCount, totalBytes };
+    })().finally(() => {
+      if (this.hdPreloadPromise === promise) {
+        this.hdPreloadPromise = null;
+        this.hdPreloadGen = -1;
+      }
+    });
+
+    this.hdPreloadPromise = promise;
+    this.hdPreloadGen = gen;
+    try {
+      return await promise;
+    } finally {
+      detachListener();
+    }
   }
 
   isHdEnabled(): boolean {
@@ -325,6 +667,7 @@ export class AssetManager {
         this.hdCatalog = null;
       }
       this.hdCatalogChecked = true;
+      if (this.hdEnabled) this.seedHdProgress();
       return this.hdCatalog;
     })().finally(() => {
       this.loading.delete('hd-catalog');
@@ -349,8 +692,10 @@ export class AssetManager {
     url: string,
     totalHint: number,
     assetId: string,
+    progressKey?: string,
+    signal?: AbortSignal,
   ): Promise<ArrayBuffer> {
-    const response = await fetch(url);
+    const response = await fetch(url, signal ? { signal } : undefined);
     if (!response.ok) {
       throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
     }
@@ -359,18 +704,26 @@ export class AssetManager {
     const reader = response.body?.getReader?.();
     if (!reader) {
       const buf = await response.arrayBuffer();
-      this.onHdProgress?.({ assetId, loadedBytes: buf.byteLength, totalBytes: totalBytes || buf.byteLength });
+      const effectiveTotal = totalBytes || buf.byteLength;
+      this.updateHdItemProgress(progressKey, buf.byteLength, effectiveTotal);
+      this.onHdProgress?.({ assetId, loadedBytes: buf.byteLength, totalBytes: effectiveTotal });
       return buf;
     }
     const chunks: Uint8Array[] = [];
     let loadedBytes = 0;
     while (true) {
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => undefined);
+        throw createAbortError();
+      }
       const { done, value } = await reader.read();
       if (done) break;
       if (value) {
         chunks.push(value);
         loadedBytes += value.byteLength;
-        this.onHdProgress?.({ assetId, loadedBytes, totalBytes: totalBytes || loadedBytes });
+        const effectiveTotal = totalBytes || loadedBytes;
+        this.updateHdItemProgress(progressKey, loadedBytes, effectiveTotal);
+        this.onHdProgress?.({ assetId, loadedBytes, totalBytes: effectiveTotal });
       }
     }
     const out = new Uint8Array(loadedBytes);
@@ -386,15 +739,22 @@ export class AssetManager {
     url: string,
     totalHint: number,
     assetId: string,
+    progressKey?: string,
+    signal?: AbortSignal,
   ): Promise<GLTF> {
-    const buffer = await this.fetchBinaryWithProgress(url, totalHint, assetId);
+    const buffer = await this.fetchBinaryWithProgress(url, totalHint, assetId, progressKey, signal);
+    if (signal?.aborted) throw createAbortError();
     if (typeof this.loader.parseAsync === 'function') {
       return await this.loader.parseAsync(buffer, '');
     }
     return await this.loader.loadAsync(url);
   }
 
-  private async loadHdSharedTexture(name: string): Promise<THREE.Texture> {
+  private async loadHdSharedTexture(
+    name: string,
+    expectedGen?: number,
+    signal?: AbortSignal,
+  ): Promise<THREE.Texture> {
     const cached = this.hdSharedTextures.get(name);
     if (cached) return cached;
     const pending = this.hdSharedTexturePromises.get(name);
@@ -408,17 +768,28 @@ export class AssetManager {
       throw new Error(`AssetManager: KTX2Loader is not configured for shared texture "${name}"`);
     }
 
-    const gen = this.hdReleaseGeneration;
+    const gen = expectedGen ?? this.hdGeneration;
+    const activeSignal = signal ?? this.getHdAbortSignal();
     const url = this.url(appendVersion(entry.url, entry.version));
     const loader = this.ktx2Loader;
+    const progressKey = `texture:${name}`;
     const promise = (async (): Promise<THREE.Texture> => {
-      const buffer = await this.fetchBinaryWithProgress(url, entry.sizeBytes, name);
+      const buffer = await this.fetchBinaryWithProgress(
+        url,
+        entry.sizeBytes,
+        name,
+        progressKey,
+        activeSignal,
+      );
+      if (!this.isHdGenerationCurrent(gen)) {
+        throw createAbortError(`AssetManager: shared texture "${name}" cancelled before parse`);
+      }
       const texture = await new Promise<THREE.Texture>((resolve, reject) => {
         loader.parse(buffer, resolve, reject);
       });
-      if (this.disposed || gen !== this.hdReleaseGeneration) {
+      if (!this.isHdGenerationCurrent(gen)) {
         texture.dispose();
-        throw new Error(`AssetManager: shared texture "${name}" released before ready`);
+        throw createAbortError(`AssetManager: shared texture "${name}" released before ready`);
       }
       texture.name = name;
       texture.wrapS = THREE.RepeatWrapping;
@@ -430,15 +801,22 @@ export class AssetManager {
       texture.userData = { ...texture.userData, isSharedHdTexture: true };
       texture.needsUpdate = true;
       this.hdSharedTextures.set(name, texture);
+      this.markHdItemComplete(progressKey);
       return texture;
     })().finally(() => {
-      this.hdSharedTexturePromises.delete(name);
+      if (this.hdSharedTexturePromises.get(name) === promise) {
+        this.hdSharedTexturePromises.delete(name);
+      }
     });
     this.hdSharedTexturePromises.set(name, promise);
     return promise;
   }
 
-  private async resolveHdSharedTextures(gltf: GLTF): Promise<void> {
+  private async resolveHdSharedTextures(
+    gltf: GLTF,
+    expectedGen?: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const tasks: Array<{
       material: THREE.MeshStandardMaterial;
       slot: HdTextureSlot;
@@ -469,7 +847,7 @@ export class AssetManager {
     const resolved = new Map<string, THREE.Texture>();
     await Promise.all(
       uniqueNames.map(async (name) => {
-        const tex = await this.loadHdSharedTexture(name);
+        const tex = await this.loadHdSharedTexture(name, expectedGen, signal);
         resolved.set(name, tex);
       }),
     );
@@ -520,13 +898,7 @@ export class AssetManager {
     }
   }
 
-  /**
-   * Release cached HD geometries and non-shared textures when stepping down
-   * from Ultra HD. Preserves the global `MAT_Palette` singleton and shared
-   * team materials used by standard assets.
-   */
-  releaseHdAssets(): void {
-    this.hdReleaseGeneration += 1;
+  private collectSharedMaterials(): Set<THREE.Material> {
     const sharedMaterials = new Set<THREE.Material>([
       ...this.teamColorClones.values(),
       ...(this.paletteMaterial ? [this.paletteMaterial] : []),
@@ -544,13 +916,13 @@ export class AssetManager {
         for (const m of mats) if (m) sharedMaterials.add(m);
       });
     }
-    const hdScenes = [
-      ...[...this.hdVehicles.values()].map((a) => a.scene),
-      ...[...this.hdTracks.values()].map((a) => a.scene),
-      ...[...this.hdProps.values()].map((a) => a.scene),
-    ];
+    return sharedMaterials;
+  }
+
+  private disposeHdScenes(scenes: THREE.Object3D[]): void {
+    const sharedMaterials = this.collectSharedMaterials();
     const disposedMats = new Set<THREE.Material>();
-    for (const scene of hdScenes) {
+    for (const scene of scenes) {
       scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
@@ -576,6 +948,27 @@ export class AssetManager {
         }
       });
     }
+  }
+
+  /**
+   * Release cached HD geometries and non-shared textures when stepping down
+   * from Ultra HD. Preserves the global `MAT_Palette` singleton and shared
+   * team materials used by standard assets.
+   */
+  releaseHdAssets(): void {
+    this.hdGeneration += 1;
+    this.hdAbortController?.abort();
+    this.hdAbortController = null;
+    this.hdPreloadPromise = null;
+    this.hdPreloadGen = -1;
+    this.hdProgressBytes.clear();
+    this.hdCompletedKeys.clear();
+    const hdScenes = [
+      ...[...this.hdVehicles.values()].map((a) => a.scene),
+      ...[...this.hdTracks.values()].map((a) => a.scene),
+      ...[...this.hdProps.values()].map((a) => a.scene),
+    ];
+    this.disposeHdScenes(hdScenes);
     for (const tex of this.hdSharedTextures.values()) {
       tex.dispose();
     }
@@ -597,8 +990,11 @@ export class AssetManager {
         const cachedHd = this.hdVehicles.get(id);
         if (cachedHd) return cachedHd;
         const hdKey = `hd:vehicle:${id}`;
+        const progressKey = `vehicle:${id}`;
         const pendingHd = this.loading.get(hdKey) as Promise<VehicleAsset> | undefined;
         if (pendingHd) return pendingHd;
+        const gen = this.hdGeneration;
+        const signal = this.getHdAbortSignal();
         const hdPromise = (async (): Promise<VehicleAsset> => {
           const catalog = await this.loadCatalog();
           const entry = catalog.vehicles.find((vehicle) => vehicle.id === id);
@@ -610,9 +1006,19 @@ export class AssetManager {
               this.url(appendVersion(hdEntry.modelUrl, hdEntry.version)),
               hdEntry.sizeBytes,
               id,
+              progressKey,
+              signal,
             ),
           ]);
-          await this.resolveHdSharedTextures(gltf);
+          if (!this.isHdGenerationCurrent(gen)) {
+            this.disposeHdScenes([gltf.scene]);
+            throw createAbortError();
+          }
+          await this.resolveHdSharedTextures(gltf, gen, signal);
+          if (!this.isHdGenerationCurrent(gen)) {
+            this.disposeHdScenes([gltf.scene]);
+            throw createAbortError();
+          }
           this.processGltf(gltf);
           this.captureTeamColorBase(gltf);
           const asset: VehicleAsset = {
@@ -623,14 +1029,18 @@ export class AssetManager {
             teamColorMaterialName: manifest.teamColorMaterial || 'MAT_TeamColor',
           };
           this.hdVehicles.set(id, asset);
+          this.markHdItemComplete(progressKey);
           return asset;
         })().finally(() => {
-          this.loading.delete(hdKey);
+          if (this.loading.get(hdKey) === hdPromise) this.loading.delete(hdKey);
         });
         this.loading.set(hdKey, hdPromise);
         try {
           return await hdPromise;
         } catch (error) {
+          if (isAbortError(error) || !this.isHdGenerationCurrent(gen)) {
+            throw error;
+          }
           this.onHdFallback?.({
             kind: 'vehicle',
             id,
@@ -679,8 +1089,11 @@ export class AssetManager {
         const cachedHd = this.hdTracks.get(id);
         if (cachedHd) return cachedHd;
         const hdKey = `hd:track:${id}`;
+        const progressKey = `track:${id}`;
         const pendingHd = this.loading.get(hdKey) as Promise<TrackAsset> | undefined;
         if (pendingHd) return pendingHd;
+        const gen = this.hdGeneration;
+        const signal = this.getHdAbortSignal();
         const hdPromise = (async (): Promise<TrackAsset> => {
           const catalog = await this.loadCatalog();
           const entry = catalog.tracks.find((track) => track.id === id);
@@ -692,20 +1105,34 @@ export class AssetManager {
               this.url(appendVersion(hdEntry.modelUrl, hdEntry.version)),
               hdEntry.sizeBytes,
               id,
+              progressKey,
+              signal,
             ),
           ]);
-          await this.resolveHdSharedTextures(gltf);
+          if (!this.isHdGenerationCurrent(gen)) {
+            this.disposeHdScenes([gltf.scene]);
+            throw createAbortError();
+          }
+          await this.resolveHdSharedTextures(gltf, gen, signal);
+          if (!this.isHdGenerationCurrent(gen)) {
+            this.disposeHdScenes([gltf.scene]);
+            throw createAbortError();
+          }
           this.processGltf(gltf);
           const asset: TrackAsset = { id, meta, scene: gltf.scene, gltf };
           this.hdTracks.set(id, asset);
+          this.markHdItemComplete(progressKey);
           return asset;
         })().finally(() => {
-          this.loading.delete(hdKey);
+          if (this.loading.get(hdKey) === hdPromise) this.loading.delete(hdKey);
         });
         this.loading.set(hdKey, hdPromise);
         try {
           return await hdPromise;
         } catch (error) {
+          if (isAbortError(error) || !this.isHdGenerationCurrent(gen)) {
+            throw error;
+          }
           this.onHdFallback?.({
             kind: 'track',
             id,
@@ -747,26 +1174,43 @@ export class AssetManager {
         const cachedHd = this.hdProps.get(id);
         if (cachedHd) return cachedHd;
         const hdKey = `hd:prop:${id}`;
+        const progressKey = `prop:${id}`;
         const pendingHd = this.loading.get(hdKey) as Promise<PropAsset> | undefined;
         if (pendingHd) return pendingHd;
+        const gen = this.hdGeneration;
+        const signal = this.getHdAbortSignal();
         const hdPromise = (async (): Promise<PropAsset> => {
           const gltf = await this.loadGltfWithProgress(
             this.url(appendVersion(hdEntry.modelUrl, hdEntry.version)),
             hdEntry.sizeBytes,
             id,
+            progressKey,
+            signal,
           );
-          await this.resolveHdSharedTextures(gltf);
+          if (!this.isHdGenerationCurrent(gen)) {
+            this.disposeHdScenes([gltf.scene]);
+            throw createAbortError();
+          }
+          await this.resolveHdSharedTextures(gltf, gen, signal);
+          if (!this.isHdGenerationCurrent(gen)) {
+            this.disposeHdScenes([gltf.scene]);
+            throw createAbortError();
+          }
           this.processGltf(gltf);
           const asset: PropAsset = { id, scene: gltf.scene, gltf };
           this.hdProps.set(id, asset);
+          this.markHdItemComplete(progressKey);
           return asset;
         })().finally(() => {
-          this.loading.delete(hdKey);
+          if (this.loading.get(hdKey) === hdPromise) this.loading.delete(hdKey);
         });
         this.loading.set(hdKey, hdPromise);
         try {
           return await hdPromise;
         } catch (error) {
+          if (isAbortError(error) || !this.isHdGenerationCurrent(gen)) {
+            throw error;
+          }
           this.onHdFallback?.({
             kind: 'prop',
             id,

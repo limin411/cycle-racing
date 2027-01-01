@@ -227,6 +227,8 @@ export const zhCN: MessageDict = {
   'toast.playersNotReady': '还有 {count} 名玩家未准备就绪',
   'toast.lowFpsQuality': '帧率偏低，已自动调整画质',
   'toast.hdLoading': '正在加载高清资源… {loaded} / {total} MB',
+  'hd.downloadingAll': '正在下载高清资源… {loaded} / {total} MB（{percent}%）',
+  'toast.hdAllLoaded': '全部高清资源已下载（{total} MB）',
   'toast.hdEnabled': '已切换至极高（高清模型）',
   'toast.hdFallback': '高清资源暂不可用，已回退至标准模型',
   'toast.hdUnavailable': '当前服务器未配置高清资产包，已保持高画质',

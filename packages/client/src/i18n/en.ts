@@ -225,6 +225,8 @@ export const en = {
   'toast.playersNotReady': 'Waiting for {count} player(s) to get ready',
   'toast.lowFpsQuality': 'Low FPS detected — adjusted graphics quality',
   'toast.hdLoading': 'Loading HD assets… {loaded} / {total} MB',
+  'hd.downloadingAll': 'Downloading HD assets… {loaded} / {total} MB ({percent}%)',
+  'toast.hdAllLoaded': 'All HD assets downloaded ({total} MB)',
   'toast.hdEnabled': 'Ultra HD models enabled',
   'toast.hdFallback': 'HD asset unavailable — using standard model',
   'toast.hdUnavailable': 'Ultra HD pack is not configured on this server — using High',

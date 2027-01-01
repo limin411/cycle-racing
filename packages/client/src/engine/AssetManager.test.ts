@@ -334,4 +334,289 @@ describe('AssetManager Ultra HD mode', () => {
     expect(disposeSpies[1]).toHaveBeenCalledTimes(1);
     manager.dispose();
   });
+
+  it('preloads all HD catalog resources (vehicles, tracks, items, hats, decor, standalone textures) with monotonic cumulative progress', async () => {
+    const fullCatalog = {
+      ...SAMPLE_CATALOG,
+      tracks: [
+        ...SAMPLE_CATALOG.tracks,
+        {
+          id: 'neon_city',
+          displayName: '霓虹都市立交',
+          modelUrl: '/assets/tracks/neon_city/track.glb',
+          metaUrl: '/assets/tracks/neon_city/meta.json',
+          totalLength: 1000,
+          defaultLaps: 2,
+          skyPreset: 'neon_night',
+        },
+      ],
+      props: {
+        items: [{ id: 'item_box', modelUrl: '/assets/props/item_box.glb' }],
+        hats: [{ id: 'hat_crown', modelUrl: '/assets/props/hat_crown.glb' }],
+        decor: [{ id: 'rock', modelUrl: '/assets/props/rock.glb' }],
+      },
+    };
+    const fullHdCatalog: HdAssetCatalog = {
+      schemaVersion: 1,
+      profile: 'ultra',
+      generatedAt: '2027-01-01T00:00:00.000Z',
+      textures: {
+        solo_albedo: {
+          url: '/assets-hd/textures/solo_albedo.ktx2',
+          sizeBytes: 100,
+          sha256: 'aaaa1111',
+          version: 'aaaa1111',
+          mimeType: 'image/ktx2',
+          colorSpace: 'srgb',
+        },
+      },
+      vehicles: [
+        {
+          id: 'road_bike',
+          modelUrl: '/assets-hd/vehicles/road_bike/vehicle.glb',
+          sizeBytes: 10,
+          sha256: 'v1',
+          version: 'v1',
+        },
+      ],
+      tracks: [
+        {
+          id: 'sunny_seaside',
+          modelUrl: '/assets-hd/tracks/sunny_seaside/track.glb',
+          sizeBytes: 40,
+          sha256: 't1',
+          version: 't1',
+        },
+        {
+          id: 'neon_city',
+          modelUrl: '/assets-hd/tracks/neon_city/track.glb',
+          sizeBytes: 50,
+          sha256: 't2',
+          version: 't2',
+        },
+      ],
+      props: {
+        items: [
+          {
+            id: 'item_box',
+            modelUrl: '/assets-hd/props/item_box.glb',
+            sizeBytes: 15,
+            sha256: 'i1',
+            version: 'i1',
+          },
+        ],
+        hats: [
+          {
+            id: 'hat_crown',
+            modelUrl: '/assets-hd/props/hat_crown.glb',
+            sizeBytes: 12,
+            sha256: 'h1',
+            version: 'h1',
+          },
+        ],
+        decor: [
+          {
+            id: 'rock',
+            modelUrl: '/assets-hd/props/rock.glb',
+            sizeBytes: 23,
+            sha256: 'd1',
+            version: 'd1',
+          },
+        ],
+      },
+    };
+
+    const fetchedHd: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        if (input === '/assets/catalog.json') {
+          return new Response(JSON.stringify(fullCatalog), { status: 200 });
+        }
+        if (input === '/assets-hd/catalog-hd.json') {
+          return new Response(JSON.stringify(fullHdCatalog), { status: 200 });
+        }
+        if (input === '/assets/vehicles/road_bike/manifest.json') {
+          return new Response(JSON.stringify(SAMPLE_MANIFEST), { status: 200 });
+        }
+        if (input.endsWith('/meta.json')) {
+          return new Response(
+            JSON.stringify({ schemaVersion: 1, id: 'track', totalLength: 1000, triggers: [] }),
+            { status: 200 },
+          );
+        }
+        if (input.startsWith('/assets-hd/')) {
+          fetchedHd.push(input);
+          return new Response(new Uint8Array([1, 2, 3, 4]), {
+            status: 200,
+            headers: { 'content-length': '4' },
+          });
+        }
+        return new Response('', { status: 404 });
+      }),
+    );
+
+    const manager = new AssetManager();
+    const internals = manager as unknown as {
+      loader: {
+        parseAsync: (buf: ArrayBuffer, path: string) => Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>;
+      };
+      ktx2Loader: {
+        parse: (buf: ArrayBuffer, onLoad: (t: THREE.Texture) => void, onError: (e: unknown) => void) => void;
+        dispose: () => void;
+      };
+    };
+    internals.ktx2Loader = {
+      parse: (_buf, onLoad) => onLoad(new THREE.Texture()),
+      dispose: vi.fn(),
+    };
+    internals.loader.parseAsync = vi.fn(async () => ({
+      scene: makeScene('hd_asset'),
+      animations: [],
+    }));
+
+    const snapshots: Array<{ loadedBytes: number; totalBytes: number; completedCount: number; done: boolean }> = [];
+    await manager.loadCatalog();
+    await manager.loadHdCatalog();
+    manager.setHdEnabled(true);
+
+    const result = await manager.preloadAllHdAssets({
+      priorityVehicleIds: ['road_bike'],
+      priorityTrackIds: ['sunny_seaside'],
+      concurrency: 2,
+      onProgress: (p) =>
+        snapshots.push({
+          loadedBytes: p.loadedBytes,
+          totalBytes: p.totalBytes,
+          completedCount: p.completedCount,
+          done: p.done,
+        }),
+    });
+
+    expect(result).toEqual({
+      loadedCount: 7,
+      failedCount: 0,
+      aborted: false,
+      totalCount: 7,
+      totalBytes: 250,
+    });
+    expect(fetchedHd).toHaveLength(7);
+    expect(fetchedHd.slice(0, 2)).toEqual([
+      '/assets-hd/vehicles/road_bike/vehicle.glb?v=v1',
+      '/assets-hd/tracks/sunny_seaside/track.glb?v=t1',
+    ]);
+    expect(manager.hasVehicle('road_bike')).toBe(true);
+    expect(manager.hasTrack('sunny_seaside')).toBe(true);
+    expect(manager.hasTrack('neon_city')).toBe(true);
+    expect(manager.hasProp('item_box')).toBe(true);
+    expect(manager.hasProp('hat_crown')).toBe(true);
+    expect(manager.hasProp('rock')).toBe(true);
+
+    for (let i = 1; i < snapshots.length; i += 1) {
+      expect(snapshots[i].loadedBytes).toBeGreaterThanOrEqual(snapshots[i - 1].loadedBytes);
+      expect(snapshots[i].totalBytes).toBe(250);
+    }
+    expect(snapshots[snapshots.length - 1]).toMatchObject({
+      loadedBytes: 250,
+      totalBytes: 250,
+      completedCount: 7,
+      done: true,
+    });
+    manager.dispose();
+  });
+
+  it('aborts in-flight HD preload cleanly when HD is disabled without firing fallback callbacks', async () => {
+    const abortCatalog: HdAssetCatalog = {
+      schemaVersion: 1,
+      profile: 'ultra',
+      generatedAt: '2027-01-01T00:00:00.000Z',
+      vehicles: [],
+      tracks: [
+        {
+          id: 'sunny_seaside',
+          modelUrl: '/assets-hd/tracks/sunny_seaside/track.glb',
+          sizeBytes: 100,
+          sha256: 't1',
+          version: 't1',
+        },
+        {
+          id: 'neon_city',
+          modelUrl: '/assets-hd/tracks/neon_city/track.glb',
+          sizeBytes: 100,
+          sha256: 't2',
+          version: 't2',
+        },
+      ],
+      props: { items: [], hats: [], decor: [] },
+    };
+    const fallbackSpy = vi.fn();
+    let abortedSignals = 0;
+    const fetchedUrls: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input === '/assets/catalog.json') {
+          return new Response(
+            JSON.stringify({
+              ...SAMPLE_CATALOG,
+              tracks: [
+                ...SAMPLE_CATALOG.tracks,
+                {
+                  id: 'neon_city',
+                  displayName: '霓虹都市立交',
+                  modelUrl: '/assets/tracks/neon_city/track.glb',
+                  metaUrl: '/assets/tracks/neon_city/meta.json',
+                  totalLength: 1000,
+                  defaultLaps: 2,
+                  skyPreset: 'neon_night',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (input === '/assets-hd/catalog-hd.json') {
+          return new Response(JSON.stringify(abortCatalog), { status: 200 });
+        }
+        if (input.endsWith('/meta.json')) {
+          return new Response(
+            JSON.stringify({ schemaVersion: 1, id: 'track', totalLength: 1000, triggers: [] }),
+            { status: 200 },
+          );
+        }
+        if (input.startsWith('/assets-hd/tracks/')) {
+          fetchedUrls.push(input);
+          return await new Promise<Response>((_resolve, reject) => {
+            const onAbort = () => {
+              abortedSignals += 1;
+              const err = new Error('aborted');
+              err.name = 'AbortError';
+              reject(err);
+            };
+            if (init?.signal?.aborted) onAbort();
+            else init?.signal?.addEventListener('abort', onAbort, { once: true });
+          });
+        }
+        return new Response('', { status: 404 });
+      }),
+    );
+
+    const manager = new AssetManager();
+    manager.setHdCallbacks({ onFallback: fallbackSpy });
+    await manager.loadCatalog();
+    await manager.loadHdCatalog();
+    manager.setHdEnabled(true);
+
+    const preloadPromise = manager.preloadAllHdAssets({ concurrency: 1 });
+    await new Promise((r) => setTimeout(r, 10));
+    manager.setHdEnabled(false);
+    const result = await preloadPromise;
+
+    expect(result.aborted).toBe(true);
+    expect(abortedSignals).toBe(1);
+    expect(fetchedUrls).toHaveLength(1);
+    expect(fallbackSpy).not.toHaveBeenCalled();
+    manager.dispose();
+  });
 });

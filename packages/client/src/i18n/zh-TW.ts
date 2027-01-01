@@ -227,6 +227,8 @@ export const zhTW: MessageDict = {
   'toast.playersNotReady': '還有 {count} 名玩家未準備就緒',
   'toast.lowFpsQuality': '影格率偏低，已自動調整畫質',
   'toast.hdLoading': '正在載入高清資源… {loaded} / {total} MB',
+  'hd.downloadingAll': '正在下載高清資源… {loaded} / {total} MB（{percent}%）',
+  'toast.hdAllLoaded': '全部高清資源已下載（{total} MB）',
   'toast.hdEnabled': '已切換至極高（高清模型）',
   'toast.hdFallback': '高清資源暫不可用，已回退至標準模型',
   'toast.hdUnavailable': '目前伺服器未設定高清資產包，已維持高畫質',

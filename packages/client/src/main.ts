@@ -234,7 +234,6 @@ async function main(): Promise<void> {
     });
   };
   let activeQuality: QualityTier = savedSettings.quality;
-  let lastProgressToastAt = 0;
   let reloadSeq = 0;
   let ui: AppUI;
   let wakeLock: WakeLockSentinel | null = null;
@@ -257,21 +256,45 @@ async function main(): Promise<void> {
   };
 
   assetManager.setHdCallbacks({
-    onProgress: ({ loadedBytes, totalBytes }) => {
-      if (disposed || !ui) return;
-      if (totalBytes < 2 * 1024 * 1024) return;
-      const now = performance.now();
-      if (loadedBytes < totalBytes && now - lastProgressToastAt < 180) return;
-      lastProgressToastAt = now;
-      const loadedMb = (loadedBytes / (1024 * 1024)).toFixed(1);
-      const totalMb = Math.max(0.1, totalBytes / (1024 * 1024)).toFixed(1);
-      ui.showToast(t('toast.hdLoading', { loaded: loadedMb, total: totalMb }), 'info');
+    onBulkProgress: (progress) => {
+      if (disposed || !ui || activeQuality !== 'ultra') return;
+      if (progress.done) {
+        ui.hideHdDownloadProgress();
+      } else {
+        ui.setHdDownloadProgress(progress);
+      }
     },
     onFallback: ({ kind, id, reason }) => {
       console.warn(`[cycle-racing] HD fallback for ${kind} "${id}": ${reason}`);
       ui?.showToast(t('toast.hdFallback'), 'warn');
     },
   });
+
+  const runFullHdPreload = async (
+    seq: number,
+    priorityVehicleIds: string[],
+    activeTrackId: string | null,
+    notifyOnComplete: boolean,
+  ): Promise<void> => {
+    const snapshot = assetManager.getHdBulkProgress(false);
+    if (snapshot.totalCount === 0) {
+      ui.hideHdDownloadProgress();
+      return;
+    }
+    if (snapshot.completedCount < snapshot.totalCount) {
+      ui.setHdDownloadProgress(snapshot);
+    }
+    const result = await assetManager.preloadAllHdAssets({
+      priorityVehicleIds,
+      priorityTrackIds: activeTrackId ? [activeTrackId] : [],
+    });
+    if (seq !== reloadSeq || disposed || result.aborted) return;
+    ui.hideHdDownloadProgress();
+    if (notifyOnComplete && result.totalBytes > 0 && result.failedCount === 0) {
+      const totalMb = Math.max(0.1, result.totalBytes / (1024 * 1024)).toFixed(1);
+      ui.showToast(t('toast.hdAllLoaded', { total: totalMb }), 'success');
+    }
+  };
 
   const reloadActiveAssetsForQuality = async (nextQuality: QualityTier): Promise<void> => {
     const seq = ++reloadSeq;
@@ -280,6 +303,7 @@ async function main(): Promise<void> {
       await assetManager.loadHdCatalog();
       if (seq !== reloadSeq || disposed) return;
       if (isMobile || !assetManager.isHdAvailable()) {
+        ui.hideHdDownloadProgress();
         ui.setHdAssetsAvailable(false);
         const fallbackTier: QualityTier = isMobile ? 'medium' : 'high';
         ui.setSettings({ quality: fallbackTier });
@@ -290,8 +314,16 @@ async function main(): Promise<void> {
         return;
       }
       ui.setHdAssetsAvailable(true);
+    } else {
+      ui.hideHdDownloadProgress();
     }
     assetManager.setHdEnabled(enteringUltra);
+    if (enteringUltra) {
+      const initial = assetManager.getHdBulkProgress(false);
+      if (initial.totalCount > 0 && initial.completedCount < initial.totalCount) {
+        ui.setHdDownloadProgress(initial);
+      }
+    }
     const activeTrackId = trackScene.getTrackId();
     const activeVehicleIds = new Set<string>([showcaseState.vehicleId]);
     if (net.room) {
@@ -302,7 +334,12 @@ async function main(): Promise<void> {
     await Promise.allSettled([...activeVehicleIds].map((id) => assetManager.loadVehicle(id)));
     if (seq !== reloadSeq || disposed) return;
     if (activeTrackId) {
-      await trackScene.loadTrack(activeTrackId);
+      try {
+        await trackScene.loadTrack(activeTrackId);
+      } catch (error) {
+        if (seq !== reloadSeq || disposed) return;
+        console.warn(`[cycle-racing] failed to reload track "${activeTrackId}"`, error);
+      }
       if (seq !== reloadSeq || disposed) return;
       trackScene.setPhase(phase);
       trackScene.setRole(role);
@@ -311,6 +348,7 @@ async function main(): Promise<void> {
     trackScene.refreshLobbyShowcase();
     if (enteringUltra) {
       ui.showToast(t('toast.hdEnabled'), 'info');
+      await runFullHdPreload(seq, [...activeVehicleIds], activeTrackId, true);
     } else {
       assetManager.releaseHdAssets();
     }
@@ -456,6 +494,9 @@ async function main(): Promise<void> {
     });
   }
   syncShowcase();
+  if (!isMobile && activeQuality === 'ultra' && hdAvailable) {
+    void runFullHdPreload(reloadSeq, [showcaseState.vehicleId], trackScene.getTrackId(), false);
+  }
 
   const preloadVehicles = (room: RoomState | null): void => {
     if (!room) return;
