@@ -127,6 +127,7 @@ export interface HudFrameInfo {
     boosting: boolean;
     posture: Posture;
     heldItem: ItemId | null;
+    heldItemCharges?: number;
     pendingItem?: ItemId | null;
     itemRollEndsAtServerTime?: number | null;
     superSprintTimer?: number;
@@ -226,6 +227,10 @@ const ITEM_ICONS: Record<ItemId, string> = {
   crosswind_gust: '🌪️',
   aero_shield: '🛡️',
   slipstream_magnet: '🧲',
+  peloton_bell: '🔔',
+  decoy_box: '❓',
+  triple_drink: '🥤',
+  mud_slick: '🟤',
 };
 
 const KNOWN_ITEM_IDS: readonly string[] = (() => {
@@ -2814,6 +2819,7 @@ export class AppUI {
       pendingItem,
       snapshot.itemRollEndsAtServerTime ?? null,
       serverNow,
+      snapshot.heldItemCharges ?? 1,
     );
     const rollPct = itemSlot.rolling ? Math.round(itemSlot.progress * 100) : 0;
     const itemKey = itemSlot.key;
@@ -2828,6 +2834,7 @@ export class AppUI {
       const activeItem = itemSlot.itemId;
       const meta = getItemMeta(activeItem);
       if (itemSlot.mode === 'ready' && meta && activeItem) {
+        const displayLabel = itemSlot.charges > 1 ? `${meta.label} ×${itemSlot.charges}` : meta.label;
         this.hudItem.classList.remove('is-empty', 'is-rolling');
         this.hudItem.classList.add('has-item');
         this.pcHintItem.classList.add('is-ready');
@@ -2835,8 +2842,8 @@ export class AppUI {
         this.pcHintItemIcon.textContent = meta.icon;
         this.hudItem.dataset.itemId = activeItem;
         this.hudItemIcon.textContent = meta.icon;
-        this.hudItemLabel.textContent = meta.label;
-        this.hudItem.setAttribute('aria-label', t('hud.heldItemAria', { item: meta.label }));
+        this.hudItemLabel.textContent = displayLabel;
+        this.hudItem.setAttribute('aria-label', t('hud.heldItemAria', { item: displayLabel }));
         this.hudItem.style.removeProperty('--roll-progress');
       } else if (itemSlot.mode === 'rolling' && meta && activeItem) {
         this.hudItem.classList.remove('is-empty', 'has-item');

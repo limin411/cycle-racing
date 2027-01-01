@@ -279,12 +279,15 @@ export class TrackScene {
 
   private latestWorldItems: WorldHazard[] = [];
   private readonly hazardViews = new Map<string, THREE.Object3D>();
-  private readonly hazardPools: Record<'banana_peel' | 'traffic_cone', THREE.Object3D[]> = {
+  private readonly hazardPools: Record<WorldHazard['kind'], THREE.Object3D[]> = {
     banana_peel: [],
     traffic_cone: [],
+    decoy_box: [],
+    mud_slick: [],
+    peloton_bell: [],
   };
-  private readonly hazardTemplates: Partial<Record<'banana_peel' | 'traffic_cone', THREE.Object3D>> = {};
-  private readonly hazardLoading = new Set<'banana_peel' | 'traffic_cone'>();
+  private readonly hazardTemplates: Partial<Record<WorldHazard['kind'], THREE.Object3D>> = {};
+  private readonly hazardLoading = new Set<WorldHazard['kind']>();
   private magnetLine: THREE.Line | null = null;
   private magnetLineGeometry: THREE.BufferGeometry | null = null;
   private magnetLineMaterial: THREE.LineBasicMaterial | null = null;
@@ -775,7 +778,7 @@ export class TrackScene {
     this.boxStates.clear();
     for (const view of this.hazardViews.values()) view.removeFromParent();
     this.hazardViews.clear();
-    for (const kind of ['banana_peel', 'traffic_cone'] as const) {
+    for (const kind of ['banana_peel', 'traffic_cone', 'decoy_box', 'mud_slick', 'peloton_bell'] as const) {
       for (const view of this.hazardPools[kind]) {
         view.removeFromParent();
       }
@@ -939,7 +942,7 @@ export class TrackScene {
         this.hazardViews.set(item.id, view);
       }
       const sample = sampleTrack(this.meta, item.s);
-      const lift = kind === 'banana_peel' ? 0.08 : 0.01;
+      const lift = kind === 'banana_peel' ? 0.08 : kind === 'peloton_bell' ? 0.95 : 0.01;
       view.position.set(
         sample.pos[0] + sample.right[0] * item.d + sample.up[0] * (item.h + lift),
         sample.pos[1] + sample.right[1] * item.d + sample.up[1] * (item.h + lift),
@@ -948,6 +951,10 @@ export class TrackScene {
       if (kind === 'traffic_cone') {
         const yaw = Math.atan2(sample.tangent[0], sample.tangent[2]);
         view.rotation.set(0, yaw, 0);
+      } else if (kind === 'peloton_bell') {
+        view.rotation.y += 0.2;
+      } else if (kind === 'decoy_box') {
+        view.rotation.z = Math.sin(this.elapsed * 9) * 0.08;
       }
     }
     for (const [id, view] of [...this.hazardViews.entries()]) {
@@ -964,9 +971,9 @@ export class TrackScene {
     }
   }
 
-  private readonly latestWorldItemKind = new Map<string, 'banana_peel' | 'traffic_cone'>();
+  private readonly latestWorldItemKind = new Map<string, WorldHazard['kind']>();
 
-  private acquireHazardView(kind: 'banana_peel' | 'traffic_cone'): THREE.Object3D | null {
+  private acquireHazardView(kind: WorldHazard['kind']): THREE.Object3D | null {
     const pooled = this.hazardPools[kind].pop();
     if (pooled) {
       this.scene.add(pooled);
@@ -974,6 +981,23 @@ export class TrackScene {
     }
     const template = this.hazardTemplates[kind];
     if (!template) {
+      if (kind === 'peloton_bell') {
+        const bell = new THREE.Mesh(
+          new THREE.ConeGeometry(0.45, 0.72, 16),
+          new THREE.MeshStandardMaterial({
+            color: 0xfacc15,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 1.6,
+            metalness: 0.7,
+            roughness: 0.2,
+          }),
+        );
+        bell.name = 'Hazard_peloton_bell';
+        this.hazardTemplates.peloton_bell = bell;
+        const clone = bell.clone(true);
+        this.scene.add(clone);
+        return clone;
+      }
       this.ensureHazardTemplate(kind);
       return null;
     }
@@ -983,9 +1007,17 @@ export class TrackScene {
     return clone;
   }
 
-  private ensureHazardTemplate(kind: 'banana_peel' | 'traffic_cone'): void {
+  private ensureHazardTemplate(kind: WorldHazard['kind']): void {
+    if (kind === 'peloton_bell') return;
     if (this.hazardTemplates[kind] || this.hazardLoading.has(kind)) return;
-    const propId = kind === 'banana_peel' ? 'item_banana' : 'item_cone';
+    const propId =
+      kind === 'banana_peel'
+        ? 'item_banana'
+        : kind === 'decoy_box'
+          ? 'item_decoy_box'
+          : kind === 'mud_slick'
+            ? 'item_mud_slick'
+            : 'item_cone';
     this.hazardLoading.add(kind);
     void this.assetManager
       .loadProp(propId)

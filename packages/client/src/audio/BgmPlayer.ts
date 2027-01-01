@@ -8,7 +8,15 @@
  * selection, independent mute/volume, and Mario-Kart-style final-lap speed-up.
  */
 
-export type BgmTrackId = 'lobby' | 'sunny_day' | 'neon_night' | 'results';
+export type BgmTrackId =
+  | 'lobby'
+  | 'sunny_day'
+  | 'neon_night'
+  | 'results'
+  | 'forest_morning'
+  | 'snow_dusk'
+  | 'desert_noon'
+  | 'sky_candy';
 export type BgmTrackMode = 'auto' | BgmTrackId;
 
 export const BGM_TRACK_MODES: readonly BgmTrackMode[] = [
@@ -16,6 +24,10 @@ export const BGM_TRACK_MODES: readonly BgmTrackMode[] = [
   'lobby',
   'sunny_day',
   'neon_night',
+  'forest_morning',
+  'snow_dusk',
+  'desert_noon',
+  'sky_candy',
   'results',
 ];
 
@@ -24,6 +36,10 @@ export const BGM_TRACK_LABELS: Record<BgmTrackMode, string> = {
   lobby: '糖果单车派对',
   sunny_day: '海风椰林大冒险',
   neon_night: '雨夜霓虹冲刺',
+  forest_morning: '晨雾林道漫游',
+  snow_dusk: '雪镇铃铛黄昏',
+  desert_noon: '赤岩峡谷狂飙',
+  sky_candy: '云端糖果漫步',
   results: '领奖台欢呼',
 };
 
@@ -40,7 +56,16 @@ export function resolveBgmTrack(
   if (mode !== 'auto') return mode;
   if (phase === 'lobby') return 'lobby';
   if (phase === 'results') return 'results';
-  return skyPreset === 'neon_night' ? 'neon_night' : 'sunny_day';
+  if (
+    skyPreset === 'neon_night' ||
+    skyPreset === 'forest_morning' ||
+    skyPreset === 'snow_dusk' ||
+    skyPreset === 'desert_noon' ||
+    skyPreset === 'sky_candy'
+  ) {
+    return skyPreset;
+  }
+  return 'sunny_day';
 }
 
 const NOTE_MAP: Record<string, number> = {
@@ -245,6 +270,158 @@ const SONGS: Record<BgmTrackId, BgmSong> = {
     snare: '....c.......c...c...c.......c.......c.......c...c...c...c.c.c...',
     hat:   'h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.h.h.o.h.o.',
     perc:  '.w...p...w...p...w...p...w...p...w...p...w...p...w..p..w.p.p....',
+  },
+
+  // 5) Forest morning adventure groove (D major)
+  forest_morning: {
+    bpm: 126,
+    swing: 0.12,
+    steps: 64,
+    leadType: 'marimba',
+    bassType: 'tropical',
+    leadDur: 1.8,
+    lead: parseNotes(
+      'F#5 . A5 . D6 . A5 . G5 . F#5 . E5 . . . ' +
+      'E5 . G5 . B5 . G5 . F#5 . E5 . D5 . . . ' +
+      'D5 . F#5 . A5 . D6 . C#6 . B5 . A5 . . . ' +
+      'B5 . A5 . G5 . F#5 . E5 . D5 . . . . .'
+    ),
+    bass: parseNotes(
+      'D2 . . . A2 . . . D2 . F#2 . A2 . F#2 . ' +
+      'G2 . . . D3 . . . G2 . B2 . D3 . B2 . ' +
+      'A2 . . . E3 . . . A2 . C#3 . E3 . C#3 . ' +
+      'B2 . . . G2 . . . A2 . . . D2 . . .'
+    ),
+    arp: parseNotes(
+      'D5 . F#5 . A5 . D6 . A5 . F#5 . D5 . . . ' +
+      'G4 . B4 . D5 . G5 . D5 . B4 . G4 . . . ' +
+      'A4 . C#5 . E5 . A5 . E5 . C#5 . A4 . . . ' +
+      'B4 . D5 . F#5 . G5 . A5 . D5 . . . . .'
+    ),
+    chords: parseChords(
+      '. . D4,F#4,A4 . . . D4,F#4,A4 . . . D4,F#4,A4 . . . . . ' +
+      '. . G3,B3,D4 . . . G3,B3,D4 . . . G3,B3,D4 . . . . . ' +
+      '. . A3,C#4,E4 . . . A3,C#4,E4 . . . A3,C#4,E4 . . . . . ' +
+      '. . B3,D4,F#4 . . . G3,B3,D4 . . . A3,C#4,E4 . . . . .'
+    ),
+    kick:  'x...x...x...x...x...x...x...x...x...x...x...x...x...x...x..x....',
+    snare: '....c.......c.......c.......c.......c.......c.......c...c...c...',
+    hat:   'h.h.h.h.h.h.h.o.h.h.h.h.h.h.h.o.h.h.h.h.h.h.h.o.h.h.h.h.h.h.o.h.',
+    perc:  '.w..b...p..w...b.w..b...p..w...b.w..b...p..w...b.w..p..b..w.p...',
+  },
+
+  // 6) Crisp alpine snow dusk bells (E minor)
+  snow_dusk: {
+    bpm: 130,
+    swing: 0.06,
+    steps: 64,
+    leadType: 'brass',
+    bassType: 'bounce',
+    leadDur: 2.0,
+    lead: parseNotes(
+      'B5 . G5 . E5 . G5 . A5 . F#5 . D5 . . . ' +
+      'G5 . E5 . C5 . E5 . F#5 . D5 . B4 . . . ' +
+      'E5 . G5 . B5 . E6 . D6 . C6 . B5 . . . ' +
+      'A5 . G5 . F#5 . G5 . A5 . B5 . E5 . . .'
+    ),
+    bass: parseNotes(
+      'E2 . . E2 B2 . . B2 D2 . . D2 A2 . . A2 ' +
+      'C2 . . C2 G2 . . G2 B1 . . B1 F#2 . . F#2 ' +
+      'E2 . . E2 B2 . . B2 C2 . . C2 G2 . . G2 ' +
+      'A2 . . A2 D2 . . D2 B1 . . B1 E2 . . .'
+    ),
+    arp: parseNotes(
+      'E5 G5 B5 G5 E5 G5 B5 G5 D5 F#5 A5 F#5 D5 F#5 A5 F#5 ' +
+      'C5 E5 G5 E5 C5 E5 G5 E5 B4 D5 F#5 D5 B4 D5 F#5 D5 ' +
+      'E5 G5 B5 G5 E5 G5 B5 G5 C5 E5 G5 E5 C5 E5 G5 E5 ' +
+      'A4 C5 E5 C5 D5 F#5 A5 F#5 B4 D#5 F#5 B5 E5 . . .'
+    ),
+    chords: parseChords(
+      'E3,G3,B3 . . . . . . . D3,F#3,A3 . . . . . . . ' +
+      'C3,E3,G3 . . . . . . . B2,D3,F#3 . . . . . . . ' +
+      'E3,G3,B3 . . . . . . . C3,E3,G3 . . . . . . . ' +
+      'A3,C4,E4 . . . D3,F#3,A3 . . . B2,D#3,F#3 . . . E3,G3,B3 . . .'
+    ),
+    kick:  'x...x...x...x...x...x...x...x...x...x...x...x...x...x...x...x...',
+    snare: '....s.......s.......s.......s.......s.......s.......s...s.s.s...',
+    hat:   '..h.o.h...h.o.h...h.o.h...h.o.h...h.o.h...h.o.h...h.o.h.h.h.o.h.',
+    perc:  '.p...p...p...p...p...p...p...p...p...p...p...p...p...p...p.p.p..',
+  },
+
+  // 7) High-speed desert canyon gallop (D minor)
+  desert_noon: {
+    bpm: 138,
+    swing: 0.04,
+    steps: 64,
+    leadType: 'synth',
+    bassType: 'synth',
+    leadDur: 1.6,
+    lead: parseNotes(
+      'D5 . F5 . A5 . G5 F5 E5 . D5 . C5 . A4 . ' +
+      'D5 . F5 . A5 . D6 . C6 . Bb5 . A5 . . . ' +
+      'Bb5 . A5 . G5 . F5 . G5 . A5 . E5 . . . ' +
+      'F5 . E5 . D5 . C#5 . D5 . A4 . D5 . . .'
+    ),
+    bass: parseNotes(
+      'D2 D3 D2 D3 D2 D3 D2 D3 C2 C3 C2 C3 C2 C3 C2 C3 ' +
+      'Bb1 Bb2 Bb1 Bb2 Bb1 Bb2 Bb1 Bb2 A1 A2 A1 A2 A1 A2 A1 A2 ' +
+      'G2 G3 G2 G3 G2 G3 G2 G3 C2 C3 C2 C3 C2 C3 C2 C3 ' +
+      'D2 D3 D2 D3 A1 A2 C#2 C#3 D2 . D2 . D2 . . .'
+    ),
+    arp: parseNotes(
+      'D5 . A5 . F5 . A5 . C5 . G5 . E5 . G5 . ' +
+      'Bb4 . F5 . D5 . F5 . A4 . E5 . C#5 . E5 . ' +
+      'G4 . D5 . Bb4 . D5 . C5 . G5 . E5 . G5 . ' +
+      'D5 . A5 . A4 . E5 . D5 . F5 . A5 . D6 .'
+    ),
+    chords: parseChords(
+      'D3,F3,A3 . . . D3,F3,A3 . . . C3,E3,G3 . . . C3,E3,G3 . . . ' +
+      'Bb2,D3,F3 . . . Bb2,D3,F3 . . . A2,C#3,E3 . . . A2,C#3,E3 . . . ' +
+      'G2,Bb2,D3 . . . G2,Bb2,D3 . . . C3,E3,G3 . . . C3,E3,G3 . . . ' +
+      'D3,F3,A3 . . . A2,C#3,E3 . . . D3,F3,A3 . . . . . . .'
+    ),
+    kick:  'x..xx..xx..xx..xx..xx..xx..xx..xx..xx..xx..xx..xx..xx..xx..xx...',
+    snare: '....s.......s..s....s.......s..s....s.......s..s....s...s.s.s...',
+    hat:   'h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.h.h.h.o.o.',
+    perc:  '.b.p.b.w.b.p.b.w.b.p.b.w.b.p.b.w.b.p.b.w.b.p.b.w.b.p.b.w.b.p.w..',
+  },
+
+  // 8) Bouncy cloud-top candy carnival (Bb major)
+  sky_candy: {
+    bpm: 136,
+    swing: 0.14,
+    steps: 64,
+    leadType: 'marimba',
+    bassType: 'bounce',
+    leadDur: 1.7,
+    lead: parseNotes(
+      'D6 . Bb5 . F5 . Bb5 . C6 . D6 . F6 . . . ' +
+      'Eb6 . C6 . G5 . C6 . D6 . Eb6 . G6 . . . ' +
+      'F6 . D6 . Bb5 . D6 . Eb6 . C6 . A5 . . . ' +
+      'Bb5 . A5 . G5 . F5 . C6 . D6 . Bb5 . . .'
+    ),
+    bass: parseNotes(
+      'Bb2 . . . F2 . . . Bb2 . D3 . F3 . D3 . ' +
+      'Eb2 . . . Bb2 . . . Eb2 . G2 . Bb2 . G2 . ' +
+      'C2 . . . G2 . . . F2 . . . C3 . A2 . ' +
+      'Bb2 . . . F2 . . . F2 . A2 . Bb2 . . .'
+    ),
+    arp: parseNotes(
+      'Bb4 . D5 . F5 . D5 . Bb4 . D5 . F5 . . . ' +
+      'Eb5 . G5 . Bb5 . G5 . Eb5 . G5 . Bb5 . . . ' +
+      'C5 . Eb5 . G5 . Eb5 . F5 . A5 . C6 . . . ' +
+      'Bb4 . D5 . F5 . D5 . F5 . A5 . Bb5 . . .'
+    ),
+    chords: parseChords(
+      '. . Bb3,D4,F4 . . . Bb3,D4,F4 . . . Bb3,D4,F4 . . . . . ' +
+      '. . Eb4,G4,Bb4 . . . Eb4,G4,Bb4 . . . Eb4,G4,Bb4 . . . . . ' +
+      '. . C4,Eb4,G4 . . . C4,Eb4,G4 . . . F3,A3,C4 . . . . . ' +
+      '. . Bb3,D4,F4 . . . F3,A3,C4 . . . Bb3,D4,F4 . . . . .'
+    ),
+    kick:  'x...x...x...x...x...x...x...x.x.x...x...x...x...x...x...x..x.x..',
+    snare: '....c.......c...c...c.......c...c...c.......c...c...c...c.c.c...',
+    hat:   '..h.o.h...h.o.h...h.o.h...h.o.h...h.o.h...h.o.h...h.o.h.h.o.h.o.',
+    perc:  '.w.p..b..w.p..b..w.p..b..w.p..b..w.p..b..w.p..b..w.p..b.p.w.p...',
   },
 };
 

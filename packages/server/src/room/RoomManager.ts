@@ -26,6 +26,9 @@ import {
   CORNER_CHARGE_ENERGY_PER_SEC,
   CROSSWIND_GUST_DURATION_SEC,
   CROSSWIND_GUST_RANGE_M,
+  DECOY_BOX_LIFETIME_SEC,
+  DECOY_BOX_SPEED_MULT,
+  DECOY_BOX_SPIN_SEC,
   DEFAULT_GP_TRACKS,
   DEFAULT_ROOM_CONFIG,
   DEFAULT_TRACK_ID,
@@ -45,8 +48,17 @@ import {
   MAX_LAPS,
   MAX_RACERS,
   MIN_LAPS,
+  MUD_SLICK_HIT_DD,
+  MUD_SLICK_LIFETIME_SEC,
+  MUD_SLICK_SLOW_SEC,
+  PELOTON_BELL_MAX_SEC,
+  PELOTON_BELL_SPEED,
+  PELOTON_BELL_SPEED_MULT,
+  PELOTON_BELL_SPIN_SEC,
   TICK_RATE,
   TEAM_COLORS,
+  TRIPLE_DRINK_BURST_SEC,
+  TRIPLE_DRINK_CHARGES,
   computeDraft,
   computeProgress,
   computeRubberBand,
@@ -1337,12 +1349,13 @@ export class RoomManager {
         stepServerTime >= racer.itemRollEndsAt
       ) {
         racer.heldItem = racer.pendingItem;
+        racer.heldItemCharges = racer.heldItem === 'triple_drink' ? TRIPLE_DRINK_CHARGES : 1;
         racer.pendingItem = null;
         racer.itemRollEndsAt = undefined;
         this.broadcast({
           type: 'event',
           kind: 'item_roll_ready',
-          payload: { playerId: racer.id, itemId: racer.heldItem },
+          payload: { playerId: racer.id, itemId: racer.heldItem, charges: racer.heldItemCharges },
         });
       }
     }
@@ -1540,7 +1553,18 @@ export class RoomManager {
   private useHeldItem(racer: RacerState, stepServerTime: number, meta: TrackMeta): void {
     const item = racer.heldItem;
     if (!item) return;
-    racer.heldItem = null;
+    if (item === 'triple_drink') {
+      const remaining = Math.max(1, racer.heldItemCharges || 1) - 1;
+      if (remaining > 0) {
+        racer.heldItemCharges = remaining;
+      } else {
+        racer.heldItem = null;
+        racer.heldItemCharges = 0;
+      }
+    } else {
+      racer.heldItem = null;
+      racer.heldItemCharges = 0;
+    }
     racer.itemsUsed += 1;
     this.broadcast({
       type: 'event',
@@ -1652,6 +1676,68 @@ export class RoomManager {
         }
         break;
       }
+      case 'triple_drink': {
+        racer.boostEnergy = Math.min(100, racer.boostEnergy + 45);
+        racer.superSprintTimer = Math.max(racer.superSprintTimer, TRIPLE_DRINK_BURST_SEC);
+        break;
+      }
+      case 'decoy_box': {
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'decoy_box',
+          ownerId: racer.id,
+          s: racer.s,
+          d: racer.d,
+          h: 0.4,
+          v: 0,
+          expiresAtServerTime: stepServerTime + DECOY_BOX_LIFETIME_SEC * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        break;
+      }
+      case 'mud_slick': {
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'mud_slick',
+          ownerId: racer.id,
+          s: racer.s,
+          d: racer.d,
+          h: 0,
+          v: 0,
+          expiresAtServerTime: stepServerTime + MUD_SLICK_LIFETIME_SEC * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        break;
+      }
+      case 'peloton_bell': {
+        const ranked = rankRacers(
+          this.racers.filter((entry) => !entry.finished),
+          total,
+        );
+        const leader = ranked.find((entry) => entry.id !== racer.id);
+        if (!leader) break;
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'peloton_bell',
+          ownerId: racer.id,
+          targetId: leader.id,
+          s: (racer.s + 2.0) % total,
+          d: racer.d,
+          h: 0.9,
+          v: PELOTON_BELL_SPEED,
+          expiresAtServerTime: stepServerTime + PELOTON_BELL_MAX_SEC * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        this.broadcast({
+          type: 'event',
+          kind: 'leader_warning',
+          payload: { targetId: leader.id, attackerId: racer.id, itemId: 'peloton_bell' },
+        });
+        break;
+      }
       default:
         break;
     }
@@ -1689,14 +1775,24 @@ export class RoomManager {
           this.removeWorldHazard(hazard, true);
           continue;
         }
+      } else if (hazard.kind === 'peloton_bell') {
+        const target = hazard.targetId ? this.racerFor(hazard.targetId) : undefined;
+        if (!target || target.finished) {
+          this.removeWorldHazard(hazard, true);
+          continue;
+        }
+        hazard.s = (hazard.s + hazard.v * dt) % total;
+        hazard.d += (target.d - hazard.d) * Math.min(1, 5.5 * dt);
       }
       let consumed = false;
+      const effHitDd = hazard.kind === 'mud_slick' ? MUD_SLICK_HIT_DD : hazardHitDd;
       for (const victim of this.racers) {
         if (victim.finished) continue;
         if (victim.id === hazard.ownerId) continue;
+        if (hazard.kind === 'peloton_bell' && victim.id !== hazard.targetId) continue;
         const ds = Math.abs(shortestSignedDeltaS(victim.s, hazard.s, total));
         const dd = Math.abs(victim.d - hazard.d);
-        if (ds > hazardHitDs || dd > hazardHitDd) continue;
+        if (ds > hazardHitDs || dd > effHitDd) continue;
         const itemId: ItemId = hazard.kind;
         if (victim.shieldTimer > 0) {
           victim.shieldTimer = 0;
@@ -1722,29 +1818,56 @@ export class RoomManager {
               blocked: true,
             },
           });
-        } else {
-          if (hazard.kind === 'banana_peel') {
-            victim.spinTimer = BANANA_SPIN_SEC;
-            victim.v = Math.max(0, victim.v * BANANA_SPEED_MULT);
-            victim.bananaHits += 1;
-          } else {
-            victim.coneSlowTimer = CONE_SLOW_DURATION_SEC;
-            victim.v = Math.max(0, victim.v * CONE_SPEED_MULT);
-          }
-          const attackerRacer = this.racerFor(hazard.ownerId);
-          if (attackerRacer) attackerRacer.itemHits += 1;
-          this.broadcast({
-            type: 'event',
-            kind: 'item_hit',
-            payload: {
-              victimId: victim.id,
-              attackerId: hazard.ownerId,
-              itemId,
-              hazardId: hazard.id,
-              blocked: false,
-            },
-          });
+          consumed = true;
+          break;
         }
+        if (hazard.kind === 'mud_slick') {
+          if (victim.mudSlowTimer <= 0.15) {
+            victim.mudSlowTimer = MUD_SLICK_SLOW_SEC;
+            const attackerRacer = this.racerFor(hazard.ownerId);
+            if (attackerRacer) attackerRacer.itemHits += 1;
+            this.broadcast({
+              type: 'event',
+              kind: 'item_hit',
+              payload: {
+                victimId: victim.id,
+                attackerId: hazard.ownerId,
+                itemId,
+                hazardId: hazard.id,
+                blocked: false,
+              },
+            });
+          }
+          // Mud slick stays active on the road for its full lifetime!
+          continue;
+        }
+        if (hazard.kind === 'banana_peel') {
+          victim.spinTimer = BANANA_SPIN_SEC;
+          victim.v = Math.max(0, victim.v * BANANA_SPEED_MULT);
+          victim.bananaHits += 1;
+        } else if (hazard.kind === 'decoy_box') {
+          victim.spinTimer = DECOY_BOX_SPIN_SEC;
+          victim.v = Math.max(0, victim.v * DECOY_BOX_SPEED_MULT);
+        } else if (hazard.kind === 'peloton_bell') {
+          victim.spinTimer = PELOTON_BELL_SPIN_SEC;
+          victim.v = Math.max(0, victim.v * PELOTON_BELL_SPEED_MULT);
+        } else {
+          victim.coneSlowTimer = CONE_SLOW_DURATION_SEC;
+          victim.v = Math.max(0, victim.v * CONE_SPEED_MULT);
+        }
+        const attackerRacer = this.racerFor(hazard.ownerId);
+        if (attackerRacer) attackerRacer.itemHits += 1;
+        this.broadcast({
+          type: 'event',
+          kind: 'item_hit',
+          payload: {
+            victimId: victim.id,
+            attackerId: hazard.ownerId,
+            itemId,
+            hazardId: hazard.id,
+            blocked: false,
+          },
+        });
         consumed = true;
         break;
       }
@@ -2094,6 +2217,7 @@ export class RoomManager {
         stallTimer: Number(racer.stallTimer.toFixed(3)),
         startBurstTimer: Number(racer.startBurstTimer.toFixed(3)),
         heldItem: racer.heldItem,
+        heldItemCharges: racer.heldItemCharges,
         pendingItem: racer.pendingItem,
         itemRollEndsAtServerTime: racer.itemRollEndsAt ?? null,
         superSprintTimer: Number(racer.superSprintTimer.toFixed(3)),
@@ -2102,6 +2226,7 @@ export class RoomManager {
         magnetTimer: Number(racer.magnetTimer.toFixed(3)),
         crosswindTimer: Number(racer.crosswindTimer.toFixed(3)),
         coneSlowTimer: Number(racer.coneSlowTimer.toFixed(3)),
+        mudSlowTimer: Number(racer.mudSlowTimer.toFixed(3)),
         lastProcessedSeq: racer.lastProcessedSeq,
         lastItemUseSeq: racer.lastItemUseSeq,
         finished: racer.finished,

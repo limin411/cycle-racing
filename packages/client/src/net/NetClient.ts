@@ -238,11 +238,13 @@ export function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta 
     startBurstTimer: finiteNumber(snapshot.startBurstTimer),
     heldItem: snapshot.heldItem ?? null,
     pendingItem: snapshot.pendingItem ?? null,
+    heldItemCharges: snapshot.heldItemCharges ?? 0,
     superSprintTimer: finiteNumber(snapshot.superSprintTimer),
     magnetTargetId: snapshot.magnetTargetId ?? null,
     magnetTimer: finiteNumber(snapshot.magnetTimer),
     crosswindTimer: finiteNumber(snapshot.crosswindTimer),
     coneSlowTimer: finiteNumber(snapshot.coneSlowTimer),
+    mudSlowTimer: finiteNumber(snapshot.mudSlowTimer),
     drafting: snapshot.drafting === true,
     lastConsumedItemSeq: finiteNumber(snapshot.lastItemUseSeq),
     itemsUsed: 0,
@@ -306,6 +308,7 @@ export function mergeAuthoritativeNonPositional(target: RacerState, source: Race
   target.stallTimer = source.stallTimer;
   target.startBurstTimer = source.startBurstTimer;
   target.heldItem = source.heldItem;
+  target.heldItemCharges = source.heldItemCharges;
   target.pendingItem = source.pendingItem;
   target.itemRollEndsAt = source.itemRollEndsAt;
   target.superSprintTimer = source.superSprintTimer;
@@ -313,6 +316,7 @@ export function mergeAuthoritativeNonPositional(target: RacerState, source: Race
   target.magnetTimer = source.magnetTimer;
   target.crosswindTimer = source.crosswindTimer;
   target.coneSlowTimer = source.coneSlowTimer;
+  target.mudSlowTimer = source.mudSlowTimer;
   target.drafting = source.drafting;
   target.lastProcessedSeq = Math.max(target.lastProcessedSeq, source.lastProcessedSeq);
   target.lastItemUseSeq = Math.max(target.lastItemUseSeq, source.lastItemUseSeq);

@@ -14,7 +14,11 @@ export type ItemId =
   | 'traffic_cone'
   | 'crosswind_gust'
   | 'aero_shield'
-  | 'slipstream_magnet';
+  | 'slipstream_magnet'
+  | 'peloton_bell'
+  | 'decoy_box'
+  | 'triple_drink'
+  | 'mud_slick';
 
 export type DeviceType = 'pc' | 'mobile';
 
@@ -60,6 +64,8 @@ export interface RoomConfig {
   mode: GameMode;
   /** v0.2: ordered track IDs for Grand Prix mode. */
   gpTracks: string[];
+  /** v0.3: unlock all cosmetic hats for instant party access (default true). */
+  unlockAllCosmetics?: boolean;
 }
 
 export interface CupStandingRow {
@@ -137,6 +143,8 @@ export interface RacerSnapshot {
   stallTimer: number;
   startBurstTimer: number;
   heldItem: ItemId | null;
+  /** v0.3: remaining charges on multi-use items (e.g. triple_drink = 3). */
+  heldItemCharges?: number;
   /** Phase 2: item sealed during the 1.2s roulette roll (not yet usable). */
   pendingItem?: ItemId | null;
   /** Phase 2: server timestamp when the roulette roll completes. */
@@ -153,6 +161,8 @@ export interface RacerSnapshot {
   crosswindTimer?: number;
   /** Phase 2: remaining seconds of traffic-cone slow. */
   coneSlowTimer?: number;
+  /** v0.3: remaining seconds of mud_slick slowdown. */
+  mudSlowTimer?: number;
   lastProcessedSeq: number;
   lastItemUseSeq: number;
   finished: boolean;
@@ -171,8 +181,9 @@ export interface RacerSnapshot {
 
 export interface WorldHazard {
   id: string;
-  kind: 'banana_peel' | 'traffic_cone';
+  kind: 'banana_peel' | 'traffic_cone' | 'decoy_box' | 'mud_slick' | 'peloton_bell';
   ownerId: string;
+  targetId?: string;
   s: number;
   d: number;
   h: number;
@@ -245,6 +256,7 @@ export type C2SMessage =
       vehicleStatsEnabled?: boolean;
       mode?: GameMode;
       gpTracks?: string[];
+      unlockAllCosmetics?: boolean;
     }
   | { type: 'start_race' }
   | { type: 'cancel_countdown' }
@@ -308,7 +320,8 @@ export type S2CMessage =
         | 'new_record'
         | 'cup_complete'
         | 'countdown_cancelled'
-        | 'player_kicked';
+        | 'player_kicked'
+        | 'leader_warning';
       payload: Record<string, unknown>;
     }
   | { type: 'race_result'; rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState };
@@ -326,7 +339,12 @@ export const DEFAULT_TRACK_ID = 'sunny_seaside';
 export const DEFAULT_VEHICLE_ID = 'road_bike';
 export const DEFAULT_GAME_MODE: GameMode = 'single';
 export const GAME_MODES: readonly GameMode[] = ['single', 'grand_prix'];
-export const DEFAULT_GP_TRACKS: readonly string[] = ['sunny_seaside', 'neon_city'];
+export const DEFAULT_GP_TRACKS: readonly string[] = [
+  'sunny_seaside',
+  'neon_city',
+  'forest_trail',
+  'snow_village',
+];
 export const GRAND_PRIX_POINTS: readonly number[] = [15, 12, 10, 8, 6, 4, 2, 1];
 export const EMOTE_IDS: readonly EmoteId[] = ['laugh', 'cheer', 'fire', 'shock'];
 export const EMOTE_ICONS: Record<EmoteId, string> = {
@@ -386,6 +404,10 @@ export const ITEM_IDS: readonly ItemId[] = [
   'crosswind_gust',
   'aero_shield',
   'slipstream_magnet',
+  'peloton_bell',
+  'decoy_box',
+  'triple_drink',
+  'mud_slick',
 ];
 
 export const POSTURES: readonly Posture[] = ['sit', 'sprint', 'tuck', 'air', 'spin', 'celebrate'];

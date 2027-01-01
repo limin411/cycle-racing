@@ -24,12 +24,19 @@ describe('assets catalog & track meta loading', () => {
   it('loads catalog.json statically with expected entries', () => {
     const catalog = getCatalog();
     expect(catalog.schemaVersion).toBe(1);
-    expect(catalog.vehicles[0]).toMatchObject({
+    expect(catalog.vehicles.find((v) => v.id === 'graybox_road')).toMatchObject({
       id: 'graybox_road',
       displayName: '灰盒公路车',
       triangles: 860,
     });
-    expect(catalog.vehicles.map((v) => v.id)).toEqual(['graybox_road', 'mountain_bike', 'road_bike']);
+    expect(catalog.vehicles.map((v) => v.id)).toEqual([
+      'aero_vintage',
+      'bmx_trick',
+      'cruiser_fat',
+      'graybox_road',
+      'mountain_bike',
+      'road_bike',
+    ]);
     expect(catalog.vehicles.find((v) => v.id === 'road_bike')).toMatchObject({
       displayName: '追风公路车',
     });
@@ -38,7 +45,15 @@ describe('assets catalog & track meta loading', () => {
     });
     expect(catalog.vehicles.find((v) => v.id === 'graybox_road')?.hidden).toBe(true);
     expect(catalog.vehicles.find((v) => v.id === 'road_bike')?.hidden).not.toBe(true);
-    expect(catalog.tracks.map((t) => t.id)).toEqual(['graybox_oval', 'neon_city', 'sunny_seaside']);
+    expect(catalog.tracks.map((t) => t.id)).toEqual([
+      'desert_canyon',
+      'forest_trail',
+      'graybox_oval',
+      'neon_city',
+      'sky_park',
+      'snow_village',
+      'sunny_seaside',
+    ]);
     expect(catalog.tracks.find((t) => t.id === 'graybox_oval')).toMatchObject({
       defaultLaps: 2,
       skyPreset: 'sunny_day',
@@ -54,8 +69,23 @@ describe('assets catalog & track meta loading', () => {
       skyPreset: 'neon_night',
     });
     expect(catalog.tracks.find((t) => t.id === 'sunny_seaside')?.hidden).not.toBe(true);
-    expect(catalog.props.items.map((p) => p.id)).toEqual(['item_banana', 'item_box', 'item_cone']);
-    expect(catalog.props.hats.map((p) => p.id)).toEqual(['hat_bunny', 'hat_cap', 'hat_crown', 'hat_helmet']);
+    expect(catalog.props.items.map((p) => p.id)).toEqual([
+      'item_banana',
+      'item_box',
+      'item_cone',
+      'item_decoy_box',
+      'item_mud_slick',
+    ]);
+    expect(catalog.props.hats.map((p) => p.id)).toEqual([
+      'hat_beanie',
+      'hat_bunny',
+      'hat_cap',
+      'hat_cowboy',
+      'hat_crown',
+      'hat_frog',
+      'hat_helmet',
+      'hat_party',
+    ]);
     expect(catalog.props.decor.map((p) => p.id)).toEqual([
       'beach_umbrella',
       'billboard',

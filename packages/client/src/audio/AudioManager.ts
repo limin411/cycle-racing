@@ -26,6 +26,11 @@ export type SoundName =
   | 'use_crosswind_gust'
   | 'use_aero_shield'
   | 'use_slipstream_magnet'
+  | 'use_peloton_bell'
+  | 'use_decoy_box'
+  | 'use_triple_drink'
+  | 'use_mud_slick'
+  | 'leader_warning'
   | 'item_hit'
   | 'shield_break'
   | 'item_expire'
@@ -102,9 +107,15 @@ export function soundForGameEvent(
         crosswind_gust: 'use_crosswind_gust',
         aero_shield: 'use_aero_shield',
         slipstream_magnet: 'use_slipstream_magnet',
+        peloton_bell: 'use_peloton_bell',
+        decoy_box: 'use_decoy_box',
+        triple_drink: 'use_triple_drink',
+        mud_slick: 'use_mud_slick',
       };
       return map[itemId] ?? 'ui_click';
     }
+    case 'leader_warning':
+      return payload.targetId === local || local === null ? 'leader_warning' : null;
     case 'item_hit':
       if (!relevantToLocal) return null;
       return payload.blocked === true ? 'shield_break' : 'item_hit';
@@ -283,6 +294,23 @@ export class AudioManager {
           break;
         case 'use_slipstream_magnet':
           this.blip(ctx, 200, 700, 0.4, 'sawtooth', 0.18, t);
+          break;
+        case 'use_peloton_bell':
+          this.blip(ctx, 1175, 1760, 0.25, 'triangle', 0.24, t);
+          this.blip(ctx, 1568, 2093, 0.28, 'sine', 0.2, t + 0.08);
+          break;
+        case 'use_decoy_box':
+          this.blip(ctx, 560, 260, 0.18, 'square', 0.16, t);
+          break;
+        case 'use_triple_drink':
+          this.blip(ctx, 420, 1080, 0.24, 'sawtooth', 0.2, t);
+          break;
+        case 'use_mud_slick':
+          this.noiseBurst(ctx, 0.26, 0.22, 420, t);
+          break;
+        case 'leader_warning':
+          this.blip(ctx, 880, 620, 0.12, 'square', 0.18, t);
+          this.blip(ctx, 880, 620, 0.12, 'square', 0.18, t + 0.16);
           break;
         case 'item_hit':
           this.noiseBurst(ctx, 0.16, 0.3, 300, t);

@@ -12,7 +12,7 @@ export class WeatherVfx {
   private rainPositions: Float32Array | null = null;
   private rainVelocities: Float32Array | null = null;
   private motes: THREE.Points | null = null;
-  private mode: 'rain' | 'sunny' | 'none' = 'none';
+  private mode: 'rain' | 'sunny' | 'snow' | 'leaves' | 'sand' | 'candy' | 'none' = 'none';
 
   constructor() {
     this.group = new THREE.Group();
@@ -20,18 +20,42 @@ export class WeatherVfx {
     this.group.frustumCulled = false;
   }
 
-  setPreset(preset: 'sunny_day' | 'neon_night', enabled: boolean): void {
-    const next: 'rain' | 'sunny' | 'none' = !enabled
+  setPreset(preset: string, enabled: boolean): void {
+    const next: 'rain' | 'sunny' | 'snow' | 'leaves' | 'sand' | 'candy' | 'none' = !enabled
       ? 'none'
       : preset === 'neon_night'
         ? 'rain'
-        : 'sunny';
+        : preset === 'snow_dusk'
+          ? 'snow'
+          : preset === 'forest_morning'
+            ? 'leaves'
+            : preset === 'desert_noon'
+              ? 'sand'
+              : preset === 'sky_candy'
+                ? 'candy'
+                : 'sunny';
     if (next === this.mode) return;
     this.mode = next;
     if (this.rainLines) this.rainLines.visible = next === 'rain';
-    if (this.motes) this.motes.visible = next === 'sunny';
+    const isPoints = next !== 'none' && next !== 'rain';
+    if (this.motes) {
+      this.motes.visible = isPoints;
+      if (isPoints) {
+        const mat = this.motes.material as THREE.PointsMaterial;
+        const colorMap = {
+          sunny: 0xfff8d6,
+          snow: 0xf8fbff,
+          leaves: 0x9be564,
+          sand: 0xffd08a,
+          candy: 0xff9ad5,
+        };
+        mat.color.setHex(colorMap[next]);
+        mat.size = next === 'snow' ? 0.22 : next === 'leaves' ? 0.24 : 0.16;
+        mat.opacity = next === 'snow' ? 0.85 : 0.62;
+      }
+    }
     if (next === 'rain' && !this.rainLines) this.buildRain();
-    if (next === 'sunny' && !this.motes) this.buildMotes();
+    if (isPoints && !this.motes) this.buildMotes();
   }
 
   private buildRain(): void {
@@ -119,13 +143,16 @@ export class WeatherVfx {
         }
       }
       (this.rainLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-    } else if (this.mode === 'sunny' && this.motes) {
+    } else if (this.mode !== 'rain' && this.motes) {
       const attr = this.motes.geometry.getAttribute('position') as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
+      const falling = this.mode === 'snow' || this.mode === 'leaves';
       for (let i = 0; i < arr.length; i += 3) {
-        arr[i] += Math.sin(arr[i + 1] * 0.7 + i) * 0.35 * dt;
-        arr[i + 1] += 0.28 * dt;
-        if (arr[i + 1] > 14) arr[i + 1] = 0.6;
+        arr[i] += (this.mode === 'sand' ? 4.2 : Math.sin(arr[i + 1] * 0.7 + i) * 0.45) * dt;
+        arr[i + 1] += (falling ? -2.2 : 0.28) * dt;
+        if (arr[i] > 18) arr[i] = -18;
+        if (falling && arr[i + 1] < -1.0) arr[i + 1] = 14.0;
+        else if (!falling && arr[i + 1] > 14) arr[i + 1] = 0.6;
       }
       attr.needsUpdate = true;
     }

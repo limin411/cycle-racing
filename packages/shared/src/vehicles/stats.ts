@@ -49,6 +49,27 @@ export const VEHICLE_STATS: Record<string, VehicleStats> = {
     landingEnergyMult: 1.15,
     collisionPushMult: 0.78,
   },
+  bmx_trick: {
+    topSpeedMult: 0.965,
+    offroadResist: 0.35,
+    draftBonusMult: 1.0,
+    landingEnergyMult: 1.32,
+    collisionPushMult: 0.92,
+  },
+  cruiser_fat: {
+    topSpeedMult: 0.975,
+    offroadResist: 0.72,
+    draftBonusMult: 0.95,
+    landingEnergyMult: 0.95,
+    collisionPushMult: 0.58,
+  },
+  aero_vintage: {
+    topSpeedMult: 1.02,
+    offroadResist: 0.0,
+    draftBonusMult: 1.25,
+    landingEnergyMult: 0.95,
+    collisionPushMult: 1.05,
+  },
   graybox_road: { ...NEUTRAL_VEHICLE_STATS },
 };
 
@@ -64,6 +85,24 @@ export const VEHICLE_STAT_BARS: Record<string, VehicleStatBars> = {
     offroad: 94,
     air: 88,
     stability: 86,
+  },
+  bmx_trick: {
+    speed: 62,
+    offroad: 76,
+    air: 98,
+    stability: 68,
+  },
+  cruiser_fat: {
+    speed: 65,
+    offroad: 96,
+    air: 60,
+    stability: 98,
+  },
+  aero_vintage: {
+    speed: 94,
+    offroad: 38,
+    air: 58,
+    stability: 62,
   },
   graybox_road: {
     speed: 70,

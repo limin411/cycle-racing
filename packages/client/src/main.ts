@@ -606,6 +606,12 @@ async function main(): Promise<void> {
       ui.showToast(t('toast.kicked'), 'warn');
     } else if (event.kind === 'cup_complete') {
       ui.showToast(t('toast.cupComplete'), 'success');
+    } else if (event.kind === 'leader_warning') {
+      if (payload.targetId === localId) {
+        ui.showToast(t('toast.leaderWarning'), 'warn');
+        ui.flashEffect('hit');
+        input.vibrate(40);
+      }
     }
   });
 
@@ -687,6 +693,7 @@ async function main(): Promise<void> {
           boosting: predicted.boosting,
           posture: predicted.posture as Posture,
           heldItem: predicted.heldItem,
+          heldItemCharges: predicted.heldItemCharges,
           pendingItem: predicted.pendingItem,
           itemRollEndsAtServerTime: predicted.itemRollEndsAt ?? null,
           superSprintTimer: predicted.superSprintTimer,
@@ -707,6 +714,7 @@ async function main(): Promise<void> {
           boosting: localSnap.boosting,
           posture: localSnap.posture,
           heldItem: localSnap.heldItem,
+          heldItemCharges: localSnap.heldItemCharges ?? 0,
           pendingItem: localSnap.pendingItem ?? null,
           itemRollEndsAtServerTime: localSnap.itemRollEndsAtServerTime ?? null,
           superSprintTimer: localSnap.superSprintTimer ?? 0,
@@ -732,6 +740,7 @@ async function main(): Promise<void> {
       boosting: target.boosting,
       posture: target.posture,
       heldItem: target.heldItem,
+      heldItemCharges: target.heldItemCharges ?? 0,
       pendingItem: target.pendingItem ?? null,
       itemRollEndsAtServerTime: target.itemRollEndsAtServerTime ?? null,
       superSprintTimer: target.superSprintTimer ?? 0,

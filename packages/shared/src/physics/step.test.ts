@@ -81,7 +81,7 @@ describe('protocol messages & constants', () => {
       aiDifficulty: 'medium',
       vehicleStatsEnabled: true,
       mode: 'single',
-      gpTracks: ['sunny_seaside', 'neon_city'],
+      gpTracks: ['sunny_seaside', 'neon_city', 'forest_trail', 'snow_village'],
     });
   });
 
@@ -96,7 +96,7 @@ describe('protocol messages & constants', () => {
     expect(isAiDifficulty(undefined)).toBe(false);
   });
 
-  it('exports a TEAM_COLORS palette and the 6 ITEM_IDS', () => {
+  it('exports a TEAM_COLORS palette and the 10 ITEM_IDS', () => {
     expect(TEAM_COLORS.length).toBeGreaterThanOrEqual(8);
     expect(new Set(TEAM_COLORS).size).toBe(TEAM_COLORS.length);
     for (const color of TEAM_COLORS) {
@@ -109,6 +109,10 @@ describe('protocol messages & constants', () => {
       'crosswind_gust',
       'aero_shield',
       'slipstream_magnet',
+      'peloton_bell',
+      'decoy_box',
+      'triple_drink',
+      'mud_slick',
     ]);
   });
 });

@@ -1,7 +1,28 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-01T02:49:11.566Z",
+  "generatedAt": "2027-01-01T05:36:54.129Z",
   "vehicles": [
+    {
+      "id": "aero_vintage",
+      "displayName": "复古竞速钢架车",
+      "modelUrl": "/assets/vehicles/aero_vintage/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/aero_vintage/manifest.json",
+      "triangles": 14968
+    },
+    {
+      "id": "bmx_trick",
+      "displayName": "街区特技 BMX",
+      "modelUrl": "/assets/vehicles/bmx_trick/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/bmx_trick/manifest.json",
+      "triangles": 20260
+    },
+    {
+      "id": "cruiser_fat",
+      "displayName": "厚胎海滩巡航车",
+      "modelUrl": "/assets/vehicles/cruiser_fat/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/cruiser_fat/manifest.json",
+      "triangles": 20260
+    },
     {
       "id": "graybox_road",
       "displayName": "灰盒公路车",
@@ -27,6 +48,24 @@
   ],
   "tracks": [
     {
+      "id": "desert_canyon",
+      "displayName": "赤岩峡谷环道",
+      "modelUrl": "/assets/tracks/desert_canyon/track.glb",
+      "metaUrl": "/assets/tracks/desert_canyon/meta.json",
+      "totalLength": 1240.0355,
+      "defaultLaps": 2,
+      "skyPreset": "desert_noon"
+    },
+    {
+      "id": "forest_trail",
+      "displayName": "苍翠林道越野",
+      "modelUrl": "/assets/tracks/forest_trail/track.glb",
+      "metaUrl": "/assets/tracks/forest_trail/meta.json",
+      "totalLength": 1080.0431,
+      "defaultLaps": 2,
+      "skyPreset": "forest_morning"
+    },
+    {
       "id": "graybox_oval",
       "displayName": "灰盒测试环道",
       "modelUrl": "/assets/tracks/graybox_oval/track.glb",
@@ -44,6 +83,24 @@
       "totalLength": 1000.0259,
       "defaultLaps": 2,
       "skyPreset": "neon_night"
+    },
+    {
+      "id": "sky_park",
+      "displayName": "云端糖果乐园",
+      "modelUrl": "/assets/tracks/sky_park/track.glb",
+      "metaUrl": "/assets/tracks/sky_park/meta.json",
+      "totalLength": 940.0312,
+      "defaultLaps": 2,
+      "skyPreset": "sky_candy"
+    },
+    {
+      "id": "snow_village",
+      "displayName": "雪山木屋小镇",
+      "modelUrl": "/assets/tracks/snow_village/track.glb",
+      "metaUrl": "/assets/tracks/snow_village/meta.json",
+      "totalLength": 1120.0306,
+      "defaultLaps": 2,
+      "skyPreset": "snow_dusk"
     },
     {
       "id": "sunny_seaside",
@@ -68,9 +125,21 @@
       {
         "id": "item_cone",
         "modelUrl": "/assets/props/item_cone.glb"
+      },
+      {
+        "id": "item_decoy_box",
+        "modelUrl": "/assets/props/item_decoy_box.glb"
+      },
+      {
+        "id": "item_mud_slick",
+        "modelUrl": "/assets/props/item_mud_slick.glb"
       }
     ],
     "hats": [
+      {
+        "id": "hat_beanie",
+        "modelUrl": "/assets/props/hat_beanie.glb"
+      },
       {
         "id": "hat_bunny",
         "modelUrl": "/assets/props/hat_bunny.glb"
@@ -80,12 +149,24 @@
         "modelUrl": "/assets/props/hat_cap.glb"
       },
       {
+        "id": "hat_cowboy",
+        "modelUrl": "/assets/props/hat_cowboy.glb"
+      },
+      {
         "id": "hat_crown",
         "modelUrl": "/assets/props/hat_crown.glb"
       },
       {
+        "id": "hat_frog",
+        "modelUrl": "/assets/props/hat_frog.glb"
+      },
+      {
         "id": "hat_helmet",
         "modelUrl": "/assets/props/hat_helmet.glb"
+      },
+      {
+        "id": "hat_party",
+        "modelUrl": "/assets/props/hat_party.glb"
       }
     ],
     "decor": [

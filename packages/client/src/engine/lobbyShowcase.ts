@@ -92,7 +92,7 @@ export class LobbyShowcase {
     this.group.add(this.rimLight);
   }
 
-  setTheme(preset: 'sunny_day' | 'neon_night'): void {
+  setTheme(preset: string): void {
     if (preset === 'neon_night') {
       this.ringMat.color.setHex(0x38f0ff);
       this.ringMat.emissive.setHex(0x22d3ee);

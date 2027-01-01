@@ -33,11 +33,18 @@ describe('HUD item slot state machine', () => {
     expect(ready).toMatchObject({
       mode: 'ready',
       itemId: 'banana_peel',
+      charges: 1,
       rolling: false,
       remainingMs: 0,
       progress: 1,
     });
     expect(ready.key).not.toBe(rollingStart.key);
+
+    const triple3 = computeItemSlotState('triple_drink', null, null, 3000, 3);
+    const triple2 = computeItemSlotState('triple_drink', null, null, 3000, 2);
+    expect(triple3.charges).toBe(3);
+    expect(triple2.charges).toBe(2);
+    expect(triple3.key).not.toBe(triple2.key);
   });
 
   it('handles missing/non-finite roll timestamps safely', () => {

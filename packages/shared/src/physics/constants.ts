@@ -73,3 +73,20 @@ export const AERO_SHIELD_DURATION_SEC = 6.0;
 export const MAGNET_DURATION_SEC = 3.5;
 export const MAGNET_RANGE_M = 120;
 export const MAGNET_SPEED_MULT = 1.18;
+
+// ---------------------------------------------------------------------------
+// v0.3 — expanded party items (10 total)
+// ---------------------------------------------------------------------------
+export const DECOY_BOX_LIFETIME_SEC = 28;
+export const DECOY_BOX_SPIN_SEC = 1.25;
+export const DECOY_BOX_SPEED_MULT = 0.35;
+export const MUD_SLICK_LIFETIME_SEC = 18;
+export const MUD_SLICK_SLOW_SEC = 1.6;
+export const MUD_SLICK_SPEED_MULT = 0.62;
+export const MUD_SLICK_HIT_DD = 2.0;
+export const TRIPLE_DRINK_CHARGES = 3;
+export const TRIPLE_DRINK_BURST_SEC = 1.35;
+export const PELOTON_BELL_SPEED = 29;
+export const PELOTON_BELL_SPIN_SEC = 0.95;
+export const PELOTON_BELL_SPEED_MULT = 0.55;
+export const PELOTON_BELL_MAX_SEC = 14;

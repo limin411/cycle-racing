@@ -39,6 +39,7 @@ import {
   GRAVITY,
   LANDING_ENERGY,
   MAGNET_SPEED_MULT,
+  MUD_SLICK_SPEED_MULT,
   OFFROAD_DECEL,
   OFFROAD_SPEED_MULT,
   PERFECT_LANDING_ENERGY,
@@ -77,6 +78,8 @@ export interface RacerState {
   stallTimer: number;
   startBurstTimer: number;
   heldItem: ItemId | null;
+  /** v0.3: remaining uses on multi-charge items (e.g. triple_drink = 3). */
+  heldItemCharges: number;
   /** Phase 2: item sealed in the 1.2s roulette roll (not usable yet). */
   pendingItem: ItemId | null;
   /** Server timestamp (ms) when the current roulette roll completes. */
@@ -87,6 +90,8 @@ export interface RacerState {
   magnetTimer: number;
   crosswindTimer: number;
   coneSlowTimer: number;
+  /** v0.3: remaining seconds of mud_slick slowdown. */
+  mudSlowTimer: number;
   drafting: boolean;
   lastConsumedItemSeq: number;
   /** Party award statistics. */
@@ -187,12 +192,14 @@ function createEmptyRacer(id: string): RacerState {
     stallTimer: 0,
     startBurstTimer: 0,
     heldItem: null,
+    heldItemCharges: 0,
     pendingItem: null,
     superSprintTimer: 0,
     magnetTargetId: null,
     magnetTimer: 0,
     crosswindTimer: 0,
     coneSlowTimer: 0,
+    mudSlowTimer: 0,
     drafting: false,
     lastConsumedItemSeq: 0,
     itemsUsed: 0,
@@ -274,6 +281,7 @@ export function stepRacer(
   state.magnetTimer = Math.max(0, state.magnetTimer - dt);
   state.crosswindTimer = Math.max(0, state.crosswindTimer - dt);
   state.coneSlowTimer = Math.max(0, state.coneSlowTimer - dt);
+  state.mudSlowTimer = Math.max(0, state.mudSlowTimer - dt);
 
   // 2. Sample the track at current progress
   const sample = sampleTrack(meta, state.s);
@@ -326,6 +334,7 @@ export function stepRacer(
   const magnetActive = state.magnetTimer > 0 && state.magnetTargetId !== null;
   const magnetMod = magnetActive ? MAGNET_SPEED_MULT : 1;
   const coneMod = state.coneSlowTimer > 0 ? CONE_SPEED_MULT : 1;
+  const mudMod = state.mudSlowTimer > 0 && !bypassOffroad && state.shieldTimer <= 0 ? MUD_SLICK_SPEED_MULT : 1;
   const target = stalled
     ? 0
     : BASE_MAX_SPEED *
@@ -336,7 +345,8 @@ export function stepRacer(
       rubberBand *
       draft *
       magnetMod *
-      coneMod;
+      coneMod *
+      mudMod;
 
   // 6. Longitudinal velocity update
   if (stalled || spinning) {

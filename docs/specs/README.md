@@ -50,7 +50,9 @@
    - 经访谈确认的玩法、内容、模式、轻社交、`/tv` 活动大屏、PostgreSQL 可选持久化、匿名档案/口令认领与内网 K3s 部署规划
 10. **[10-v0.2-implementation-plan.md](./10-v0.2-implementation-plan.md)** *(`v0.2` 可执行任务书)*
     - 锁定大奖赛积分表、车型轻特性数值、车铃/表情、PostgreSQL 降级策略、认领安全规则与 `deploy/k3s/` 交付范围
-11. **[changelog/](../changelog/README.md)** *(变更留痕)*
+11. **[11-v0.3-implementation-plan.md](./11-v0.3-implementation-plan.md)** *(`v0.3` 内容扩展任务书)*
+    - 4 条全新 Blender 主题赛道、3 辆正式自行车、4 种新聚会道具（6 → 10）、4 款新头饰（4 → 8）、4 首原创 BGM 与新天空/天气预设
+12. **[changelog/](../changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](../changelog/README.md) 新增一条变更记录并更新索引表。

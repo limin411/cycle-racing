@@ -158,7 +158,7 @@ export class PodiumShowcase {
     this.group.add(this.rimLight);
   }
 
-  setTheme(preset: 'sunny_day' | 'neon_night'): void {
+  setTheme(preset: string): void {
     if (preset === 'neon_night') {
       this.rimLight.color.setHex(0xff5ac8);
       this.rimLight.intensity = 16;

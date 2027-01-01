@@ -337,12 +337,143 @@ def build_hat_bunny() -> None:
     _save_hat(g, mats, "hat_bunny", "兔耳发箍")
 
 
+def build_item_decoy_box() -> None:
+    """Mischievous magenta/gold decoy item box (origin centered like item_box)."""
+    def mats():
+        return {
+            "MAT_DecoyShell": pk.make_pbr_mat("MAT_DecoyShell", color=(0.94, 0.18, 0.62), emission=(0.88, 0.14, 0.56), emission_strength=0.65, roughness=0.14, coat=0.9),
+            "MAT_DecoyTrim": pk.make_pbr_mat("MAT_DecoyTrim", color=(1.0, 0.80, 0.16), roughness=0.22, metallic=0.65, coat=0.7),
+            "MAT_DecoyMark": pk.make_pbr_mat("MAT_DecoyMark", color=(0.14, 0.08, 0.20), roughness=0.25),
+        }
+    g = pk.PbrGeo()
+    cz = 0.51
+    g.beveled_box((0, 0, cz), (0.50, 0.50, 0.50), "MAT_DecoyShell", bevel=0.065)
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            g.beveled_box((sx * 0.48, sy * 0.48, cz), (0.06, 0.06, 0.51), "MAT_DecoyTrim", bevel=0.015)
+    # Inverted exclamation pips hinting it's fake up close!
+    for n in ((0, -0.52, cz + 0.08), (0, 0.52, cz + 0.08), (-0.52, 0, cz + 0.08), (0.52, 0, cz + 0.08)):
+        g.sphere(n, 0.085, 0.085, 0.135, "MAT_DecoyMark", segs=8, rings=6)
+        g.sphere((n[0], n[1], cz - 0.18), 0.065, 0.065, 0.065, "MAT_DecoyMark", segs=8, rings=6)
+    scene = gray.reset_scene()
+    scene["display_name"] = "山寨道具箱"
+    coll = gray.new_collection(scene, "PROP")
+    g.to_object("item_decoy_box", mats(), collection=coll)
+    gray.save_blend(PROPS_DIR / "item_decoy_box.blend")
+    print("[formal_items] saved item_decoy_box")
+
+
+def build_item_mud_slick() -> None:
+    """Glossy stylized mud/paint splat hazard lying flat on the road (origin bottom)."""
+    def mats():
+        return {
+            "MAT_Mud": pk.make_pbr_mat("MAT_Mud", color=(0.24, 0.14, 0.09), roughness=0.20, coat=0.85, coat_roughness=0.08),
+            "MAT_Bubble": pk.make_pbr_mat("MAT_Bubble", color=(0.36, 0.22, 0.13), roughness=0.14, coat=0.95),
+        }
+    g = pk.PbrGeo()
+    g.revolve_z([(0.0, 0.04), (0.55, 0.042), (0.95, 0.025), (1.15, 0.0)], 22, "MAT_Mud", cap_bottom=True)
+    for ang, dist, rad in [(0.4, 0.92, 0.34), (1.4, 1.02, 0.28), (2.3, 0.88, 0.38), (3.4, 1.05, 0.26), (4.6, 0.94, 0.36), (5.5, 0.86, 0.30)]:
+        g.sphere((math.cos(ang) * dist, math.sin(ang) * dist, 0.022), rad, rad * 0.85, 0.022, "MAT_Mud", segs=10, rings=6)
+    for bx, by, br in [(0.25, -0.18, 0.11), (-0.34, 0.26, 0.09), (0.48, 0.32, 0.07)]:
+        g.sphere((bx, by, 0.042), br, br, br * 0.72, "MAT_Bubble", segs=10, rings=6)
+    min_z = min(v[2] for v in g.verts)
+    g.verts = [(v[0], v[1], v[2] - min_z) for v in g.verts]
+    scene = gray.reset_scene()
+    scene["display_name"] = "泥浆滩"
+    coll = gray.new_collection(scene, "PROP")
+    g.to_object("item_mud_slick", mats(), collection=coll)
+    gray.save_blend(PROPS_DIR / "item_mud_slick.blend")
+    print("[formal_items] saved item_mud_slick")
+
+
+def build_hat_frog() -> None:
+    """Cute mossy frog leaf hat with bulbous sleepy eyes (front = -Y)."""
+    def mats():
+        return {
+            "MAT_FrogGreen": pk.make_pbr_mat("MAT_FrogGreen", color=(0.24, 0.76, 0.30), normal="fabric_normal.png", normal_strength=0.3, roughness=0.68),
+            "MAT_EyeWhite": pk.make_pbr_mat("MAT_EyeWhite", color=(0.99, 0.99, 0.99), roughness=0.22),
+            "MAT_Pupil": pk.make_pbr_mat("MAT_Pupil", color=(0.06, 0.08, 0.12), roughness=0.12),
+            "MAT_Blush": pk.make_pbr_mat("MAT_Blush", color=(1.0, 0.45, 0.62), roughness=0.65),
+        }
+    g = pk.PbrGeo()
+    g.revolve_z([(0.168, 0.0), (0.178, 0.04), (0.168, 0.10), (0.125, 0.155), (0.06, 0.178), (0.004, 0.184)], 22, "MAT_FrogGreen", cap_bottom=True)
+    for sx in (-1.0, 1.0):
+        g.sphere((sx * 0.095, -0.095, 0.165), 0.068, 0.062, 0.068, "MAT_FrogGreen", segs=12, rings=8)
+        g.sphere((sx * 0.095, -0.145, 0.172), 0.036, 0.020, 0.036, "MAT_EyeWhite", segs=10, rings=8)
+        g.sphere((sx * 0.095, -0.162, 0.172), 0.017, 0.012, 0.018, "MAT_Pupil", segs=8, rings=6)
+        g.sphere((sx * 0.135, -0.135, 0.072), 0.030, 0.015, 0.018, "MAT_Blush", segs=8, rings=6)
+    _save_hat(g, mats, "hat_frog", "树叶蛙帽")
+
+
+def build_hat_beanie() -> None:
+    """Cozy striped alpine knit beanie with fluffy pom-pom."""
+    def mats():
+        return {
+            "MAT_KnitMain": pk.make_pbr_mat("MAT_KnitMain", color=(0.22, 0.56, 0.96), normal="fabric_normal.png", normal_strength=0.5, roughness=0.82),
+            "MAT_KnitCuff": pk.make_pbr_mat("MAT_KnitCuff", color=(0.98, 0.96, 0.92), normal="fabric_normal.png", normal_strength=0.45, roughness=0.84),
+            "MAT_KnitStripe": pk.make_pbr_mat("MAT_KnitStripe", color=(1.0, 0.34, 0.42), roughness=0.78),
+        }
+    g = pk.PbrGeo()
+    g.revolve_z([(0.174, 0.0), (0.184, 0.03), (0.176, 0.06)], 24, "MAT_KnitCuff", cap_bottom=True)
+    g.revolve_z([(0.166, 0.055), (0.168, 0.105), (0.145, 0.155), (0.09, 0.195), (0.02, 0.215)], 24, "MAT_KnitMain", cap_bottom=False)
+    g.revolve_z([(0.169, 0.088), (0.166, 0.118)], 24, "MAT_KnitStripe", cap_bottom=False)
+    g.sphere((0, 0.02, 0.238), 0.054, 0.054, 0.054, "MAT_KnitCuff", segs=12, rings=8)
+    _save_hat(g, mats, "hat_beanie", "针织毛线帽")
+
+
+def build_hat_cowboy() -> None:
+    """Wide-brimmed stylized desert cowboy hat with leather band & gold star."""
+    def mats():
+        return {
+            "MAT_Felt": pk.make_pbr_mat("MAT_Felt", color=(0.74, 0.44, 0.22), roughness=0.80),
+            "MAT_Leather": pk.make_pbr_mat("MAT_Leather", color=(0.24, 0.13, 0.08), roughness=0.52),
+            "MAT_GoldStar": pk.make_pbr_mat("MAT_GoldStar", color=(1.0, 0.80, 0.18), roughness=0.22, metallic=0.82),
+        }
+    g = pk.PbrGeo()
+    # Curved wide brim
+    brim_pts = []
+    for i in range(28):
+        a = 2.0 * math.pi * i / 28
+        rx, ry = 0.285, 0.305
+        lift = 0.055 * (math.cos(a) ** 2) + 0.015
+        brim_pts.append((math.cos(a) * rx, math.sin(a) * ry, lift))
+    g.tube(brim_pts, 0.020, 8, "MAT_Felt", closed=True)
+    g.revolve_z([(0.155, 0.01), (0.28, 0.03), (0.155, 0.0)], 24, "MAT_Felt", cap_bottom=True)
+    g.revolve_z([(0.156, 0.01), (0.158, 0.075), (0.140, 0.145), (0.105, 0.175), (0.04, 0.162)], 22, "MAT_Felt", cap_bottom=False)
+    g.revolve_z([(0.161, 0.036), (0.163, 0.068)], 22, "MAT_Leather", cap_bottom=False)
+    g.sphere((0, -0.168, 0.052), 0.026, 0.012, 0.026, "MAT_GoldStar", segs=8, rings=6)
+    _save_hat(g, mats, "hat_cowboy", "西部牛仔帽")
+
+
+def build_hat_party() -> None:
+    """Festive candy cone party hat with rainbow stripes and bouncy pom-pom."""
+    def mats():
+        return {
+            "MAT_ConePink": pk.make_pbr_mat("MAT_ConePink", color=(1.0, 0.38, 0.72), roughness=0.38, coat=0.5),
+            "MAT_ConeGold": pk.make_pbr_mat("MAT_ConeGold", color=(1.0, 0.82, 0.20), roughness=0.28, metallic=0.45),
+            "MAT_ConeCyan": pk.make_pbr_mat("MAT_ConeCyan", color=(0.18, 0.88, 0.98), roughness=0.30, coat=0.5),
+        }
+    g = pk.PbrGeo()
+    g.revolve_z([(0.148, 0.0), (0.118, 0.09), (0.088, 0.18), (0.056, 0.27), (0.024, 0.35), (0.005, 0.38)], 22, "MAT_ConePink", cap_bottom=True)
+    g.revolve_z([(0.155, 0.0), (0.148, 0.036)], 22, "MAT_ConeGold", cap_bottom=False)
+    g.revolve_z([(0.104, 0.135), (0.092, 0.172)], 22, "MAT_ConeCyan", cap_bottom=False)
+    g.revolve_z([(0.064, 0.245), (0.053, 0.278)], 22, "MAT_ConeGold", cap_bottom=False)
+    g.sphere((0, 0, 0.395), 0.044, 0.044, 0.044, "MAT_ConeCyan", segs=12, rings=8)
+    _save_hat(g, mats, "hat_party", "糖果派对帽")
+
+
 ITEM_BUILDERS = [
     ("item_box", build_item_box),
     ("item_banana", build_item_banana),
     ("item_cone", build_item_cone),
+    ("item_decoy_box", build_item_decoy_box),
+    ("item_mud_slick", build_item_mud_slick),
     ("hat_crown", build_hat_crown),
     ("hat_cap", build_hat_cap),
     ("hat_helmet", build_hat_helmet),
     ("hat_bunny", build_hat_bunny),
+    ("hat_frog", build_hat_frog),
+    ("hat_beanie", build_hat_beanie),
+    ("hat_cowboy", build_hat_cowboy),
+    ("hat_party", build_hat_party),
 ]

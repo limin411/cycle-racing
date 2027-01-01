@@ -10,6 +10,10 @@ import catalogJson from './catalog.json' with { type: 'json' };
 import grayboxOvalMetaJson from './tracks/graybox_oval.meta.json' with { type: 'json' };
 import sunnySeasideMetaJson from './tracks/sunny_seaside.meta.json' with { type: 'json' };
 import neonCityMetaJson from './tracks/neon_city.meta.json' with { type: 'json' };
+import forestTrailMetaJson from './tracks/forest_trail.meta.json' with { type: 'json' };
+import snowVillageMetaJson from './tracks/snow_village.meta.json' with { type: 'json' };
+import desertCanyonMetaJson from './tracks/desert_canyon.meta.json' with { type: 'json' };
+import skyParkMetaJson from './tracks/sky_park.meta.json' with { type: 'json' };
 
 import type { TrackMeta } from '../track/spline.js';
 
@@ -58,6 +62,10 @@ const TRACK_METAS: Record<string, TrackMeta> = {
   graybox_oval: grayboxOvalMetaJson as unknown as TrackMeta,
   sunny_seaside: sunnySeasideMetaJson as unknown as TrackMeta,
   neon_city: neonCityMetaJson as unknown as TrackMeta,
+  forest_trail: forestTrailMetaJson as unknown as TrackMeta,
+  snow_village: snowVillageMetaJson as unknown as TrackMeta,
+  desert_canyon: desertCanyonMetaJson as unknown as TrackMeta,
+  sky_park: skyParkMetaJson as unknown as TrackMeta,
 };
 
 /** List of track ids bundled with static metadata loaders. */

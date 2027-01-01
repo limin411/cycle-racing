@@ -23,6 +23,7 @@ export type ItemSlotMode = 'empty' | 'rolling' | 'ready';
 export interface ItemSlotState {
   mode: ItemSlotMode;
   itemId: ItemId | null;
+  charges: number;
   rolling: boolean;
   remainingMs: number;
   /** 0..1 progress through the 1.2s roulette roll (1 when ready). */
@@ -36,15 +37,18 @@ export function computeItemSlotState(
   pendingItem: ItemId | null,
   itemRollEndsAtServerTime: number | null | undefined,
   serverNow: number,
+  heldItemCharges = 1,
 ): ItemSlotState {
   if (heldItem) {
+    const charges = Number.isFinite(heldItemCharges) && heldItemCharges > 0 ? Math.floor(heldItemCharges) : 1;
     return {
       mode: 'ready',
       itemId: heldItem,
+      charges,
       rolling: false,
       remainingMs: 0,
       progress: 1,
-      key: `ready:${heldItem}`,
+      key: `ready:${heldItem}:${charges}`,
     };
   }
   if (pendingItem) {
@@ -56,6 +60,7 @@ export function computeItemSlotState(
       return {
         mode: 'rolling',
         itemId: pendingItem,
+        charges: 0,
         rolling: true,
         remainingMs: 0,
         progress: 0,
@@ -67,6 +72,7 @@ export function computeItemSlotState(
     return {
       mode: 'rolling',
       itemId: pendingItem,
+      charges: 0,
       rolling: true,
       remainingMs,
       progress,
@@ -76,6 +82,7 @@ export function computeItemSlotState(
   return {
     mode: 'empty',
     itemId: null,
+    charges: 0,
     rolling: false,
     remainingMs: 0,
     progress: 0,

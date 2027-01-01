@@ -34,6 +34,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import formal_decor  # noqa: E402
 import formal_items  # noqa: E402
 import formal_tracks  # noqa: E402
+import formal_tracks_v03  # noqa: E402
 import formal_vehicle  # noqa: E402
 import generate_palette as gp  # noqa: E402
 
@@ -104,6 +105,12 @@ def main() -> int:
                 print(f"[formal] skip manual source {target}")
                 continue
             formal_tracks.build_track(spec, target)
+        for spec in formal_tracks_v03.TRACK_SPECS_V03:
+            target = TRACKS_DIR / f"{spec['id']}.blend"
+            if should_skip(target, protected, force):
+                print(f"[formal] skip manual source {target}")
+                continue
+            formal_tracks_v03.build_track_v03(spec, target)
     print("[formal] done", only, "(forced)" if force else "")
     return 0
 

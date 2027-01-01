@@ -3,7 +3,13 @@
  * Pure config module so palette values can be unit-tested without WebGL.
  */
 
-export type SkyPresetKey = 'sunny_day' | 'neon_night';
+export type SkyPresetKey =
+  | 'sunny_day'
+  | 'neon_night'
+  | 'forest_morning'
+  | 'snow_dusk'
+  | 'desert_noon'
+  | 'sky_candy';
 
 export interface SkyPresetConfig {
   key: SkyPresetKey;
@@ -99,13 +105,126 @@ export const SKY_PRESETS: Record<SkyPresetKey, SkyPresetConfig> = {
     bloomRadius: 0.28,
     bloomThreshold: 1.22,
   },
+  forest_morning: {
+    key: 'forest_morning',
+    skyTop: 0x2b7cb3,
+    skyMid: 0x6ec6ca,
+    skyHorizon: 0xffe4b5,
+    skyBottom: 0xdcecd0,
+    skyOffset: 28,
+    skyExponent: 0.65,
+    sunColor: 0xffe9a8,
+    sunGlow: 16,
+    sunDirection: [0.48, 0.45, 0.72],
+    starIntensity: 0,
+    clearColor: 0xbde6d4,
+    fogColor: 0xdff0dc,
+    fogDensity: 0.00085,
+    hemiSky: 0xfff3d4,
+    hemiGround: 0x456b3a,
+    hemiIntensity: 0.68,
+    dirColor: 0xffe6b3,
+    dirIntensity: 2.85,
+    fillColor: 0xa7d9b8,
+    fillIntensity: 0.42,
+    exposure: 0.98,
+    envIntensity: 0.62,
+    bloomStrength: 0.15,
+    bloomRadius: 0.34,
+    bloomThreshold: 1.24,
+  },
+  snow_dusk: {
+    key: 'snow_dusk',
+    skyTop: 0x1d2b64,
+    skyMid: 0x6274b5,
+    skyHorizon: 0xf8cdda,
+    skyBottom: 0xdbeafe,
+    skyOffset: 26,
+    skyExponent: 0.7,
+    sunColor: 0xffb3c6,
+    sunGlow: 18,
+    sunDirection: [-0.62, 0.28, 0.72],
+    starIntensity: 0.35,
+    clearColor: 0xb6c8ec,
+    fogColor: 0xdce4f8,
+    fogDensity: 0.00078,
+    hemiSky: 0xe9d5ff,
+    hemiGround: 0x94a3b8,
+    hemiIntensity: 0.72,
+    dirColor: 0xffd7c2,
+    dirIntensity: 2.15,
+    fillColor: 0x93c5fd,
+    fillIntensity: 0.56,
+    exposure: 0.96,
+    envIntensity: 0.68,
+    bloomStrength: 0.16,
+    bloomRadius: 0.32,
+    bloomThreshold: 1.20,
+  },
+  desert_noon: {
+    key: 'desert_noon',
+    skyTop: 0x1a75bc,
+    skyMid: 0x56a8dc,
+    skyHorizon: 0xffd89b,
+    skyBottom: 0xfce1b8,
+    skyOffset: 30,
+    skyExponent: 0.72,
+    sunColor: 0xfff0c2,
+    sunGlow: 12,
+    sunDirection: [0.32, 0.82, 0.48],
+    starIntensity: 0,
+    clearColor: 0xf5d6a4,
+    fogColor: 0xf8dfba,
+    fogDensity: 0.00062,
+    hemiSky: 0xfff4de,
+    hemiGround: 0xb56d3d,
+    hemiIntensity: 0.66,
+    dirColor: 0xffe4ad,
+    dirIntensity: 3.35,
+    fillColor: 0xffc68f,
+    fillIntensity: 0.44,
+    exposure: 0.98,
+    envIntensity: 0.62,
+    bloomStrength: 0.14,
+    bloomRadius: 0.32,
+    bloomThreshold: 1.28,
+  },
+  sky_candy: {
+    key: 'sky_candy',
+    skyTop: 0x4ca6ff,
+    skyMid: 0x99ccff,
+    skyHorizon: 0xffcce6,
+    skyBottom: 0xfff0f7,
+    skyOffset: 28,
+    skyExponent: 0.62,
+    sunColor: 0xfff7e6,
+    sunGlow: 15,
+    sunDirection: [-0.4, 0.74, 0.55],
+    starIntensity: 0.12,
+    clearColor: 0xffd8eb,
+    fogColor: 0xffe8f4,
+    fogDensity: 0.00046,
+    hemiSky: 0xfff7fc,
+    hemiGround: 0xf4b6d4,
+    hemiIntensity: 0.78,
+    dirColor: 0xfff5e4,
+    dirIntensity: 2.95,
+    fillColor: 0xf9a8d4,
+    fillIntensity: 0.48,
+    exposure: 1.02,
+    envIntensity: 0.72,
+    bloomStrength: 0.17,
+    bloomRadius: 0.36,
+    bloomThreshold: 1.24,
+  },
 };
 
 export function isSkyPresetKey(value: string | undefined | null): value is SkyPresetKey {
-  return value === 'sunny_day' || value === 'neon_night';
+  return typeof value === 'string' && Object.hasOwn(SKY_PRESETS, value);
 }
 
 /** Resolve an unknown/missing track sky preset to the sunny daytime default. */
 export function resolveSkyPreset(preset: string | undefined | null): SkyPresetConfig {
-  return preset === 'neon_night' ? SKY_PRESETS.neon_night : SKY_PRESETS.sunny_day;
+  if (isSkyPresetKey(preset)) return SKY_PRESETS[preset];
+  return SKY_PRESETS.sunny_day;
 }

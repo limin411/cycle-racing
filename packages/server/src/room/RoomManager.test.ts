@@ -297,7 +297,7 @@ describe('RoomManager lobby & round lifecycle', () => {
       aiDifficulty: 'medium',
       vehicleStatsEnabled: true,
       mode: 'single',
-      gpTracks: ['sunny_seaside', 'neon_city'],
+      gpTracks: ['sunny_seaside', 'neon_city', 'forest_trail', 'snow_village'],
     });
   });
 
@@ -359,7 +359,13 @@ describe('RoomManager lobby & round lifecycle', () => {
     expect(racers).toHaveLength(4);
     const ai = racers.filter((racer) => racer.isAi);
     expect(ai).toHaveLength(3);
-    expect(ai.every((racer) => ['road_bike', 'mountain_bike'].includes(h.room.getRoomState().players.find((p) => p.id === racer.id)?.vehicleId ?? ''))).toBe(true);
+    expect(
+      ai.every((racer) =>
+        ['road_bike', 'mountain_bike', 'bmx_trick', 'cruiser_fat', 'aero_vintage'].includes(
+          h.room.getRoomState().players.find((p) => p.id === racer.id)?.vehicleId ?? '',
+        ),
+      ),
+    ).toBe(true);
     expect(h.room.getItemBoxes()).toHaveLength(12);
     expect(h.room.getRoomState().activeTrackId).toBe('neon_city');
     expect(h.room.getRoomState().players.find((p) => p.id === 'p1')?.vehicleId).toBe('road_bike');

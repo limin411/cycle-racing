@@ -63,8 +63,19 @@ describe('sky/lighting presets', () => {
   });
 
   it('keeps the theme presets aligned with track metadata ids', () => {
-    expect(Object.keys(SKY_PRESETS).sort()).toEqual(['neon_night', 'sunny_day']);
+    expect(Object.keys(SKY_PRESETS).sort()).toEqual([
+      'desert_noon',
+      'forest_morning',
+      'neon_night',
+      'sky_candy',
+      'snow_dusk',
+      'sunny_day',
+    ]);
     expect(SKY_PRESETS.neon_night.key).toBe('neon_night');
     expect(SKY_PRESETS.sunny_day.key).toBe('sunny_day');
+    expect(SKY_PRESETS.forest_morning.key).toBe('forest_morning');
+    expect(SKY_PRESETS.snow_dusk.key).toBe('snow_dusk');
+    expect(SKY_PRESETS.desert_noon.key).toBe('desert_noon');
+    expect(SKY_PRESETS.sky_candy.key).toBe('sky_candy');
   });
 });
