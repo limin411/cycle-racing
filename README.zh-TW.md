@@ -16,15 +16,16 @@
 
 ## 核心特色
 
-- **區域網路零安裝同服混戰**：Node.js 服務自動偵測實體區域網路 IPv4 並在終端機與大廳產生 QR Code，PC 與手機掃碼即入；最多 **8 人同場**，支援 **AI 車手補位**（簡單 / 中等 / 困難三檔難度）與斷線自動託管。
-- **街機騎乘與派對道具**：支援**吸尾流破風、搖車氮氣衝刺、跳台騰空**與溫和落後補償（Rubber-banding），內建 **6 種派對道具**（能量飲料、香蕉皮、滾動路障錐、側風陣風、破風護盾、尾流磁鐵）。
-- **Stylized-PBR 3D 美術與資產管線**：
-  - 2 輛正式自行車（`road_bike` 追風公路車、`mountain_bike` 山野山地車）及共用 IK 骨架騎士與 6 套動畫。
-  - 4 款可穿戴派對頭飾（皇冠、頭盔、棒球帽、兔耳）與 14 種場景裝飾道具。
-  - 2 條主題賽道：**陽光海濱環道**（`sunny_seaside`）與**霓虹都市立交**（`neon_city`），包含動態海面、天氣粒子、輝光後製與自適應解析度。
-  - 完整 `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` 自動化驗證與建置管線（已內建建置好的 `.glb` 資產，執行遊戲**無須**安裝 Blender）。
-- **程序化 Web Audio 音樂與音效**：零外部版權音訊檔案，內建 4 首原創 64 步循環合成 BGM（大廳、陽光海濱、霓虹夜賽、頒獎台結算），支援**最後一圈自動加速升調**、獨立靜音/音量與點唱機切換。
-- **糖果風自訂 UI 與多語言**：內建 **English / 简体中文 / 繁體中文** 即時國際化切換與自動偵測，自訂彈出式下拉選單（`CustomSelect`，零原生 `<select>`）、PC 鍵位提示欄、**全螢幕模式**、畫質與音樂設定持久化；手機端預設開啟自動踩踏巡航，直向與橫向即時自適應。
+- **區域網路零安裝同服混戰與 `/tv` 投屏導播**：Node.js 服務自動偵測實體區域網路 IPv4 並在終端機與大廳產生 QR Code，PC 與手機掃碼即入；最多 **8 人同場**，支援 **AI 車手補位**（簡單 / 中等 / 困難三檔難度）、斷線託管、大廳全員準備檢查，以及獨立唯讀 **`/tv` 大螢幕導播檢視**與玩家端/TV 端雙向切換。
+- **6 種模式與 10 種派對道具**：支援**單場競速、積分大獎賽、淘汰賽、紅藍團隊對抗、瘋狂道具亂鬥、計時挑戰（含影子幽靈車）**；具備吸尾流破風、搖車氮氣衝刺、跳台騰空、輕度車型特性、溫和落後補償與 **10 種派對道具**（能量飲料、香蕉皮、滾動路障錐、側風陣風、破風護盾、尾流磁鐵、車群鈴鐺、偽裝道具箱、三連飲料、泥漿陷阱）。
+- **Stylized-PBR 3D 美術與可選極高（4K / KTX2）高清包**：
+  - **5 輛正式自行車**（`road_bike`、`mountain_bike`、`bmx_trick`、`cruiser_fat`、`aero_vintage`）及共用 IK 骨架騎士與 6 套動畫。
+  - **8 款可穿戴派對頭飾**（皇冠、頭盔、棒球帽、兔耳、針織帽、牛仔帽、青蛙帽、派對帽）、**5 種道具模型**與 **14 種場景裝飾道具**。
+  - **6 條主題賽道**：**陽光海濱環道**（`sunny_seaside`）、**霓虹都市立交**（`neon_city`）、**蒼翠林道越野**（`forest_trail`）、**雪山木屋小鎮**（`snow_village`）、**赤岩峽谷環道**（`desert_canyon`）、**雲端糖果樂園**（`sky_park`），包含動態海面、天氣粒子、輝光後製與自適應解析度。
+  - 桌面端可選**極高（Ultra HD）**畫質檔：透過 `/assets-hd/*` 串流代理按需從私有 RustFS / S3 儲存桶分發，內建**共用 KTX2 PBR 貼圖庫**與本機 Basis WASM 解碼器（零 CDN）；切換「極高」後**立即並行下載全部高清資源**並顯示即時總進度條，搭配相容區域網路 HTTP / HTTPS 的 **IndexedDB 版本化快取**，實現二次載入零請求、依單檔版本增量更新、孤兒清理、損壞自癒與設定面板一鍵清除快取。
+  - 完整 `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` 自動化驗證與建置管線（已內建標準 `.glb` 資產，執行遊戲**無須**安裝 Blender）。
+- **程序化 Web Audio 音樂與音效**：零外部版權音訊檔案，內建 **8 首原創 64 步循環合成 BGM**（大廳、陽光海濱、霓虹夜賽、晨霧林道、雪鎮黃昏、赤岩峽谷、雲端糖果、頒獎台結算），支援**自動跟隨場景、最後一圈自動加速升調**、獨立靜音/音量與點唱機切換。
+- **糖果風自訂 UI、PWA 與維運**：內建 **English / 简体中文 / 繁體中文** 即時國際化切換與自動偵測，自訂彈出式下拉選單（`CustomSelect`，零原生 `<select>`）、糖果風開關元件、PC 鍵位提示欄、**全螢幕模式**、設定持久化與手機直橫向自適應；支援可選 **PostgreSQL** 持久化（戰績/幽靈錄影/匿名檔案）、活動客製化與 `ADMIN_TOKEN` 管理介面、PWA 離線殼快取（排除 `/assets-hd/*`）、**K3s 部署清單**與 **Jenkins CI/CD**。
 
 ## 快速開始
 
@@ -114,7 +115,12 @@ cycle-racing/
 │   ├── props/      # 道具 / 頭飾 / 路邊裝飾 .blend 原始檔
 │   └── tracks/     # 賽道 .blend 原始檔（含灰盒環道）
 ├── scripts/
-│   └── build-assets.mjs  # 增量匯出、gltf-transform / Meshopt 壓縮與 catalog.json 同步腳本
+│   ├── build-assets.mjs      # 標準資產增量匯出、Meshopt 壓縮與 catalog.json 同步腳本
+│   ├── build-assets-hd.mjs   # 可選極高畫質 4K/KTX2 匯出與共用貼圖庫重打包腳本
+│   ├── sync-assets-hd.mjs    # 私有 RustFS / S3 高清資源桶 SigV4 同步腳本
+│   └── scaffold-mod.mjs      # 社群 Mod 腳手架產生腳本
+├── deploy/k3s/     # K3s 部署清單、自動化 deploy.sh 與維運說明
+├── Jenkinsfile     # 區域網路 K3s 宣告式 CI/CD 流水線
 ├── docs/           # 文件導覽、遊戲截圖、規範設計文件與變更紀錄
 ├── .github/        # GitHub Actions CI 工作流程
 ├── README.md
@@ -132,11 +138,15 @@ cycle-racing/
 | `pnpm check` | 執行全部檢查：文件斷鏈、禁原生 `<select>`、`typecheck`、`test` 與 `build` |
 | `pnpm check:docs` | 驗證倉庫內全部 Markdown 相對連結 |
 | `pnpm check:ui` | 檢查 `packages/client` 無原生 `<select>` |
+| `pnpm check:tracks` | 檢查產生賽道的路面淨空與障礙物避讓 |
 | `pnpm typecheck` | 全倉庫 TypeScript 型別檢查（`shared` / `client` / `server`） |
 | `pnpm test` | 執行全部 Vitest 單元測試 |
 | `pnpm build` | 建置 `shared`、`server` 與 `client` 正式產物 |
 | `pnpm start` | 啟動區域網路伺服器（預設監聽 `0.0.0.0:3000`） |
-| `pnpm assets:build` | 增量匯出並壓縮 Blender 資產、更新 `catalog.json`（需 Blender；加 `-- --force` 強制全量重匯） |
+| `pnpm assets:build` | 增量匯出並壓縮標準 Blender 資產、更新 `catalog.json`（需 Blender；加 `-- --force` 強制全量重匯） |
+| `pnpm assets:build-hd` | 建置可選極高畫質共用 KTX2 資產包（加 `-- --repack` 跳過未變更 Blender 匯出） |
+| `pnpm assets:sync-hd` | 將高清執行期包與 `catalog-hd.json` 同步上傳至私有 RustFS / S3 儲存桶 |
+| `pnpm mod:scaffold` | 產生社群 Mod 目錄範本 |
 | `pnpm assets:generate-formal` | 執行正式資產程序化產生腳本（受 `blender/manual_assets.json` 保護） |
 | `pnpm assets:generate-graybox` | 產生灰盒測試樣板資產 |
 | `pnpm assets:test-pipeline` | 執行 `blender/scripts/test_pipeline.py` 資產管線驗證測試 |

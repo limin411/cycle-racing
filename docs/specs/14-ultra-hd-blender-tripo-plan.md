@@ -202,3 +202,17 @@ s3://cycle-racing-hd/
    - `sunny_seaside/track.glb`：**`95.81 MB` → `4.1 MB`**（**23×**）；`lifeguard_tower.glb`：`24.87 MB` → `165.5 KB`；`rock.glb`：`21.97 MB` → `60.3 KB`；`spectator_stand.glb`：`22.11 MB` → `504.3 KB`。
    - `sunny_seaside` + 7 道具首次总下载：**`~194 MB` → `68.47 MB`**（**2.8×**）；跨赛道切换直接复用共享贴图。
    - `sunny_seaside` + 7 道具共享贴图 GPU 显存（含 mipmap）：**`~2,102 MB` → `~131.3 MB`**（**~16×**）。
+
+---
+
+## 11. 全量预加载与 IndexedDB 版本化缓存（已落地，2027-01-01）
+
+在全量 6 条赛道 + 5 辆车 + 27 个道具 + 32 张共享 KTX2 贴图上线后（总体积约 **`180.70 MB`**），为避免切换赛道时再临时等待下载并支持跨刷新复用与按文件增量更新，现已落地两项升级：
+
+1. **选择「极高」立即下载全部高清资源**（`c69bd2d`）：
+   - `AssetManager.preloadAllHdAssets()` 先优先刷新当前车辆与当前赛道，随即以 4 路并发拉取并解析 `catalog-hd.json` 其余全部车辆、道具/头饰/装饰、赛道与独立共享贴图；若用户已保存 `ultra` 刷新进入，首屏就绪后亦自动补齐。
+   - 客户端使用独立非阻塞进度条 `#hd-progress-banner` 实时显示总进度（`已下载 / 总大小 MB（百分比%）`），切回低/中/高画质时立即中止在途下载并释放显存（`AbortController` + `hdGeneration`，不误触发回退提示）。
+2. **IndexedDB 版本化持久化缓存与清理入口**（`2c95e1c`）：
+   - 新增 `packages/client/src/engine/hdAssetCache.ts`（`cycle-racing-hd-cache`，拆分 `meta` 与 `blobs` 双表），同时兼容局域网 `http://` 与 `https://`，继续保持 `sw.js` 排除 `/assets-hd/`。
+   - 按资源 `version`（`sha256` 前 12 位）比对缓存：一致直接读取本地 `ArrayBuffer`（零网络请求），变更时仅重下对应文件并自动清理旧版本/孤儿条目；写入前 `slice(0)` 防止 KTX2 Worker 转移 detach，解析损坏时自动删除并重拉一次自愈，存储不可用或配额满时静默降级网络请求。
+   - 桌面端设置面板新增 `#hd-cache-row` 显示缓存占用并提供「清理」按钮。

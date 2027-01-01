@@ -16,15 +16,16 @@ A LAN multiplayer 3D arcade party cycling game built with **Three.js**, **Blende
 
 ## Features
 
-- **Zero-install LAN multiplayer**: Automatically discovers your physical LAN IPv4 address and displays a join QR code in the terminal and lobby. Up to **8 racers** per match with **AI backfill** (Easy / Medium / Hard) and automatic bot takeover on disconnect.
-- **Arcade cycling & party items**: Slipstream drafting, sprint boosts, ramp jumps, gentle rubber-banding, and **6 party items** (Energy Drink, Banana Peel, Traffic Cone, Crosswind Gust, Aero Shield, Slipstream Magnet).
-- **Stylized-PBR 3D art & asset pipeline**:
-  - 2 formal bikes (`road_bike` and `mountain_bike`) with shared IK-rigged rider and 6 animation clips.
-  - 4 wearable party hats (`crown`, `helmet`, `cap`, `bunny`) and 14 animated/static scenery props.
-  - 2 themed tracks: **Sunny Seaside Loop** (`sunny_seaside`) and **Neon City Overpass** (`neon_city`), featuring custom ocean shaders, weather particles, bloom post-processing, and adaptive resolution.
-  - Automated `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` pipeline. Pre-built `.glb` assets are committed, so **Blender is not required** to run the game.
-- **Procedural Web Audio BGM & SFX**: Zero external copyrighted audio files. Includes 4 original 64-step synthesized loops (Lobby, Sunny Seaside, Neon Night, Results) with **final-lap tempo and pitch boost**, independent mute/volume controls, and manual jukebox mode.
-- **Candy-party custom UI & i18n**: Full in-game localization (**English / 简体中文 / 繁體中文**) with auto-detection and live language switching, custom portal dropdowns (`CustomSelect`, zero native `<select>` elements), desktop keybind legend, **fullscreen mode**, persisted quality/audio preferences, and responsive portrait/landscape mobile controls.
+- **Zero-install LAN multiplayer & broadcast `/tv` view**: Automatically discovers your physical LAN IPv4 address and displays a join QR code in the terminal and lobby. Up to **8 racers** per match with **AI backfill** (Easy / Medium / Hard), disconnect takeover, lobby ready-check, and a dedicated read-only **`/tv` spectator director mode** with bidirectional player/TV switching.
+- **6 game modes & 10 party items**: Play **Single Race**, **Grand Prix**, **Elimination**, **Team Battle** (Red vs Blue), **Party Chaos**, and **Time Trial** (with **ghost replay** racing). Features slipstream drafting, sprint boosts, ramp jumps, bike stat traits, gentle rubber-banding, and **10 party items** (Energy Drink, Banana Peel, Traffic Cone, Crosswind Gust, Aero Shield, Slipstream Magnet, Peloton Bell, Decoy Box, Triple Drink, Mud Slick).
+- **Stylized-PBR 3D art & optional Ultra HD (4K / KTX2) pack**:
+  - **5 formal bikes** (`road_bike`, `mountain_bike`, `bmx_trick`, `cruiser_fat`, `aero_vintage`) with shared IK-rigged rider and 6 animation clips.
+  - **8 wearable party hats** (`crown`, `helmet`, `cap`, `bunny`, `beanie`, `cowboy`, `frog`, `party`), **5 item props**, and **14 animated/static scenery props**.
+  - **6 themed tracks**: **Sunny Seaside Loop** (`sunny_seaside`), **Neon City Overpass** (`neon_city`), **Emerald Forest Trail** (`forest_trail`), **Alpine Snow Village** (`snow_village`), **Red Rock Canyon** (`desert_canyon`), and **Cloud Candy Park** (`sky_park`), with custom ocean shaders, weather particles, bloom post-processing, and adaptive resolution.
+  - Optional desktop-only **Ultra HD** quality tier streamed from a private RustFS / S3 bucket via `/assets-hd/*`, using **shared KTX2 PBR textures** with a bundled local Basis WASM transcoder (zero CDN), **immediate full-pack preloading** with a live progress bar, and an **IndexedDB versioned cache** (works on both HTTP LAN and HTTPS) for zero-download reloads, per-file incremental updates, orphan pruning, self-healing, and one-click cache clearing in Settings.
+  - Automated `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` pipeline. Pre-built standard `.glb` assets are committed, so **Blender is not required** to run the game.
+- **Procedural Web Audio BGM & SFX**: Zero external copyrighted audio files. Includes **8 original 64-step synthesized loops** (Lobby, Sunny Seaside, Neon Night, Forest Morning, Snow Dusk, Desert Noon, Sky Candy, Results) with **auto scene-following**, **final-lap tempo and pitch boost**, independent mute/volume controls, and manual jukebox mode.
+- **Candy-party custom UI, PWA & ops**: Full in-game localization (**English / 简体中文 / 繁體中文**) with auto-detection and live switching, custom portal dropdowns (`CustomSelect`, zero native `<select>` elements), Candy-Party toggles, desktop keybind legend, **fullscreen mode**, persisted preferences, portrait/landscape mobile controls, optional **PostgreSQL** persistence (records, ghost replays, anonymous profiles), event branding & `ADMIN_TOKEN` admin API, PWA shell caching (excluding `/assets-hd/*`), **K3s deployment manifests**, and **Jenkins CI/CD**.
 
 ## Quick Start
 
@@ -114,7 +115,12 @@ cycle-racing/
 │   ├── props/      # Item, hat & scenery prop .blend sources
 │   └── tracks/     # Track .blend sources (including graybox oval)
 ├── scripts/
-│   └── build-assets.mjs  # Incremental export, gltf-transform / Meshopt compression & catalog sync
+│   ├── build-assets.mjs      # Incremental standard asset export, Meshopt compression & catalog.json sync
+│   ├── build-assets-hd.mjs   # Optional Ultra HD 4K/KTX2 export & shared texture repack pipeline
+│   ├── sync-assets-hd.mjs    # SigV4 upload/sync script for private RustFS / S3 HD asset buckets
+│   └── scaffold-mod.mjs      # Community mod package scaffolding helper
+├── deploy/k3s/     # K3s deployment manifests, automated deploy script & runbook
+├── Jenkinsfile     # Declarative CI/CD pipeline for LAN K3s deployment
 ├── docs/           # Documentation hub, screenshots, design specs & changelog
 ├── .github/        # GitHub Actions CI workflow
 ├── README.md
@@ -132,11 +138,15 @@ cycle-racing/
 | `pnpm check` | Run all checks: docs links, no native `<select>`, `typecheck`, `test`, and `build` |
 | `pnpm check:docs` | Validate relative Markdown links across the repository |
 | `pnpm check:ui` | Ensure zero native `<select>` elements exist in `packages/client` |
+| `pnpm check:tracks` | Run track clearance checks across generated tracks |
 | `pnpm typecheck` | Run TypeScript checks across `shared`, `client`, and `server` |
 | `pnpm test` | Run all Vitest unit tests |
 | `pnpm build` | Build production bundles for `shared`, `server`, and `client` |
 | `pnpm start` | Start the LAN server (default `0.0.0.0:3000`) |
-| `pnpm assets:build` | Incrementally export/compress Blender assets and sync `catalog.json` (requires Blender; append `-- --force` to rebuild all) |
+| `pnpm assets:build` | Incrementally export/compress standard Blender assets and sync `catalog.json` (requires Blender; append `-- --force` to rebuild all) |
+| `pnpm assets:build-hd` | Build optional Ultra HD assets with shared KTX2 PBR textures (`-- --repack` to skip unchanged Blender exports) |
+| `pnpm assets:sync-hd` | Upload Ultra HD runtime assets and `catalog-hd.json` to a private RustFS / S3 bucket |
+| `pnpm mod:scaffold` | Scaffold a community mod package |
 | `pnpm assets:generate-formal` | Run formal procedural asset generators (respects `blender/manual_assets.json`) |
 | `pnpm assets:generate-graybox` | Regenerate graybox sample assets |
 | `pnpm assets:test-pipeline` | Run `blender/scripts/test_pipeline.py` asset pipeline tests |

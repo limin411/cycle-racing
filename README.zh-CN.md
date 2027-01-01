@@ -16,15 +16,16 @@
 
 ## 核心特性
 
-- **局域网零安装同服混战**：Node.js 服务自动探测物理局域网 IPv4 并在终端与大厅生成二维码，PC 与手机扫码即入；最多 **8 人同场**，支持 **AI 车手补位**（简单 / 中等 / 困难三档难度）与断线自动托管。
-- **街机骑行与聚会道具**：支持**吸尾流破风、摇车氮气冲刺、跳台腾空**与温和落后补偿（Rubber-banding），内置 **6 种聚会道具**（能量饮料、香蕉皮、滚动路障锥、侧风阵风、破风护盾、尾流磁铁）。
-- **Stylized-PBR 3D 美术与资产管线**：
-  - 2 辆正式自行车（`road_bike` 追风公路车、`mountain_bike` 山野山地车）及共享 IK 绑定骑手与 6 套动画。
-  - 4 款可穿戴派对头饰（皇冠、头盔、棒球帽、兔耳）与 14 种场景装饰道具。
-  - 2 条主题赛道：**阳光海滨环道**（`sunny_seaside`）与**霓虹都市立交**（`neon_city`），包含动态海面、天气粒子、辉光后处理与自适应分辨率。
-  - 完整 `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` 自动化校验与构建管线（已内置构建好的 `.glb` 资产，运行游戏**无需**安装 Blender）。
-- **程序化 Web Audio 音乐与音效**：零外部版权音频文件，内置 4 首原创 64 步循环合成 BGM（大厅、阳光海滨、霓虹夜赛、领奖台结算），支持**最后一圈自动加速升调**、独立静音/音量与点唱机切换。
-- **糖果风自定义 UI 与多语言**：内置 **English / 简体中文 / 繁體中文** 实时国际化切换与自动识别，自定义弹出式下拉菜单（`CustomSelect`，零原生 `<select>`）、PC 键位提示栏、**全屏模式**、画质与音乐设置持久化；手机端默认开启自动踩踏巡航，横竖屏实时自适应。
+- **局域网零安装同服混战与 `/tv` 投屏导播**：Node.js 服务自动探测物理局域网 IPv4 并在终端与大厅生成二维码，PC 与手机扫码即入；最多 **8 人同场**，支持 **AI 车手补位**（简单 / 中等 / 困难三档难度）、断线托管、大厅全员准备校验，以及独立只读 **`/tv` 大屏导播视图**与玩家端/TV 端双向切换。
+- **6 种模式与 10 种聚会道具**：支持**单场竞速、积分大奖赛、淘汰赛、红蓝团队对抗、疯狂道具乱斗、计时挑战（含影子幽灵车）**；具备吸尾流破风、摇车氮气冲刺、跳台腾空、轻度车型特性、温和落后补偿与 **10 种聚会道具**（能量饮料、香蕉皮、滚动路障锥、侧风阵风、破风护盾、尾流磁铁、车群铃铛、伪装道具箱、三连饮料、泥浆陷阱）。
+- **Stylized-PBR 3D 美术与可选极高（4K / KTX2）高清包**：
+  - **5 辆正式自行车**（`road_bike`、`mountain_bike`、`bmx_trick`、`cruiser_fat`、`aero_vintage`）及共享 IK 绑定骑手与 6 套动画。
+  - **8 款可穿戴派对头饰**（皇冠、头盔、棒球帽、兔耳、针织帽、牛仔帽、青蛙帽、派对帽）、**5 种道具模型**与 **14 种场景装饰道具**。
+  - **6 条主题赛道**：**阳光海滨环道**（`sunny_seaside`）、**霓虹都市立交**（`neon_city`）、**苍翠林道越野**（`forest_trail`）、**雪山木屋小镇**（`snow_village`）、**赤岩峡谷环道**（`desert_canyon`）、**云端糖果乐园**（`sky_park`），包含动态海面、天气粒子、辉光后处理与自适应分辨率。
+  - 桌面端可选**极高（Ultra HD）**画质档：通过 `/assets-hd/*` 流式代理按需从私有 RustFS / S3 桶分发，内置**共享 KTX2 PBR 贴图库**与本地 Basis WASM 解码器（零 CDN）；切换「极高」后**立即并发下载全部高清资源**并展示实时总进度条，配合兼容局域网 HTTP / HTTPS 的 **IndexedDB 版本化缓存**，实现二次加载零请求、按单文件版本增量更新、孤儿清理、损坏自愈与设置面板一键清理缓存。
+  - 完整 `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` 自动化校验与构建管线（已内置标准 `.glb` 资产，运行游戏**无需**安装 Blender）。
+- **程序化 Web Audio 音乐与音效**：零外部版权音频文件，内置 **8 首原创 64 步循环合成 BGM**（大厅、阳光海滨、霓虹夜赛、晨雾林道、雪镇黄昏、赤岩峡谷、云端糖果、领奖台结算），支持**自动跟随场景、最后一圈自动加速升调**、独立静音/音量与点唱机切换。
+- **糖果风自定义 UI、PWA 与运维**：内置 **English / 简体中文 / 繁體中文** 实时国际化切换与自动识别，自定义弹出式下拉菜单（`CustomSelect`，零原生 `<select>`）、糖果风开关控件、PC 键位提示栏、**全屏模式**、设置持久化与手机横竖屏自适应；支持可选 **PostgreSQL** 持久化（战绩/幽灵录像/匿名档案）、活动定制与 `ADMIN_TOKEN` 管理接口、PWA 离线壳缓存（排除 `/assets-hd/*`）、**K3s 部署清单**与 **Jenkins CI/CD**。
 
 ## 快速开始
 
@@ -114,7 +115,12 @@ cycle-racing/
 │   ├── props/      # 道具 / 头饰 / 路边装饰 .blend 源文件
 │   └── tracks/     # 赛道 .blend 源文件（含灰盒环道）
 ├── scripts/
-│   └── build-assets.mjs  # 增量导出、gltf-transform / Meshopt 压缩与 catalog.json 同步脚本
+│   ├── build-assets.mjs      # 标准资产增量导出、Meshopt 压缩与 catalog.json 同步脚本
+│   ├── build-assets-hd.mjs   # 可选极高画质 4K/KTX2 导出与共享贴图库重打包脚本
+│   ├── sync-assets-hd.mjs    # 私有 RustFS / S3 高清资源桶 SigV4 同步脚本
+│   └── scaffold-mod.mjs      # 社区 Mod 脚手架生成脚本
+├── deploy/k3s/     # K3s 部署清单、自动化 deploy.sh 与运维说明
+├── Jenkinsfile     # 局域网 K3s 声明式 CI/CD 流水线
 ├── docs/           # 文档导航、游戏截图、规范设计文档与变更记录
 ├── .github/        # GitHub Actions CI 工作流
 ├── README.md
@@ -132,11 +138,15 @@ cycle-racing/
 | `pnpm check` | 运行全部门禁：文档断链、禁原生 `<select>`、`typecheck`、`test` 与 `build` |
 | `pnpm check:docs` | 校验仓库内全部 Markdown 相对链接 |
 | `pnpm check:ui` | 检查 `packages/client` 无原生 `<select>` |
+| `pnpm check:tracks` | 检查生成赛道的路面净空与障碍物避让 |
 | `pnpm typecheck` | 全仓库 TypeScript 类型检查（`shared` / `client` / `server`） |
 | `pnpm test` | 运行全部 Vitest 单元测试 |
 | `pnpm build` | 构建 `shared`、`server` 与 `client` 生产产物 |
 | `pnpm start` | 启动局域网服务器（默认监听 `0.0.0.0:3000`） |
-| `pnpm assets:build` | 增量导出并压缩 Blender 资产、更新 `catalog.json`（需 Blender；加 `-- --force` 强制全量重导） |
+| `pnpm assets:build` | 增量导出并压缩标准 Blender 资产、更新 `catalog.json`（需 Blender；加 `-- --force` 强制全量重导） |
+| `pnpm assets:build-hd` | 构建可选极高画质共享 KTX2 资产包（加 `-- --repack` 跳过未变更 Blender 导出） |
+| `pnpm assets:sync-hd` | 将高清运行时包与 `catalog-hd.json` 同步上传至私有 RustFS / S3 桶 |
+| `pnpm mod:scaffold` | 生成社区 Mod 目录模板 |
 | `pnpm assets:generate-formal` | 运行正式资产程序化生成脚本（受 `blender/manual_assets.json` 保护） |
 | `pnpm assets:generate-graybox` | 生成灰盒测试样板资产 |
 | `pnpm assets:test-pipeline` | 运行 `blender/scripts/test_pipeline.py` 资产管线校验测试 |

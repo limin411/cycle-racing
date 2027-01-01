@@ -5,6 +5,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 > Internal engineering decision logs and milestone notes are archived in [docs/changelog/](./docs/changelog/README.md) (in Simplified Chinese).
 
+## [Unreleased]
+
+### Added
+
+- **Optional Ultra HD (4K / KTX2) quality tier & streaming proxy**: Private RustFS / S3 `/assets-hd/*` proxy (`GET`/`HEAD` allowlist, SigV4, streaming pipe, `immutable` cache headers), shared KTX2 PBR texture library with locally bundled Basis WASM transcoder (zero CDN), and `ultra` quality budget/export scripts (`assets:build-hd`, `assets:sync-hd`).
+- **Immediate full-pack HD preloading & live progress bar**: Selecting `Ultra` refreshes the active vehicle and track first, then concurrently preloads every remaining HD asset in `catalog-hd.json` (~180.7 MB across 6 tracks, 5 vehicles, 27 props, and 32 shared KTX2 textures) with a non-blocking live progress bar (`#hd-progress-banner`) and abort protection when leaving `Ultra`.
+- **IndexedDB versioned HD cache & Settings clear button**: Dual-store IndexedDB cache (`cycle-racing-hd-cache`, compatible with both HTTP LAN and HTTPS) with per-asset `sha256` 12-char version checks, incremental updates for changed assets only, orphan pruning, corruption self-healing, silent network fallback, and a desktop-only **Clear HD Cache** button in Settings.
+- **Candy-Party UI refresh & lobby readiness**: Redesigned checkboxes/toggles to match the Candy-Party theme and required all non-host racers to be ready before starting.
+- **Track overhauls & clearance checks**: Overhauled `sunny_seaside`, `neon_city`, `forest_trail`, `snow_village`, `desert_canyon`, `sky_park` and shared coastal/scenery props, added road-clearance checks (`pnpm check:tracks`), and added `neon_city` boundary rails.
+- **K3s & Jenkins CI/CD**: Automated K3s NodePort deployment (`deploy/k3s/deploy.sh`) and declarative `Jenkinsfile`.
+
+### Fixed
+
+- **Bidirectional Player / TV switching**: Added smooth switching between player and `/tv` broadcast views and enforced WebSocket exclusivity.
+
+## [1.0.0] - 2027-01-01
+
+### Added
+
+- **Expanded content (`v0.3`)**: 4 new themed tracks (`forest_trail`, `snow_village`, `desert_canyon`, `sky_park` — 6 total), 3 new formal bikes (`bmx_trick`, `cruiser_fat`, `aero_vintage` — 5 total), 4 new party items (`peloton_bell`, `decoy_box`, `triple_drink`, `mud_slick` — 10 total), 4 new wearable hats (8 total), 4 additional sky/weather presets, and 4 additional synthesized BGM loops (8 total + `auto`).
+- **Modes, Ghost Replays & `/tv` broadcast (`v0.2`–`v0.4`)**: 3D podium showcase, Grand Prix series, Elimination, Team Battle (Red vs Blue), Party Chaos, Time Trial ghost replays (`/api/ghosts/:trackId`), vehicle stat traits with fair-play toggle, lobby live customization, emotes/bell, optional PostgreSQL persistence with anonymous profiles/passphrase claim, and read-only `/tv` director view.
+- **Ecosystem & operations (`v1.0`)**: Event theme customization (`/api/event-config`), `ADMIN_TOKEN` admin/export endpoints, PWA manifest + Service Worker (excluding `/assets-hd/*`), and community mod scaffolding (`pnpm mod:scaffold`).
+
 ## [0.1.0] - 2027-01-01
 
 ### Added
