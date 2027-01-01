@@ -14,11 +14,13 @@ export interface TvOverlayOptions {
   lanInfo: UiLanInfo;
   bannerText?: string;
   onCameraModeChange(mode: TvCameraMode): void;
+  onExitToPlayer?(): void;
 }
 
 export class TvOverlay {
   private readonly root: HTMLElement;
   private readonly onCameraModeChange: (mode: TvCameraMode) => void;
+  private readonly onExitToPlayer?: () => void;
   private phase: RoomPhase = 'lobby';
   private cameraMode: TvCameraMode = 'auto';
   private room: RoomState | null = null;
@@ -26,6 +28,7 @@ export class TvOverlay {
 
   private readonly el: HTMLElement;
   private readonly bannerEl: HTMLElement;
+  private readonly exitBtn: HTMLButtonElement;
   private readonly lobbyWrap: HTMLElement;
   private readonly lobbyQr: HTMLImageElement;
   private readonly lobbyUrl: HTMLElement;
@@ -41,10 +44,12 @@ export class TvOverlay {
   private readonly resultsTitle: HTMLElement;
   private readonly resultsAwards: HTMLElement;
   private readonly onKeyDown: (e: KeyboardEvent) => void;
+  private readonly onExitClick: () => void;
 
   constructor(options: TvOverlayOptions) {
     this.root = options.root;
     this.onCameraModeChange = options.onCameraModeChange;
+    this.onExitToPlayer = options.onExitToPlayer;
     this.bannerText = (options.bannerText ?? '').trim();
 
     this.el = document.createElement('div');
@@ -52,6 +57,9 @@ export class TvOverlay {
     this.el.dataset.phase = 'lobby';
     this.el.innerHTML = `
       <div class="tv-banner" hidden><span class="tv-banner-text"></span></div>
+      <div class="tv-top-actions">
+        <button type="button" class="tv-exit-btn" data-testid="tv-exit-btn">🎮 ${t('tv.exitToPlayer')}</button>
+      </div>
       <div class="tv-lobby">
         <div class="tv-lobby-card">
           <div class="tv-eyebrow">📺 ${t('tv.badge')}</div>
@@ -87,10 +95,16 @@ export class TvOverlay {
     this.root.appendChild(this.el);
 
     this.bannerEl = this.el.querySelector('.tv-banner')!;
+    this.exitBtn = this.el.querySelector('.tv-exit-btn')!;
     if (this.bannerText) {
       this.bannerEl.hidden = false;
+      this.el.classList.add('has-banner');
       this.bannerEl.querySelector('.tv-banner-text')!.textContent = this.bannerText;
     }
+    this.onExitClick = () => {
+      this.onExitToPlayer?.();
+    };
+    this.exitBtn.addEventListener('click', this.onExitClick);
 
     this.lobbyWrap = this.el.querySelector('.tv-lobby')!;
     this.lobbyQr = this.el.querySelector('.tv-qr-img')!;
@@ -144,6 +158,7 @@ export class TvOverlay {
     if (!this.bannerText && opts.announcement) {
       this.bannerText = opts.announcement;
       this.bannerEl.hidden = false;
+      this.el.classList.add('has-banner');
       const textEl = this.bannerEl.querySelector('.tv-banner-text');
       if (textEl) textEl.textContent = opts.announcement;
     }
@@ -250,6 +265,7 @@ export class TvOverlay {
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
+    this.exitBtn.removeEventListener('click', this.onExitClick);
     this.el.remove();
   }
 }

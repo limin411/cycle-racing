@@ -109,6 +109,7 @@ export interface AppUIHandlers {
   getProfileId?(): string | null;
   onSettingsChange(settings: UiSettings): void;
   onPreviewChange?(preview: { vehicleId: string; color: string; hatId: string | null }): void;
+  onOpenTvMode?(): void;
 }
 
 export interface AppUIOptions {
@@ -454,6 +455,7 @@ const SHELL_HTML = `
 <section id="join-panel" class="panel join-panel" data-i18n-aria="join.aria">
   <div class="join-card glass-card">
     <div class="join-lang-row">
+      <button id="join-tv-btn" type="button" class="btn btn-small btn-ghost nav-tv-btn" data-testid="join-tv-btn" data-i18n-title="nav.tvModeTitle">📺 <span data-i18n="nav.tvMode"></span></button>
       <button id="join-language-select" type="button" class="select-input" data-i18n-aria="common.language"></button>
     </div>
     <div class="brand">
@@ -497,7 +499,10 @@ const SHELL_HTML = `
   <div class="lobby-layout">
     <aside class="lobby-side">
       <div id="lan-card" class="glass-card lan-card" hidden>
-        <h2 class="card-title" data-i18n="lan.title"></h2>
+        <div class="lan-card-head">
+          <h2 class="card-title" data-i18n="lan.title"></h2>
+          <button id="lobby-tv-btn" type="button" class="btn btn-small btn-ghost nav-tv-btn lobby-tv-btn" data-testid="lobby-tv-btn" data-i18n-title="nav.tvModeTitle">📺 <span data-i18n="nav.tvMode"></span></button>
+        </div>
         <div id="lan-qr-wrap" class="lan-qr-wrap">
           <img id="lan-qr" class="lan-qr" data-i18n-alt="lan.qrAlt" />
         </div>
@@ -920,6 +925,7 @@ export class AppUI {
   private connectionStatusEl!: HTMLElement;
   private connectionStatusText!: HTMLElement;
 
+  private joinTvBtn!: HTMLButtonElement;
   private joinLanguageSelect!: CustomSelect;
   private joinPanel!: HTMLElement;
   private nicknameInput!: HTMLInputElement;
@@ -953,6 +959,7 @@ export class AppUI {
   private lobbyConnEl!: HTMLElement;
   private lobbyConnText!: HTMLElement;
   private playersCountEl!: HTMLElement;
+  private lobbyTvBtn!: HTMLButtonElement;
   private playersList!: HTMLElement;
   private vehicleSelect!: CustomSelect;
   private vehicleStatBars!: HTMLElement;
@@ -1549,6 +1556,7 @@ export class AppUI {
     this.connectionStatusEl = requireEl<HTMLElement>(this.root, '#connection-status');
     this.connectionStatusText = requireEl<HTMLElement>(this.root, '#connection-status-text');
 
+    this.joinTvBtn = requireEl<HTMLButtonElement>(this.root, '#join-tv-btn');
     this.joinLanguageSelect = this.createCustomSelect('#join-language-select');
     this.joinPanel = requireEl<HTMLElement>(this.root, '#join-panel');
     this.nicknameInput = requireEl<HTMLInputElement>(this.root, '#nickname-input');
@@ -1581,6 +1589,7 @@ export class AppUI {
     this.lobbyConnEl = requireEl<HTMLElement>(this.root, '#lobby-connection');
     this.lobbyConnText = requireEl<HTMLElement>(this.root, '#lobby-connection-text');
     this.playersCountEl = requireEl<HTMLElement>(this.root, '#players-count');
+    this.lobbyTvBtn = requireEl<HTMLButtonElement>(this.root, '#lobby-tv-btn');
     this.playersList = requireEl<HTMLElement>(this.root, '#players-list');
     this.vehicleSelect = this.createCustomSelect('#vehicle-select');
     this.vehicleStatBars = requireEl<HTMLElement>(this.root, '#vehicle-stat-bars');
@@ -2052,6 +2061,12 @@ export class AppUI {
   }
 
   private initListeners(): void {
+    this.joinTvBtn.addEventListener('click', () => {
+      this.handlers.onOpenTvMode?.();
+    });
+    this.lobbyTvBtn.addEventListener('click', () => {
+      this.handlers.onOpenTvMode?.();
+    });
     this.joinLanguageSelect.onChange((value) => {
       if (isLocale(value)) setLocale(value);
     });

@@ -94,6 +94,28 @@ describe('v0.4 modes, ghost replay & /tv broadcast watcher', () => {
     expect(h.room.getTvWatcherCount()).toBe(0);
   });
 
+  it('keeps tv_watch and player sockets mutually exclusive and cleans up players on disconnect', () => {
+    const h = createHarness('single', 1);
+    const beforeCount = h.room.getRoomState().players.length;
+
+    // An active player socket cannot also register as a TV watcher.
+    h.send(h.host, { type: 'tv_watch' });
+    expect(h.host.last('error')?.code).toBe('already_joined');
+    expect(h.room.getTvWatcherCount()).toBe(0);
+
+    // A TV watcher that later joins on the same socket is removed from tvClients
+    // and properly removed from the room on disconnect.
+    const switcher = new FakeClient();
+    h.send(switcher, { type: 'tv_watch' });
+    expect(h.room.getTvWatcherCount()).toBe(1);
+    h.send(switcher, { type: 'join', name: 'FormerTv', color: '#22c55e', hatId: 'hat_cap', device: 'pc' });
+    expect(h.room.getTvWatcherCount()).toBe(0);
+    expect(h.room.getRoomState().players).toHaveLength(beforeCount + 1);
+    h.room.disconnect(switcher);
+    expect(h.room.getRoomState().players).toHaveLength(beforeCount);
+    expect(h.room.getTvWatcherCount()).toBe(0);
+  });
+
   it('eliminates the trailing racer on lap completion in elimination mode', () => {
     const h = createHarness('elimination', 3);
     h.startRace();

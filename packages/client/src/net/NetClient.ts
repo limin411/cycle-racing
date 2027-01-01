@@ -95,6 +95,7 @@ export interface NetRenderRacer {
 export interface NetClientOptions {
   url?: string;
   autoReconnect?: boolean;
+  restoreSession?: boolean;
   pingIntervalMs?: number;
   interpolationDelayMs?: number;
   storage?: Storage | null;
@@ -457,10 +458,12 @@ export class NetClient {
     this.storage = resolveStorage(options?.storage);
     this.now = options?.now ?? (() => Date.now());
 
-    const saved = this.readStoredSession();
-    if (saved) {
-      this._playerId = saved.playerId;
-      this._reconnectToken = saved.reconnectToken;
+    if (options?.restoreSession !== false) {
+      const saved = this.readStoredSession();
+      if (saved) {
+        this._playerId = saved.playerId;
+        this._reconnectToken = saved.reconnectToken;
+      }
     }
   }
 

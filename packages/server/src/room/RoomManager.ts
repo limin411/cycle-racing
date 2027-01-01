@@ -573,6 +573,7 @@ export class RoomManager {
       lastCheerAt: 0,
     };
     this.records.set(id, record);
+    this.tvClients.delete(client);
     this.clientToPlayer.set(client, id);
 
     // Non-blocking profile sync off the simulation loop.
@@ -636,6 +637,7 @@ export class RoomManager {
       this.clientToPlayer.delete(record.client);
     }
     record.client = client;
+    this.tvClients.delete(client);
     this.clientToPlayer.set(client, record.id);
     record.player.connected = true;
     delete record.player.disconnectedAt;
@@ -1110,6 +1112,14 @@ export class RoomManager {
   }
 
   private handleTvWatch(client: RoomClient): void {
+    if (this.clientToPlayer.has(client)) {
+      this.sendError(
+        client,
+        'already_joined',
+        'Active player connections cannot switch to TV watch mode on the same socket',
+      );
+      return;
+    }
     this.tvClients.add(client);
     const now = this.now();
     this.send(client, { type: 'room_update', room: this.getRoomState() });
@@ -1279,7 +1289,7 @@ export class RoomManager {
   }
 
   private handleDisconnect(client: RoomClient): void {
-    if (this.tvClients.delete(client)) return;
+    this.tvClients.delete(client);
     const record = this.recordForClient(client);
     if (!record) return;
     const now = this.now();

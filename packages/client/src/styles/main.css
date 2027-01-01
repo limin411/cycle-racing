@@ -5193,9 +5193,35 @@ body.has-wechat-banner .global-actions {
 .join-lang-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
+}
+
+.nav-tv-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.lan-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lan-card-head .card-title {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.lobby-tv-btn {
+  flex: 0 0 auto;
 }
 
 .join-lang-row .candy-select {
@@ -6042,13 +6068,57 @@ body.has-wechat-banner .global-actions {
   backdrop-filter: blur(8px);
 }
 
+.tv-top-actions {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  z-index: 45;
+  pointer-events: auto;
+}
+
+.tv-overlay.has-banner .tv-top-actions {
+  top: 54px;
+}
+
+.tv-exit-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 2.5px solid #1e293b;
+  background: rgba(255, 253, 246, 0.94);
+  color: #0f172a;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  box-shadow: 0 4px 0 rgba(30, 41, 59, 0.25);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.tv-exit-btn:hover {
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.tv-exit-btn:active {
+  transform: translateY(1px);
+}
+
 .tv-lobby {
   position: fixed;
-  inset: 48px 36px 36px;
+  inset: 72px 36px 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 32px;
+}
+
+.tv-overlay.has-banner .tv-lobby {
+  inset: 102px 36px 36px;
 }
 
 .tv-lobby[hidden],

@@ -110,6 +110,21 @@ function requireElement<T extends HTMLElement>(selector: string): T {
   return element;
 }
 
+function buildTvUrl(href: string): string {
+  const url = new URL(href);
+  url.pathname = '/tv';
+  url.searchParams.delete('tv');
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function buildPlayerUrl(href: string): string {
+  const url = new URL(href);
+  if (url.pathname === '/tv') url.pathname = '/';
+  url.searchParams.delete('tv');
+  url.searchParams.delete('banner');
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 async function main(): Promise<void> {
   applyDocumentLocale();
   const sceneRoot = requireElement<HTMLElement>('#scene-root');
@@ -191,15 +206,15 @@ async function main(): Promise<void> {
   };
   window.addEventListener('pointerdown', onFirstGesture, true);
   window.addEventListener('keydown', onFirstGesture, true);
-  const net = new NetClient({ autoReconnect: true });
-
-  let phase: RoomPhase = 'lobby';
-  let role: PlayerRole = 'racer';
   const isTvMode =
     typeof location !== 'undefined' &&
     (location.pathname === '/tv' || new URLSearchParams(location.search).get('tv') === '1');
   const tvBanner =
     typeof location !== 'undefined' ? new URLSearchParams(location.search).get('banner') ?? '' : '';
+  const net = new NetClient({ autoReconnect: true, restoreSession: !isTvMode });
+
+  let phase: RoomPhase = 'lobby';
+  let role: PlayerRole = 'racer';
   let tvOverlay: TvOverlay | null = null;
   let lastAutoCruise = savedSettings.autoCruise;
   let userChangedQuality = loadedSettings.explicit;
@@ -401,6 +416,13 @@ async function main(): Promise<void> {
       };
       syncShowcase();
     },
+    onOpenTvMode: () => {
+      // Leaving from the lobby drops the server-side seat immediately; clear the
+      // local token so returning from /tv shows Join without an invalid_reconnect toast.
+      if (phase === 'lobby') net.clearSession();
+      net.dispose();
+      window.location.assign(buildTvUrl(location.href));
+    },
   };
 
   ui = new AppUI({
@@ -427,6 +449,10 @@ async function main(): Promise<void> {
       lanInfo,
       bannerText: tvBanner,
       onCameraModeChange: (mode) => trackScene.setTvCameraMode(mode),
+      onExitToPlayer: () => {
+        net.dispose();
+        window.location.assign(buildPlayerUrl(location.href));
+      },
     });
   }
   syncShowcase();
@@ -1138,14 +1164,20 @@ async function main(): Promise<void> {
     bgm.setSuspended(document.hidden);
     if (!document.hidden && !disposed && net.playerId) requestWakeLock();
   });
-  // iOS Safari bfcache: pause the loop on pagehide and resume it on pageshow.
+  // iOS Safari / Chromium bfcache: always close the WebSocket on pagehide so
+  // cached pages never hold ghost player seats or tvWatchers on the server.
   window.addEventListener('pagehide', (event) => {
     stopLoop();
-    if ((event as PageTransitionEvent).persisted) return;
+    if ((event as PageTransitionEvent).persisted) {
+      net.disconnect();
+      return;
+    }
     cleanup();
   });
-  window.addEventListener('pageshow', () => {
-    if (!disposed) startLoop();
+  window.addEventListener('pageshow', (event) => {
+    if (disposed) return;
+    startLoop();
+    if ((event as PageTransitionEvent).persisted) net.connect();
   });
 
   startLoop();

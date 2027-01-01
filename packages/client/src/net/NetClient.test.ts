@@ -226,4 +226,41 @@ describe('NetClient prediction options', () => {
     expect(afterDecay.s).toBeLessThanOrEqual(100.2);
     client.dispose();
   });
+
+  it('skips reading persisted session credentials when restoreSession is false', () => {
+    const data = new Map<string, string>([
+      [
+        'cycle_racing_session_v1',
+        JSON.stringify({ playerId: 'p9', reconnectToken: 'tok-9' }),
+      ],
+    ]);
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        data.set(key, value);
+      },
+      removeItem: (key: string) => {
+        data.delete(key);
+      },
+      clear: () => {
+        data.clear();
+      },
+      key: () => null,
+      get length() {
+        return data.size;
+      },
+    } as Storage;
+
+    const tvClient = new NetClient({ autoReconnect: false, restoreSession: false, storage });
+    expect(tvClient.playerId).toBeNull();
+    expect(tvClient.reconnectToken).toBeNull();
+    // Does not wipe the player's stored session either.
+    expect(data.size).toBe(1);
+    tvClient.dispose();
+
+    const playerClient = new NetClient({ autoReconnect: false, storage });
+    expect(playerClient.playerId).toBe('p9');
+    expect(playerClient.reconnectToken).toBe('tok-9');
+    playerClient.dispose();
+  });
 });
