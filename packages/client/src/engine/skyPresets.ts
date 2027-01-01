@@ -43,6 +43,10 @@ export interface SkyPresetConfig {
   exposure: number;
   /** Environment-map contribution for reflections + ambient IBL. */
   envIntensity: number;
+  /** Optional local equirectangular HDRI sky/IBL texture URL (offline asset). */
+  envHdrUrl?: string;
+  /** Optional background brightness multiplier when envHdrUrl is active. */
+  backgroundIntensity?: number;
   /** Selective bloom post-processing settings. */
   bloomStrength: number;
   bloomRadius: number;
@@ -80,31 +84,34 @@ export const SKY_PRESETS: Record<SkyPresetKey, SkyPresetConfig> = {
   },
   shenzhen_day: {
     key: 'shenzhen_day',
-    skyTop: 0x0f75eb,
-    skyMid: 0x4cb0ff,
-    skyHorizon: 0xb8e6ff,
-    skyBottom: 0xe6f6ff,
-    skyOffset: 30,
-    skyExponent: 0.66,
-    sunColor: 0xfff6e0,
-    sunGlow: 16,
-    sunDirection: [-0.46, 0.70, 0.54],
+    skyTop: 0x0c5cc9,
+    skyMid: 0x3b91eb,
+    skyHorizon: 0xbfdcf7,
+    skyBottom: 0xd0e4f2,
+    skyOffset: 28,
+    skyExponent: 0.64,
+    sunColor: 0xfff5de,
+    sunGlow: 18,
+    // Aligned to the real sun azimuth in shenzhen_day_1k.hdr (kloofendal_48d_partly_cloudy_puresky).
+    sunDirection: [-0.36, 0.62, -0.70],
     starIntensity: 0,
-    clearColor: 0x86ccff,
-    fogColor: 0xd0ecff,
-    fogDensity: 0.00044,
-    hemiSky: 0xffffff,
-    hemiGround: 0x729678,
-    hemiIntensity: 0.66,
-    dirColor: 0xfff4dc,
+    clearColor: 0x92c4f0,
+    fogColor: 0xcbe0f2,
+    fogDensity: 0.00030,
+    hemiSky: 0xdceeff,
+    hemiGround: 0x56624f,
+    hemiIntensity: 0.36,
+    dirColor: 0xfff3d8,
     dirIntensity: 3.15,
-    fillColor: 0xb8deff,
-    fillIntensity: 0.48,
-    exposure: 1.0,
-    envIntensity: 0.72,
-    bloomStrength: 0.14,
-    bloomRadius: 0.32,
-    bloomThreshold: 1.28,
+    fillColor: 0xa6cff8,
+    fillIntensity: 0.34,
+    exposure: 0.98,
+    envIntensity: 1.08,
+    envHdrUrl: '/assets/env/shenzhen_day_1k.hdr',
+    backgroundIntensity: 1.24,
+    bloomStrength: 0.04,
+    bloomRadius: 0.18,
+    bloomThreshold: 1.85,
   },
   neon_night: {
     key: 'neon_night',

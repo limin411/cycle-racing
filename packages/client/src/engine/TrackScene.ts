@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -311,6 +312,9 @@ export class TrackScene {
   private readonly sunOffset = new THREE.Vector3(-44, 54, 38);
   private envTarget: THREE.WebGLRenderTarget | null = null;
   private envPreset: string | null = null;
+  private envHdrUrlActive: string | null = null;
+  private readonly hdrCache = new Map<string, THREE.DataTexture>();
+  private hdrLoadGen = 0;
   private pmremGenerator: THREE.PMREMGenerator | null = null;
   private pixelRatioCap = 1.5;
   private adaptiveTimer = 0;
@@ -561,10 +565,74 @@ export class TrackScene {
     }
   }
 
-  /** Bake the current sky gradient into a PMREM environment for soft reflections/IBL. */
+  private bindOceanEnvironment(envTex: THREE.Texture | null): void {
+    for (const oceanMat of this.oceanMaterials) {
+      if (oceanMat.uniforms?.uEnvMap && oceanMat.uniforms?.uHasEnvMap) {
+        oceanMat.uniforms.uEnvMap.value = envTex;
+        oceanMat.uniforms.uHasEnvMap.value = envTex ? 1.0 : 0.0;
+      }
+    }
+  }
+
+  private applyHdrEnvironment(config: SkyPresetConfig, hdrTex: THREE.DataTexture): void {
+    hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+    hdrTex.colorSpace = THREE.LinearSRGBColorSpace;
+    this.scene.background = hdrTex;
+    this.scene.backgroundIntensity = config.backgroundIntensity ?? 1.0;
+    this.sky.visible = false;
+    try {
+      if (!this.pmremGenerator) {
+        this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+        this.pmremGenerator.compileEquirectangularShader();
+      }
+      const target = this.pmremGenerator.fromEquirectangular(hdrTex);
+      this.envTarget?.dispose();
+      this.envTarget = target;
+      this.envPreset = config.key;
+      this.envHdrUrlActive = config.envHdrUrl ?? null;
+      this.scene.environment = target.texture;
+      this.scene.environmentIntensity = config.envIntensity;
+    } catch (error) {
+      console.warn('[TrackScene] HDRI PMREM bake unavailable', error);
+    }
+    this.bindOceanEnvironment(hdrTex);
+  }
+
+  /** Bake the current sky gradient (or local equirectangular HDRI) into PMREM reflections/IBL. */
   private rebuildEnvironment(config: SkyPresetConfig): void {
     this.scene.environmentIntensity = config.envIntensity;
-    if (this.envPreset === config.key && this.envTarget) return;
+    const desiredHdr = config.envHdrUrl ?? null;
+    if (desiredHdr) {
+      const cached = this.hdrCache.get(desiredHdr);
+      if (cached) {
+        this.applyHdrEnvironment(config, cached);
+        return;
+      }
+      // Show procedural sky immediately while local HDRI streams in (zero black frames).
+      const gen = ++this.hdrLoadGen;
+      new HDRLoader()
+        .loadAsync(desiredHdr)
+        .then((hdrTex) => {
+          if (this.disposed) {
+            hdrTex.dispose();
+            return;
+          }
+          this.hdrCache.set(desiredHdr, hdrTex);
+          if (gen === this.hdrLoadGen && this.skyPreset === config.key) {
+            this.applyHdrEnvironment(config, hdrTex);
+          }
+        })
+        .catch((error) => {
+          console.warn(`[TrackScene] HDRI "${desiredHdr}" unavailable, keeping sky dome`, error);
+        });
+    } else {
+      this.hdrLoadGen += 1;
+      this.scene.background = null;
+      this.sky.visible = true;
+      this.envHdrUrlActive = null;
+      this.bindOceanEnvironment(null);
+    }
+    if (this.envPreset === config.key && !this.envHdrUrlActive && this.envTarget) return;
     try {
       if (!this.pmremGenerator) {
         this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -652,6 +720,11 @@ export class TrackScene {
         }
         if (mname.includes('MAT_Water_ShenzhenBay')) {
           const ocean = createOceanMaterial({ ...presetConfig, coastalMode: 'bay' });
+          const cachedHdr = presetConfig.envHdrUrl ? this.hdrCache.get(presetConfig.envHdrUrl) : null;
+          if (cachedHdr) {
+            ocean.uniforms.uEnvMap.value = cachedHdr;
+            ocean.uniforms.uHasEnvMap.value = 1.0;
+          }
           this.oceanMaterials.push(ocean);
           return ocean;
         }
@@ -2082,9 +2155,13 @@ export class TrackScene {
     this.composer?.dispose();
     this.composer = null;
     this.bloomPass = null;
+    this.hdrLoadGen += 1;
+    this.scene.background = null;
     this.scene.environment = null;
     this.envTarget?.dispose();
     this.envTarget = null;
+    for (const tex of this.hdrCache.values()) tex.dispose();
+    this.hdrCache.clear();
     this.pmremGenerator?.dispose();
     this.pmremGenerator = null;
     this.renderer.dispose();

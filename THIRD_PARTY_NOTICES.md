@@ -17,6 +17,11 @@ The following 9 base material sets (`albedo`, `normal`, and `rough` maps — 27 
 - `roof`
 - `sand`
 - `wood`
+- `szbay_ph_granite` (`granite_tile`), `szbay_ph_pavers` (`concrete_pavers`), and `szbay_ph_mountain` (`aerial_grass_rock`) — Poly Haven CC0 source maps for `shenzhen_bay`
+
+### 1b. CC0 Environment HDRI (`packages/client/public/assets/env/`)
+
+- `shenzhen_day_1k.hdr` — **Poly Haven** `kloofendal_48d_partly_cloudy_puresky` (1K equirectangular HDR, **CC0 1.0 Universal**) used offline for real skybox and IBL/water reflections on the `shenzhen_bay` track.
 
 ### 2. Original Illustrations & Procedural Assets
 

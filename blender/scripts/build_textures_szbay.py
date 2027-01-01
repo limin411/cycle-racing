@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""Generate crisp Stylized-PBR textures for the Shenzhen Bay (`shenzhen_bay`) track.
+"""Build photorealistic PBR textures for Shenzhen Bay (`shenzhen_bay`).
 
-All textures are original procedural artwork depicting sunlit coastal architecture
-(zero commercial logos or trademarks).
-
-Outputs under ``blender/textures/final/`` (and optional HD 2K outputs via ``--hd-out``):
-  * ``szbay_glass_teal.png``          — coastal teal reflective glass curtain wall
-  * ``szbay_glass_blue.png``          — clear cerulean sky-reflecting office facade
-  * ``szbay_glass_silver.png``        — sleek pearl-silver supertall glass facade
-  * ``szbay_chunsun_diagrid.png``     — tapered diamond diagrid glass facade (Spring Bamboo)
-  * ``szbay_cocoon_shell.png``        — white woven triangular lattice shell (Spring Cocoon)
-  * ``szbay_residential_facade.png``  — sunny ivory/aqua coastal residential balconies
-  * ``szbay_paver_promenade.png``     — Shenzhen Bay coral-red greenway + granite pavers
-  * ``szbay_start_banner.png``        — vibrant sunny start/finish arch banner
-  * ``szbay_billboard_bay.png``       — coastal cycling festival roadside billboard
-  * ``szbay_glass_rough.png``         — glossy glass panes + satin mullions roughness map
-  * ``szbay_glass_normal.png``        — crisp recessed mullion normal map
+Combines:
+  1. Real CC0 Poly Haven source photographs (`blender/textures/cc0/`):
+     - `szbay_ph_granite_*`  -> sunlit pale granite CBD plaza (`szbay_city_ground*`)
+     - `szbay_ph_pavers_*`   -> Shenzhen Bay coral-red permeable bikeway (`szbay_paver_*`)
+     - `asphalt_*`, `concrete_*`, `grass_*`, `bark_*`, `rock_*`, `wood_*`, `sand_*`
+  2. Photorealistic orthographic architectural DSLR elevations & drone foliage
+     (`blender/textures/art/szbay_*.jpg`) — zero cartoon outlines or logos:
+     - `szbay_glass_teal.png` / `blue` / `silver` + derived glossy-pane normal/rough
+     - `szbay_chunsun_diagrid.png` + normal
+     - `szbay_cocoon_shell.png` + normal
+     - `szbay_residential_facade.png`
+     - `szbay_hill_forest.png` (seamless half-roll diamond crossfade)
+     - `szbay_billboard_bay.png` (16:9 aerial Shenzhen Bay photograph)
+  3. Clean magenta chroma-key cutout RGBA foliage cards (alphaMode MASK, zero purple fringe):
+     - `szbay_banyan_leaf_rgba.png`
+     - `szbay_palm_frond_rgba.png` (when source exists)
+  4. Crisp motorsport-style brushed-steel `szbay_start_banner.png`.
 
 Usage:
-    python3 blender/scripts/build_textures_szbay.py
     python3 blender/scripts/build_textures_szbay.py --hd-out blender/textures-4k/final
 """
 
@@ -31,6 +32,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+ART_DIR = REPO_ROOT / "blender" / "textures" / "art"
+CC0_DIR = REPO_ROOT / "blender" / "textures" / "cc0"
 OUT_DIR = REPO_ROOT / "blender" / "textures" / "final"
 
 
@@ -43,9 +46,9 @@ def _load_font(size: int, *, cjk: bool = False) -> ImageFont.FreeTypeFont | Imag
         ]
         if cjk
         else [
-            "/System/Library/Fonts/SF-Compact-Display-Black.otf",
-            "/System/Library/Fonts/SF-Compact-Display-Heavy.otf",
-            "/System/Library/Fonts/HelveticaNeue.ttc",
+            "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf",
+            "/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Black.ttf",
             "/Library/Fonts/Arial Unicode.ttf",
         ]
     )
@@ -58,383 +61,268 @@ def _load_font(size: int, *, cjk: bool = False) -> ImageFont.FreeTypeFont | Imag
     return ImageFont.load_default()
 
 
-def _sky_gradient_glass(
-    size: int,
-    *,
-    top_rgb: tuple[float, float, float],
-    mid_rgb: tuple[float, float, float],
-    bot_rgb: tuple[float, float, float],
-    mullion_rgb: tuple[float, float, float],
-    cols: int,
-    rows: int,
-    mullion_x: int,
-    mullion_y: int,
-    seed: int,
-) -> Image.Image:
-    rng = np.random.default_rng(seed)
-    yy = np.linspace(0.0, 1.0, size, dtype=np.float32)[:, None]
-    xx = np.linspace(0.0, 1.0, size, dtype=np.float32)[None, :]
-
-    top = np.array(top_rgb, dtype=np.float32)
-    mid = np.array(mid_rgb, dtype=np.float32)
-    bot = np.array(bot_rgb, dtype=np.float32)
-    grad = np.where(
-        yy[:, :, None] < 0.55,
-        top + (mid - top) * (yy[:, :, None] / 0.55),
-        mid + (bot - mid) * ((yy[:, :, None] - 0.55) / 0.45),
-    )
-
-    # Diagonal bright sunny cloud sheen sweeping across the curtain wall
-    sheen = np.clip(np.sin((xx * 2.1 + yy * 1.4) * np.pi) * 0.5 + 0.5, 0.0, 1.0)
-    sheen = (sheen ** 2.4) * 0.14
-    grad = np.clip(grad + sheen[:, :, None] * np.array([0.92, 0.98, 1.0]), 0.0, 1.0)
-
-    # Per-window subtle brightness/warmth variation (daylight interior blinds)
-    cell_x = (np.arange(size) * cols // size)[None, :]
-    cell_y = (np.arange(size) * rows // size)[:, None]
-    pane_val = rng.uniform(-0.08, 0.09, size=(rows, cols)).astype(np.float32)
-    pane_tint = rng.uniform(0.0, 1.0, size=(rows, cols)).astype(np.float32)
-    var = pane_val[cell_y, cell_x]
-    warm_mask = (pane_tint[cell_y, cell_x] > 0.72).astype(np.float32)
-    rgb = grad + var[:, :, None]
-    rgb += warm_mask[:, :, None] * np.array([0.07, 0.06, 0.02], dtype=np.float32)
-
-    # Crisp horizontal spandrel bands + floor slabs
-    px_x = (np.arange(size) * cols) % size
-    px_y = (np.arange(size) * rows) % size
-    is_mx = px_x < max(2, mullion_x * cols // 4)
-    is_my = px_y < max(2, mullion_y * rows // 4)
-    is_spandrel = px_y < max(4, int(size * 0.28 / rows))
-    m_col = np.array(mullion_rgb, dtype=np.float32)
-    spandrel_col = m_col * 0.78 + np.array(bot_rgb, dtype=np.float32) * 0.22
-
-    img = np.where(is_spandrel[:, None, None], spandrel_col, rgb)
-    img = np.where(is_my[:, None, None], m_col, img)
-    img = np.where(is_mx[None, :, None], m_col * 0.96, img)
-
-    # Occasional bright double-height mechanical louver band for skyscraper scale
-    mech_row = (cell_y % max(6, rows // 2)) == (rows // 2 - 1)
-    img = np.where(
-        mech_row[:, :, None],
-        img * 0.72 + m_col * 0.28,
-        img,
-    )
-    return Image.fromarray(np.clip(img * 255.0, 0, 255).astype(np.uint8), mode="RGB")
+def _load_rgb(path: Path) -> Image.Image:
+    if not path.exists():
+        raise FileNotFoundError(f"missing source texture: {path}")
+    return Image.open(path).convert("RGB")
 
 
-def _make_glass_rough_and_normal(size: int, cols: int = 8, rows: int = 12) -> tuple[Image.Image, Image.Image]:
-    px_x = (np.arange(size) * cols) % size
-    px_y = (np.arange(size) * rows) % size
-    is_mx = px_x < max(3, int(size * 0.06 / max(1, cols / 8)))
-    is_my = px_y < max(4, int(size * 0.14 / max(1, rows / 12)))
-    mullion = is_my[:, None] | is_mx[None, :]
-    rough = np.where(mullion, 0.52, 0.14).astype(np.float32)
-    rough_img = Image.fromarray(np.clip(rough * 255.0, 0, 255).astype(np.uint8), mode="L")
+def _level_and_tile(arr: np.ndarray, *, level_strength: float = 0.72, blend_frac: float = 0.025) -> np.ndarray:
+    h, w, _ = arr.shape
+    out = arr.astype(np.float32).copy()
+    if level_strength > 0.0:
+        row_mean = out.mean(axis=1, keepdims=True)
+        col_mean = out.mean(axis=0, keepdims=True)
+        global_mean = out.mean(axis=(0, 1), keepdims=True)
+        yy = np.linspace(-1.0, 1.0, h, dtype=np.float32)[:, None, None]
+        xx = np.linspace(-1.0, 1.0, w, dtype=np.float32)[None, :, None]
+        slope_y = (row_mean * yy).mean(axis=0, keepdims=True) * 3.0
+        slope_x = (col_mean * xx).mean(axis=1, keepdims=True) * 3.0
+        drift = (yy * slope_y + xx * slope_x) * level_strength
+        out = np.clip(out - drift, 0.0, 1.0)
+        out = np.clip(out + (global_mean - out.mean(axis=(0, 1), keepdims=True)) * 0.5, 0.0, 1.0)
+    if blend_frac > 0.0:
+        bw = max(4, int(w * blend_frac))
+        bh = max(4, int(h * blend_frac))
+        t = np.linspace(0.0, 1.0, bw, dtype=np.float32)
+        wt = (0.5 - 0.5 * np.cos(t * np.pi))[None, :, None]
+        left = out[:, :bw, :].copy()
+        right = out[:, -bw:, :].copy()
+        avg_lr = left * wt + right * (1.0 - wt)
+        out[:, :bw, :] = left * wt + avg_lr * (1.0 - wt)
+        out[:, -bw:, :] = right * (1.0 - wt) + avg_lr * wt
 
-    height = np.where(mullion, 1.0, 0.35).astype(np.float32)
-    gx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 2.2
-    gy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 2.2
+        t = np.linspace(0.0, 1.0, bh, dtype=np.float32)
+        wt = (0.5 - 0.5 * np.cos(t * np.pi))[:, None, None]
+        top = out[:bh, :, :].copy()
+        bot = out[-bh:, :, :].copy()
+        avg_tb = top * wt + bot * (1.0 - wt)
+        out[:bh, :, :] = top * wt + avg_tb * (1.0 - wt)
+        out[-bh:, :, :] = bot * (1.0 - wt) + avg_tb * wt
+    return np.clip(out, 0.0, 1.0)
+
+
+def _make_seamless_organic(arr: np.ndarray, *, blend_frac: float = 0.22) -> np.ndarray:
+    h, w, _ = arr.shape
+    rolled = np.roll(np.roll(arr, h // 2, axis=0), w // 2, axis=1)
+    yy = np.abs(np.linspace(-1.0, 1.0, h, dtype=np.float32))[:, None]
+    xx = np.abs(np.linspace(-1.0, 1.0, w, dtype=np.float32))[None, :]
+    d = np.maximum(xx, yy)
+    t = np.clip((d - (1.0 - blend_frac * 2.0)) / (blend_frac * 2.0), 0.0, 1.0)
+    w_roll = (0.5 - 0.5 * np.cos(t * np.pi))[:, :, None]
+    return np.clip(arr * (1.0 - w_roll) + rolled * w_roll, 0.0, 1.0)
+
+
+def _crop_to_period(arr: np.ndarray, search_min: int = 820) -> np.ndarray:
+    h, w, _ = arr.shape
+    gray = arr.mean(axis=2)
+    band = min(14, h // 24)
+    best_h, best_eh = h, float("inf")
+    for ch in range(h, max(search_min, int(h * 0.88)), -1):
+        sub = gray[:ch, :]
+        err = float(np.mean(np.abs(sub[:band, :] - np.roll(sub, band, axis=0)[:band, :]))) + float(
+            np.mean(np.abs(sub[0, :] - sub[-1, :]))
+        ) * 0.9
+        if err < best_eh:
+            best_eh, best_h = err, ch
+    best_w, best_ew = w, float("inf")
+    for cw in range(w, max(search_min, int(w * 0.88)), -1):
+        sub = gray[:best_h, :cw]
+        err = float(np.mean(np.abs(sub[:, :band] - np.roll(sub, band, axis=1)[:, :band]))) + float(
+            np.mean(np.abs(sub[:, 0] - sub[:, -1]))
+        ) * 0.9
+        if err < best_ew:
+            best_ew, best_w = err, cw
+    return arr[:best_h, :best_w, :]
+
+
+def _height_to_normal(height: np.ndarray, strength: float = 3.0) -> Image.Image:
+    gx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5 * strength
+    gy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5 * strength
     nx, ny, nz = -gx, gy, np.ones_like(height)
     ln = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6
     rgb = np.stack([(nx / ln) * 0.5 + 0.5, (ny / ln) * 0.5 + 0.5, (nz / ln) * 0.5 + 0.5], axis=-1)
-    nrm_img = Image.fromarray(np.clip(rgb * 255.0, 0, 255).astype(np.uint8), mode="RGB")
-    return rough_img, nrm_img
+    return Image.fromarray(np.clip(rgb * 255.0, 0, 255).astype(np.uint8), mode="RGB")
 
 
-def _make_chunsun_diagrid(size: int) -> Image.Image:
-    """Crisp icy-cyan glass wrapped in the signature white-silver diamond diagrid."""
-    base = _sky_gradient_glass(
-        size,
-        top_rgb=(0.56, 0.80, 0.96),
-        mid_rgb=(0.30, 0.62, 0.86),
-        bot_rgb=(0.18, 0.44, 0.72),
-        mullion_rgb=(0.82, 0.90, 0.96),
-        cols=16,
-        rows=24,
-        mullion_x=2,
-        mullion_y=2,
-        seed=108,
-    )
-    arr = np.asarray(base, dtype=np.float32) / 255.0
-    # Tileable crisp diamond lattice (8 repeats horizontally, 8 vertically)
-    u = np.linspace(0.0, 8.0, size, endpoint=False)[None, :]
-    v = np.linspace(0.0, 8.0, size, endpoint=False)[:, None]
-    d1 = np.abs(((u + v) % 1.0) - 0.5)
-    d2 = np.abs(((u - v) % 1.0) - 0.5)
-    rib = (d1 > 0.43) | (d2 > 0.43)
-    rib_edge = ((d1 > 0.40) | (d2 > 0.40)) & ~rib
-    # Fine horizontal floor rings every half diamond
-    hring = np.abs(((v * 2.0) % 1.0) - 0.5) > 0.46
-    silver_white = np.array([0.92, 0.95, 0.98], dtype=np.float32)
-    shadow_edge = np.array([0.48, 0.62, 0.74], dtype=np.float32)
-    out = np.where(rib_edge[:, :, None], shadow_edge, arr)
-    out = np.where(hring[:, :, None], out * 0.6 + silver_white * 0.4, out)
-    out = np.where(rib[:, :, None], silver_white, out)
-    return Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), mode="RGB")
+def _derive_curtain_maps(arr: np.ndarray, *, normal_strength: float = 2.8, glass_rough: float = 0.08, frame_rough: float = 0.44) -> tuple[Image.Image, Image.Image]:
+    """Metallic/bright/neutral mullions proud & satin; darker blue glass panes recessed & mirror-glossy."""
+    lum = arr[:, :, 0] * 0.299 + arr[:, :, 1] * 0.587 + arr[:, :, 2] * 0.114
+    sat = arr.max(axis=2) - arr.min(axis=2)
+    # Dark mullions or bright silver fins both have low saturation compared to blue glass!
+    frame_mask = np.clip((0.18 - sat) * 4.5 + (lum - 0.65) * 2.0, 0.0, 1.0)
+    height = frame_mask * 0.78 + lum * 0.22
+    nrm = _height_to_normal(height, strength=normal_strength)
+    rough = np.clip(glass_rough + frame_mask * (frame_rough - glass_rough), 0.04, 0.75)
+    return nrm, Image.fromarray((rough * 255.0).astype(np.uint8), mode="L")
 
 
-def _make_cocoon_shell(size: int) -> Image.Image:
-    """Signature white woven steel triangular lattice shell with bright sunlit glass infill."""
-    u = np.linspace(0.0, 10.0, size, endpoint=False)[None, :]
-    v = np.linspace(0.0, 10.0, size, endpoint=False)[:, None]
-    # Glass sky-tinted inner openings
-    glass = np.stack(
-        [
-            0.52 + 0.08 * np.sin((u + v) * 0.8),
-            0.74 + 0.06 * np.cos((u - v) * 0.7),
-            np.broadcast_to(0.90 + 0.05 * np.sin(v * 0.9), (size, size)),
-        ],
-        axis=-1,
-    ).astype(np.float32)
+def _chroma_key_magenta(src: Path, out_path: Path, size: int) -> None:
+    """Cleanly key pure #FF00FF magenta out of DSLR botanical photos with zero purple halo."""
+    im = _load_rgb(src).resize((size, size), Image.LANCZOS)
+    arr = np.asarray(im, dtype=np.float32) / 255.0
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    # Magenta excess: high R & B relative to G
+    mag = np.minimum(r, b) - g
+    # Smooth crisp alpha transition targeting DSLR leaf anti-aliasing fringe
+    alpha = 1.0 - np.clip((mag - 0.06) / 0.24, 0.0, 1.0)
+    alpha = np.where(alpha < 0.15, 0.0, np.where(alpha > 0.88, 1.0, alpha))
 
-    # Woven diagrid + horizontal triangular lattice ("spring cocoon")
-    d1 = np.abs(((u + v) % 1.0) - 0.5)
-    d2 = np.abs(((u - v) % 1.0) - 0.5)
-    dh = np.abs((v % 1.0) - 0.5)
-    rib = (d1 > 0.40) | (d2 > 0.40) | (dh > 0.44)
-    bevel = ((d1 > 0.36) | (d2 > 0.36) | (dh > 0.40)) & ~rib
-    white = np.array([0.96, 0.97, 0.99], dtype=np.float32)
-    soft_grey = np.array([0.74, 0.81, 0.88], dtype=np.float32)
-    out = np.where(bevel[:, :, None], soft_grey, glass)
-    out = np.where(rib[:, :, None], white, out)
-    return Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), mode="RGB")
+    # Despill purple/magenta fringe cleanly along leaf boundaries (pull R,B down toward G)
+    spill = np.clip(mag, 0.0, 1.0)
+    r_clean = np.clip(r - spill * 0.85, 0.0, 1.0)
+    b_clean = np.clip(b - spill * 0.90, 0.0, 1.0)
+    # Slightly darken semi-transparent edge pixels only subtly to avoid bright magenta halo
+    out = np.stack([r_clean, g, b_clean, alpha], axis=-1)
+    Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), mode="RGBA").save(out_path)
 
 
-def _make_residential_facade(size: int) -> Image.Image:
-    """Bright ivory/sandstone coastal apartment tower with aqua glass balconies."""
-    rng = np.random.default_rng(305)
-    cols, rows = 6, 12
-    px_x = (np.arange(size) * cols) % size
-    px_y = (np.arange(size) * rows) % size
-    cx = (np.arange(size) * cols // size)[None, :]
-    cy = (np.arange(size) * rows // size)[:, None]
+def _process_cc0_set(prefix: str, out_dir: Path, size: int, *, albedo_name: str, tint: tuple[float, float, float] | None = None, sat_mul: float = 1.0, bright: float = 1.0) -> None:
+    alb = _load_rgb(CC0_DIR / f"{prefix}_albedo.jpg").resize((size, size), Image.LANCZOS)
+    arr = np.asarray(alb, dtype=np.float32) / 255.0
+    if tint is not None:
+        # Preserve authentic photo micro-detail while grading toward Shenzhen Bay red bikeway / pale granite
+        lum = arr[:, :, 0:1] * 0.299 + arr[:, :, 1:2] * 0.587 + arr[:, :, 2:3] * 0.114
+        arr = lum * np.array(tint, dtype=np.float32)[None, None, :] * 1.45
+    lum = arr[:, :, 0:1] * 0.299 + arr[:, :, 1:2] * 0.587 + arr[:, :, 2:3] * 0.114
+    arr = lum + (arr - lum) * sat_mul
+    arr = np.clip(arr * bright, 0.0, 1.0)
+    Image.fromarray((arr * 255.0).astype(np.uint8), mode="RGB").save(out_dir / f"{albedo_name}.png")
 
-    wall = np.array([0.92, 0.89, 0.83], dtype=np.float32)
-    shadow = np.array([0.72, 0.72, 0.70], dtype=np.float32)
-    rail = np.array([0.52, 0.78, 0.86], dtype=np.float32)
-    win_dark = np.array([0.22, 0.38, 0.52], dtype=np.float32)
-    win_lit = np.array([0.66, 0.78, 0.84], dtype=np.float32)
-
-    lit = rng.uniform(0.0, 1.0, size=(rows, cols))[cy, cx] > 0.55
-    img = np.broadcast_to(wall, (size, size, 3)).copy()
-
-    # Window recess in upper half of each floor cell
-    unit_y = px_y / float(size)
-    unit_x = px_x / float(size)
-    in_x = (unit_x > 0.10) & (unit_x < 0.90)
-    in_win = in_x[None, :] & (unit_y[:, None] > 0.18) & (unit_y[:, None] < 0.62)
-    in_balcony_rail = in_x[None, :] & (unit_y[:, None] >= 0.60) & (unit_y[:, None] < 0.82)
-    in_slab = (unit_y[:, None] >= 0.82) | (unit_y[:, None] < 0.08)
-    in_pier = ~in_x[None, :]
-
-    win_col = np.where(lit[:, :, None], win_lit, win_dark)
-    img = np.where(in_win[:, :, None], win_col, img)
-    img = np.where(in_balcony_rail[:, :, None], rail, img)
-    img = np.where(in_slab[:, :, None], wall * 1.02, img)
-    img = np.where((unit_y[:, None] >= 0.80) & (unit_y[:, None] < 0.84), shadow, img)
-    img = np.where(in_pier[:, :, None], wall * 0.97, img)
-    return Image.fromarray(np.clip(img * 255.0, 0, 255).astype(np.uint8), mode="RGB")
+    for suffix in ("normal", "rough"):
+        p = CC0_DIR / f"{prefix}_{suffix}.jpg"
+        if p.exists():
+            Image.open(p).resize((size, size), Image.LANCZOS).save(out_dir / f"{albedo_name}_{suffix}.png")
 
 
-def _make_promenade_paver(size: int) -> Image.Image:
-    """Shenzhen Bay coastal greenway coral-terracotta pavers with subtle stone joints."""
-    rng = np.random.default_rng(77)
-    cols, rows = 8, 16
-    px_x = (np.arange(size) * cols) % size
-    px_y = (np.arange(size) * rows) % size
-    cx = (np.arange(size) * cols // size)[None, :]
-    cy = (np.arange(size) * rows // size)[:, None]
-
-    # Running bond stagger on odd rows
-    stagger = ((cy % 2) * (size // 2))
-    px_xs = (px_x + stagger) % size
-    joint = (px_xs < max(2, size // 180)) | (px_y < max(2, size // 180))
-    base = np.array([0.82, 0.42, 0.34], dtype=np.float32)  # sunlit terracotta red bikeway
-    grout = np.array([0.62, 0.48, 0.42], dtype=np.float32)
-    jitter = rng.uniform(-0.04, 0.04, size=(rows, cols, 1)).astype(np.float32)[cy, cx]
-    # Add fine asphalt grain
-    grain = rng.normal(0.0, 0.015, size=(size, size, 1)).astype(np.float32)
-    img = np.clip(base + jitter + grain, 0.0, 1.0)
-    img = np.where(joint[:, :, None], grout, img)
-    return Image.fromarray(np.clip(img * 255.0, 0, 255).astype(np.uint8), mode="RGB")
-
-
-def _draw_szbay_skyline(draw: ImageDraw.ImageDraw, w: int, h: int, base_y: int, col: tuple[int, int, int]) -> None:
-    # Spring Bamboo tapered bamboo-shoot silhouette (left-center)
-    cx = int(w * 0.23)
-    draw.polygon(
-        [
-            (cx - int(h * 0.06), base_y),
-            (cx - int(h * 0.07), base_y - int(h * 0.28)),
-            (cx - int(h * 0.045), base_y - int(h * 0.56)),
-            (cx, base_y - int(h * 0.72)),
-            (cx + int(h * 0.045), base_y - int(h * 0.56)),
-            (cx + int(h * 0.07), base_y - int(h * 0.28)),
-            (cx + int(h * 0.06), base_y),
-        ],
-        fill=col,
-    )
-    # Accompanying Houhai towers
-    for dx, tw, th in [(-0.14, 0.055, 0.46), (-0.08, 0.045, 0.34), (0.08, 0.05, 0.42), (0.14, 0.045, 0.30)]:
-        x0 = cx + int(w * dx)
-        draw.rectangle([x0, base_y - int(h * th), x0 + int(w * tw), base_y], fill=col)
-    # Spring Cocoon domed shell silhouette (right side)
-    sx = int(w * 0.77)
-    draw.pieslice(
-        [sx - int(w * 0.12), base_y - int(h * 0.34), sx + int(w * 0.12), base_y + int(h * 0.34)],
-        start=180,
-        end=360,
-        fill=col,
-    )
-
-
-def _make_start_banner(w: int, h: int) -> Image.Image:
+def _make_start_banner_photo(w: int, h: int) -> Image.Image:
+    """Clean modern motorsport-grade brushed steel & deep coastal navy gantry banner."""
     yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
     xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
-    c_left = np.array([0.04, 0.48, 0.88], dtype=np.float32)
-    c_mid = np.array([0.06, 0.72, 0.88], dtype=np.float32)
-    c_right = np.array([0.10, 0.44, 0.84], dtype=np.float32)
-    bg = np.where(
-        xx[:, :, None] < 0.5,
-        c_left + (c_mid - c_left) * (xx[:, :, None] * 2.0),
-        c_mid + (c_right - c_mid) * ((xx[:, :, None] - 0.5) * 2.0),
-    )
-    bg = np.clip(bg * (1.08 - 0.18 * yy[:, :, None]), 0.0, 1.0)
-    im = Image.fromarray((bg * 255).astype(np.uint8), mode="RGB")
+    # Subtle anodized brushed-slate navy metal gradient (realistic LED event truss sign)
+    c_top = np.array([0.05, 0.14, 0.26], dtype=np.float32)
+    c_mid = np.array([0.04, 0.24, 0.44], dtype=np.float32)
+    c_bot = np.array([0.03, 0.12, 0.22], dtype=np.float32)
+    bg = np.where(yy[:, :, None] < 0.5, c_top + (c_mid - c_top) * (yy[:, :, None] * 2.0), c_mid + (c_bot - c_mid) * ((yy[:, :, None] - 0.5) * 2.0))
+    rng = np.random.default_rng(19)
+    brush = rng.normal(0.0, 0.008, size=(h, 1, 1)).astype(np.float32)
+    bg = np.clip(bg + brush + np.cos((xx - 0.5) * np.pi)[:, :, None] * 0.04, 0.0, 1.0)
+    im = Image.fromarray((bg * 255.0).astype(np.uint8), mode="RGB")
     draw = ImageDraw.Draw(im)
 
-    # Golden sunny stripe along top & bottom
-    stripe_h = max(6, h // 22)
-    draw.rectangle([0, 0, w, stripe_h], fill=(255, 214, 78))
-    draw.rectangle([0, h - stripe_h, w, h], fill=(255, 214, 78))
+    # Crisp thin cyan & champagne-gold LED lightbar strips top & bottom
+    bar = max(4, h // 42)
+    draw.rectangle([0, 0, w, bar * 2], fill=(225, 232, 240))
+    draw.rectangle([0, h - bar * 2, w, h], fill=(225, 232, 240))
+    draw.rectangle([0, bar * 2, w, bar * 3], fill=(42, 198, 238))
+    draw.rectangle([0, h - bar * 3, w, h - bar * 2], fill=(242, 194, 72))
 
-    # Crisp stylized skyline + wave curves
-    _draw_szbay_skyline(draw, w, h, h - stripe_h, (18, 128, 206))
-    wave_pts = []
-    for i in range(0, w + 16, 16):
-        wy = int(h - stripe_h - h * 0.08 + np.sin(i / w * 4.0 * np.pi) * h * 0.05)
-        wave_pts.append((i, wy))
-    draw.line(wave_pts, fill=(210, 248, 255), width=max(4, h // 42))
+    # Minimal subtle checkered motorsport flank blocks
+    sq = max(12, h // 12)
+    for col_x in (sq, w - sq * 2):
+        for ri in range(3, (h // sq) - 2):
+            for ci in range(2):
+                if (ri + ci) % 2 == 0:
+                    draw.rectangle([col_x + ci * sq, ri * sq, col_x + (ci + 1) * sq, (ri + 1) * sq], fill=(235, 240, 246))
 
-    # Crisp bold typography (zero trademarks)
-    f_en = _load_font(int(h * 0.34), cjk=False)
-    f_zh = _load_font(int(h * 0.18), cjk=True)
+    f_en = _load_font(int(h * 0.39), cjk=False)
+    f_zh = _load_font(int(h * 0.16), cjk=True)
     text_en = "SHENZHEN BAY"
     bbox = draw.textbbox((0, 0), text_en, font=f_en)
-    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    tx, ty = (w - tw) // 2, int(h * 0.19)
-    draw.text((tx + 3, ty + 3), text_en, font=f_en, fill=(8, 62, 130))
-    draw.text((tx, ty), text_en, font=f_en, fill=(255, 255, 255))
+    tw = bbox[2] - bbox[0]
+    tx, ty = (w - tw) // 2, int(h * 0.18)
+    draw.text((tx + 2, ty + 2), text_en, font=f_en, fill=(2, 10, 22))
+    draw.text((tx, ty), text_en, font=f_en, fill=(250, 252, 255))
 
-    text_zh = "深圳湾滨海环道 · NANSHAN"
+    text_zh = "深圳湾滨海环道  ·  NANSHAN GRAND LOOP"
     zbbox = draw.textbbox((0, 0), text_zh, font=f_zh)
     zw = zbbox[2] - zbbox[0]
-    zx, zy = (w - zw) // 2, int(h * 0.64)
-    draw.text((zx + 2, zy + 2), text_zh, font=f_zh, fill=(8, 62, 130))
-    draw.text((zx, zy), text_zh, font=f_zh, fill=(255, 232, 130))
+    zx, zy = (w - zw) // 2, int(h * 0.65)
+    draw.text((zx, zy), text_zh, font=f_zh, fill=(142, 222, 246))
     return im
 
 
-def _make_billboard(w: int, h: int) -> Image.Image:
-    yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
-    top = np.array([0.08, 0.56, 0.96], dtype=np.float32)
-    bot = np.array([0.36, 0.86, 0.96], dtype=np.float32)
-    bg = np.broadcast_to(top + (bot - top) * yy[:, :, None], (h, w, 3)).copy()
-    im = Image.fromarray(np.clip(bg * 255, 0, 255).astype(np.uint8), mode="RGB")
-    draw = ImageDraw.Draw(im)
-
-    # Bright sun disc
-    sr = int(h * 0.22)
-    sx, sy = int(w * 0.80), int(h * 0.28)
-    draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 238, 150))
-
-    # Sea band & stylized waves
-    sea_y = int(h * 0.66)
-    draw.rectangle([0, sea_y, w, h], fill=(12, 146, 204))
-    _draw_szbay_skyline(draw, w, h, sea_y, (28, 108, 178))
-    for k, off in enumerate((0.04, 0.14, 0.24)):
-        pts = [
-            (i, int(sea_y + h * off + np.sin(i / w * 5.0 * np.pi + k) * h * 0.025))
-            for i in range(0, w + 16, 16)
-        ]
-        draw.line(pts, fill=(195, 245, 255), width=max(4, h // 64))
-
-    # Border frame
-    bw = max(8, h // 42)
-    draw.rectangle([0, 0, w - 1, h - 1], outline=(255, 255, 255), width=bw)
-
-    f_big = _load_font(int(h * 0.20), cjk=False)
-    f_sub = _load_font(int(h * 0.10), cjk=True)
-    title = "BAY CYCLING"
-    tb = draw.textbbox((0, 0), title, font=f_big)
-    tx, ty = (w - (tb[2] - tb[0])) // 2, int(h * 0.16)
-    draw.text((tx + 4, ty + 4), title, font=f_big, fill=(10, 74, 140))
-    draw.text((tx, ty), title, font=f_big, fill=(255, 255, 255))
-
-    sub = "阳光骑行 · 深圳湾"
-    sb = draw.textbbox((0, 0), sub, font=f_sub)
-    sx2, sy2 = (w - (sb[2] - sb[0])) // 2, int(h * 0.43)
-    draw.text((sx2 + 2, sy2 + 2), sub, font=f_sub, fill=(10, 74, 140))
-    draw.text((sx2, sy2), sub, font=f_sub, fill=(255, 232, 118))
-    return im
+def _save_photo_tile(
+    art_name: str,
+    out_path: Path,
+    size: int,
+    *,
+    level_strength: float = 0.72,
+    blend_frac: float = 0.015,
+    organic_seamless: bool = False,
+    auto_period: bool = False,
+) -> np.ndarray:
+    raw = np.asarray(_load_rgb(ART_DIR / art_name), dtype=np.float32) / 255.0
+    if level_strength > 0.0:
+        raw = _level_and_tile(raw, level_strength=level_strength, blend_frac=0.0)
+    if auto_period:
+        raw = _crop_to_period(raw)
+    im = Image.fromarray(np.clip(raw * 255.0, 0, 255).astype(np.uint8), mode="RGB").resize((size, size), Image.LANCZOS)
+    arr = np.asarray(im, dtype=np.float32) / 255.0
+    if organic_seamless:
+        arr = _make_seamless_organic(arr, blend_frac=0.22)
+    elif blend_frac > 0.0:
+        arr = _level_and_tile(arr, level_strength=0.0, blend_frac=blend_frac)
+    Image.fromarray(np.clip(arr * 255.0, 0, 255).astype(np.uint8), mode="RGB").save(out_path)
+    return arr
 
 
 def generate_set(out_dir: Path, size: int) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    _sky_gradient_glass(
+
+    # 1. Photorealistic architectural elevations
+    teal = _save_photo_tile("szbay_glass_teal.jpg", out_dir / "szbay_glass_teal.png", size, level_strength=0.60, blend_frac=0.012)
+    _save_photo_tile("szbay_glass_blue.jpg", out_dir / "szbay_glass_blue.png", size, level_strength=0.62, blend_frac=0.012)
+    _save_photo_tile("szbay_glass_silver.jpg", out_dir / "szbay_glass_silver.png", size, level_strength=0.72, blend_frac=0.012)
+    chunsun = _save_photo_tile("szbay_chunsun_diagrid.jpg", out_dir / "szbay_chunsun_diagrid.png", size, level_strength=0.75, blend_frac=0.0, auto_period=True)
+    cocoon = _save_photo_tile("szbay_cocoon_shell.jpg", out_dir / "szbay_cocoon_shell.png", size, level_strength=0.65, blend_frac=0.0, auto_period=True)
+    _save_photo_tile("szbay_residential_facade.jpg", out_dir / "szbay_residential_facade.png", size, level_strength=0.55, blend_frac=0.010)
+    _save_photo_tile("szbay_hill_forest.jpg", out_dir / "szbay_hill_forest.png", size, level_strength=0.28, blend_frac=0.0, organic_seamless=True)
+
+    # Derived glossy architectural glass roughness + recessed mullion normal maps
+    glass_nrm, glass_rough = _derive_curtain_maps(teal, normal_strength=2.6, glass_rough=0.08, frame_rough=0.45)
+    glass_nrm.save(out_dir / "szbay_glass_normal.png")
+    glass_rough.save(out_dir / "szbay_glass_rough.png")
+    chunsun_nrm, _ = _derive_curtain_maps(chunsun, normal_strength=3.4, glass_rough=0.07, frame_rough=0.38)
+    chunsun_nrm.save(out_dir / "szbay_chunsun_normal.png")
+    cocoon_nrm, _ = _derive_curtain_maps(cocoon, normal_strength=3.2, glass_rough=0.14, frame_rough=0.46)
+    cocoon_nrm.save(out_dir / "szbay_cocoon_normal.png")
+
+    # 2. Real Poly Haven CC0 photo PBR ground sets (granite CBD plaza + red permeable greenway + REAL natural grass!)
+    _process_cc0_set("szbay_ph_granite", out_dir, size, albedo_name="szbay_city_ground", sat_mul=0.90, bright=1.02)
+    _process_cc0_set(
+        "szbay_ph_pavers",
+        out_dir,
         size,
-        top_rgb=(0.30, 0.72, 0.86),
-        mid_rgb=(0.18, 0.56, 0.72),
-        bot_rgb=(0.14, 0.40, 0.58),
-        mullion_rgb=(0.82, 0.90, 0.94),
-        cols=8,
-        rows=12,
-        mullion_x=2,
-        mullion_y=2,
-        seed=11,
-    ).save(out_dir / "szbay_glass_teal.png")
+        albedo_name="szbay_paver_promenade",
+        tint=(0.68, 0.34, 0.29),
+        sat_mul=0.98,
+        bright=0.96,
+    )
+    # Real Poly Haven grass micro-detail graded to authentic lush subtropical Shenzhen park lawn green
+    _process_cc0_set("grass", out_dir, size, albedo_name="szbay_grass_real", tint=(0.28, 0.50, 0.22), sat_mul=0.96, bright=0.84)
+    # Keep Standard normal maps lean (512px) on ground/pavers so track.glb stays well under 25 MB redline
+    if size <= 1024:
+        for nrm_name in ("szbay_city_ground_normal.png", "szbay_paver_promenade_normal.png", "szbay_grass_real_normal.png"):
+            np_path = out_dir / nrm_name
+            if np_path.exists():
+                Image.open(np_path).resize((512, 512), Image.LANCZOS).save(np_path)
 
-    _sky_gradient_glass(
-        size,
-        top_rgb=(0.38, 0.68, 0.96),
-        mid_rgb=(0.22, 0.50, 0.86),
-        bot_rgb=(0.16, 0.36, 0.70),
-        mullion_rgb=(0.86, 0.91, 0.97),
-        cols=10,
-        rows=14,
-        mullion_x=2,
-        mullion_y=2,
-        seed=23,
-    ).save(out_dir / "szbay_glass_blue.png")
+    # 3. Clean alpha-cutout photorealistic foliage cards (banyan + optional palm frond)
+    _chroma_key_magenta(ART_DIR / "szbay_banyan_cutout.jpg", out_dir / "szbay_banyan_leaf_rgba.png", size)
+    palm_src = ART_DIR / "szbay_palm_frond_cutout.jpg"
+    if palm_src.exists():
+        _chroma_key_magenta(palm_src, out_dir / "szbay_palm_frond_rgba.png", size)
 
-    _sky_gradient_glass(
-        size,
-        top_rgb=(0.74, 0.84, 0.92),
-        mid_rgb=(0.54, 0.68, 0.80),
-        bot_rgb=(0.38, 0.52, 0.66),
-        mullion_rgb=(0.94, 0.96, 0.98),
-        cols=8,
-        rows=12,
-        mullion_x=2,
-        mullion_y=2,
-        seed=37,
-    ).save(out_dir / "szbay_glass_silver.png")
-
-    _make_chunsun_diagrid(size).save(out_dir / "szbay_chunsun_diagrid.png")
-    _make_cocoon_shell(size).save(out_dir / "szbay_cocoon_shell.png")
-    _make_residential_facade(size).save(out_dir / "szbay_residential_facade.png")
-    _make_promenade_paver(size).save(out_dir / "szbay_paver_promenade.png")
-    _make_start_banner(size, max(256, size // 4)).save(out_dir / "szbay_start_banner.png")
-    _make_billboard(size, max(512, size // 2)).save(out_dir / "szbay_billboard_bay.png")
-
-    rough, nrm = _make_glass_rough_and_normal(size)
-    rough.save(out_dir / "szbay_glass_rough.png")
-    nrm.save(out_dir / "szbay_glass_normal.png")
-    print(f"[build_textures_szbay] wrote 11 textures ({size}px) -> {out_dir}")
+    # 4. Crisp photorealistic 16:9 aerial billboard & brushed-steel motorsport start banner
+    bb_h = ((max(512, (size * 9) // 16)) // 4) * 4
+    _load_rgb(ART_DIR / "szbay_billboard_bay.jpg").resize((size, bb_h), Image.LANCZOS).save(out_dir / "szbay_billboard_bay.png")
+    _make_start_banner_photo(size, max(256, size // 4)).save(out_dir / "szbay_start_banner.png")
+    print(f"[build_textures_szbay] wrote photoreal texture set ({size}px) -> {out_dir}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate Shenzhen Bay Stylized-PBR textures")
+    parser = argparse.ArgumentParser(description="Build photorealistic PBR Shenzhen Bay textures")
     parser.add_argument("--size", type=int, default=1024)
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     parser.add_argument("--hd-out", type=Path, default=None)

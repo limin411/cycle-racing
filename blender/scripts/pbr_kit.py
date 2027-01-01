@@ -98,6 +98,8 @@ def make_pbr_mat(
     coat_roughness: float = 0.1,
     specular: float = 0.5,
     alpha: float = 1.0,
+    alpha_cutout: bool = False,
+    alpha_threshold: float = 0.45,
     double_sided: bool = False,
     uv_scale: tuple[float, float] = (1.0, 1.0),
 ):
@@ -145,6 +147,19 @@ def make_pbr_mat(
     if albedo:
         tex = _add_tex(albedo, "sRGB", 260)
         nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        if alpha_cutout:
+            thresh = nt.nodes.new("ShaderNodeMath")
+            thresh.operation = "GREATER_THAN"
+            thresh.location = (0, 120)
+            thresh.inputs[1].default_value = float(alpha_threshold)
+            nt.links.new(tex.outputs["Alpha"], thresh.inputs[0])
+            nt.links.new(thresh.outputs["Value"], bsdf.inputs["Alpha"])
+            tex.extension = "CLIP"
+            try:
+                mat.blend_method = "CLIP"
+                mat.alpha_threshold = float(alpha_threshold)
+            except Exception:
+                pass
 
     if roughness_map:
         tex = _add_tex(roughness_map, "Non-Color", -20)
