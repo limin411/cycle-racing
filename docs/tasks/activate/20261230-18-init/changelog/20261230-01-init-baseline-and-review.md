@@ -4,7 +4,7 @@
 - **序号**：`20261230-01`
 - **类型**：`init` / `chore` / `review`
 - **触发原因 / 关联基线提交**：用户要求检查本套方案是否存在问题，并在方案内新建 `changelog/` 目录留痕；基线提交 `2f3e6c8`（含初始立项提交 `c744c56`）。
-- **本机验证环境**：Node.js（`/usr/local/bin/node`）、pnpm（`/Users/lijiamin/.npm-global/bin/pnpm`）、**Blender 5.3.0**（hash `02f0899d78e3`）。
+- **本机验证环境**：Node.js `v24.16.0`、pnpm `12.31.0`、**Blender 5.3.0**（hash `02f0899d78e3`）。
 - **涉及文件**：
   - 新增：`./README.md`、`./20261230-01-init-baseline-and-review.md`
   - 修改：`../README.md`（补充 `changelog/` 索引入口与强制留痕说明）
