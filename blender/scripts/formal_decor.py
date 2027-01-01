@@ -208,47 +208,90 @@ def build_beach_umbrella() -> None:
 
 
 def build_spectator_stand() -> None:
+    """Open, bright stylized stadium bleacher (crowd faces -Y toward the road)."""
     gray.reset_scene()
     mats = {
         "MAT_Concrete": pk.make_pbr_mat("MAT_Concrete", albedo="concrete_albedo.png", normal="concrete_normal.png", roughness_map="concrete_rough.png"),
-        "MAT_Frame": pk.make_pbr_mat("MAT_Frame", color=(0.18, 0.26, 0.42), roughness=0.35, metallic=0.65),
-        "MAT_Canopy": pk.make_pbr_mat("MAT_Canopy", albedo="awning_coral.png", roughness=0.65, double_sided=True),
-        "MAT_Bench": pk.make_pbr_mat("MAT_Bench", albedo="wood_albedo.png", normal="wood_normal.png", roughness=0.65),
+        "MAT_StepTrim": pk.make_pbr_mat("MAT_StepTrim", color=(0.95, 0.96, 0.98), roughness=0.45),
+        "MAT_Frame": pk.make_pbr_mat("MAT_Frame", color=(0.24, 0.36, 0.62), roughness=0.36, metallic=0.45),
+        "MAT_Rail": pk.make_pbr_mat("MAT_Rail", color=(0.86, 0.90, 0.96), roughness=0.28, metallic=0.65),
+        "MAT_Canopy": pk.make_pbr_mat("MAT_Canopy", albedo="awning_coral.png", roughness=0.58, double_sided=True),
+        "MAT_Bench": pk.make_pbr_mat("MAT_Bench", albedo="wood_albedo.png", normal="wood_normal.png", roughness=0.62),
         "MAT_Skin": pk.make_pbr_mat("MAT_Skin", color=(1.0, 0.78, 0.62), roughness=0.52),
-        "MAT_S1": pk.make_pbr_mat("MAT_S1", color=(0.98, 0.34, 0.40), roughness=0.6),
-        "MAT_S2": pk.make_pbr_mat("MAT_S2", color=(0.20, 0.78, 0.96), roughness=0.6),
-        "MAT_S3": pk.make_pbr_mat("MAT_S3", color=(1.0, 0.80, 0.16), roughness=0.6),
-        "MAT_S4": pk.make_pbr_mat("MAT_S4", color=(0.30, 0.86, 0.56), roughness=0.6),
+        "MAT_Hair": pk.make_pbr_mat("MAT_StandHair", color=(0.26, 0.14, 0.08), roughness=0.55),
+        "MAT_S1": pk.make_pbr_mat("MAT_S1", color=(0.98, 0.34, 0.42), roughness=0.58),
+        "MAT_S2": pk.make_pbr_mat("MAT_S2", color=(0.18, 0.78, 0.98), roughness=0.58),
+        "MAT_S3": pk.make_pbr_mat("MAT_S3", color=(1.0, 0.80, 0.16), roughness=0.55),
+        "MAT_S4": pk.make_pbr_mat("MAT_S4", color=(0.28, 0.88, 0.56), roughness=0.58),
     }
     g = pk.PbrGeo()
-    # Stepped concrete riser deck + wood plank benches
+    # Stepped bright concrete risers + crisp white nosing + timber benches
     for i in range(4):
         y = -1.2 + i * 0.82
-        h = 0.48 + i * 0.52
+        h = 0.48 + i * 0.50
         g.beveled_box((0, y, h * 0.5), (3.8, 0.44, h * 0.5), "MAT_Concrete", bevel=0.04)
+        g.beveled_box((0, y - 0.42, h - 0.03), (3.81, 0.04, 0.045), "MAT_StepTrim", bevel=0.01)
         g.beveled_box((0, y - 0.14, h + 0.08), (3.65, 0.18, 0.05), "MAT_Bench", bevel=0.015)
-    # Back wall & canopy posts
-    g.beveled_box((0, 1.66, 2.2), (3.85, 0.14, 2.2), "MAT_Frame", bevel=0.04)
+
+    # Low front curb barrier + airy rear open safety railing (keeps background visible!)
+    g.beveled_box((0, -1.66, 0.42), (3.84, 0.06, 0.42), "MAT_Frame", bevel=0.02)
+    g.beveled_box((0, -1.66, 0.88), (3.86, 0.07, 0.06), "MAT_S3", bevel=0.015)
+    for sx in (-3.6, -1.2, 1.2, 3.6):
+        g.tube([(sx, 1.62, 1.98), (sx, 1.62, 2.95)], 0.045, 8, "MAT_Rail")
+    for rz in (2.35, 2.86):
+        g.tube([(-3.75, 1.62, rz), (3.75, 1.62, rz)], 0.04, 8, "MAT_Rail")
+    # Side guardrails
+    for sx in (-3.75, 3.75):
+        g.tube([(sx, -1.62, 0.90), (sx, 1.62, 2.86)], 0.045, 8, "MAT_Rail")
+
+    # Slender steel canopy columns & roof rafters
     for sx in (-3.6, 0.0, 3.6):
-        g.tube([(sx, -1.55, 0.0), (sx, -1.55, 4.1)], 0.09, 10, "MAT_Frame")
-        g.tube([(sx, 1.62, 0.0), (sx, 1.62, 4.5)], 0.09, 10, "MAT_Frame")
-    # Sloped striped awning roof
-    g.quad((-4.1, -2.0, 4.05), (4.1, -2.0, 4.05), (4.1, 1.9, 4.65), (-4.1, 1.9, 4.65), "MAT_Canopy", [(0, 0), (1, 0), (1, 1), (0, 1)])
-    g.beveled_box((0, -2.0, 3.96), (4.1, 0.08, 0.12), "MAT_S3", bevel=0.02)
-    # Cute cheering chibi crowd!
+        g.tube([(sx, -1.55, 0.0), (sx, -1.55, 4.02)], 0.085, 10, "MAT_Frame")
+        g.tube([(sx, 1.62, 0.0), (sx, 1.62, 4.58)], 0.085, 10, "MAT_Frame")
+        g.tube([(sx, -1.95, 4.00), (sx, 1.85, 4.58)], 0.055, 8, "MAT_Rail")
+
+    # Real thick sloped striped awning roof (visible cleanly from BOTH below & above!)
+    roof_verts = [
+        (-4.15, -2.05, 4.02), (4.15, -2.05, 4.02), (4.15, 1.92, 4.62), (-4.15, 1.92, 4.62),  # bottom
+        (-4.15, -2.05, 4.18), (4.15, -2.05, 4.18), (4.15, 1.92, 4.78), (-4.15, 1.92, 4.78),  # top
+    ]
+    fit = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    g.quad(roof_verts[4], roof_verts[5], roof_verts[6], roof_verts[7], "MAT_Canopy", fit)
+    g.quad(roof_verts[3], roof_verts[2], roof_verts[1], roof_verts[0], "MAT_Canopy", fit)
+    g.quad(roof_verts[0], roof_verts[1], roof_verts[5], roof_verts[4], "MAT_S3", fit)
+    g.quad(roof_verts[2], roof_verts[3], roof_verts[7], roof_verts[6], "MAT_S3", fit)
+    g.quad(roof_verts[3], roof_verts[0], roof_verts[4], roof_verts[7], "MAT_Canopy", fit)
+    g.quad(roof_verts[1], roof_verts[2], roof_verts[6], roof_verts[5], "MAT_Canopy", fit)
+    # Festive front valance strip & solid pennant bunting along roof edge
+    g.beveled_box((0, -2.05, 3.92), (4.12, 0.05, 0.14), "MAT_S3", bevel=0.02)
+    for fi in range(7):
+        fx = -3.0 + fi * 1.0
+        fm = "MAT_S1" if fi % 2 == 0 else "MAT_S2"
+        g.prism_y((fx - 0.34, fx + 0.34), (3.80, 3.42), -2.08, -2.02, fm) if hasattr(g, "prism_y") else g.beveled_box((fx, -2.05, 3.63), (0.28, 0.025, 0.17), fm, bevel=0.015)
+    for sx in (-3.6, 3.6):
+        g.tube([(sx, 1.62, 4.72), (sx, 1.62, 5.85)], 0.04, 6, "MAT_Rail")
+        g.beveled_box((sx + 0.36 * (1 if sx > 0 else -1), 1.62, 5.62), (0.36, 0.025, 0.20), "MAT_S1", bevel=0.015)
+
+    # Cute cheering chibi crowd with caps/hair & raised arms/flags facing -Y!
     shirt_mats = ("MAT_S1", "MAT_S2", "MAT_S3", "MAT_S4")
-    for idx, (cx, tier, up_arms) in enumerate(((-2.8, 0, True), (-1.4, 0, False), (0.2, 0, True), (1.8, 0, True), (3.0, 0, False),
-                                              (-2.2, 1, True), (-0.7, 1, False), (0.9, 1, True), (2.4, 1, False),
-                                              (-2.9, 2, False), (-1.2, 2, True), (0.5, 2, True), (2.0, 2, True))):
-        y = -1.2 + tier * 0.82 - 0.10
-        z = 0.52 + tier * 0.52
+    for idx, (cx, tier, up_arms) in enumerate((
+        (-2.8, 0, True), (-1.4, 0, False), (0.2, 0, True), (1.8, 0, True), (3.0, 0, False),
+        (-2.2, 1, True), (-0.7, 1, False), (0.9, 1, True), (2.4, 1, False),
+        (-2.9, 2, False), (-1.2, 2, True), (0.5, 2, True), (2.0, 2, True),
+    )):
+        y = -1.2 + tier * 0.82 - 0.12
+        z = 0.50 + tier * 0.50
         sm = shirt_mats[idx % len(shirt_mats)]
-        g.sphere((cx, y, z + 0.42), 0.22, 0.18, 0.26, sm, segs=10, rings=8)
-        g.sphere((cx, y, z + 0.84), 0.22, 0.20, 0.20, "MAT_Skin", segs=10, rings=8)
-        g.sphere((cx, y + 0.02, z + 0.94), 0.23, 0.22, 0.14, sm, segs=10, rings=6)
+        cap_m = shirt_mats[(idx + 2) % len(shirt_mats)] if idx % 2 == 0 else "MAT_Hair"
+        g.sphere((cx, y, z + 0.42), 0.22, 0.18, 0.26, sm, segs=10, rings=7)
+        g.sphere((cx, y, z + 0.84), 0.22, 0.20, 0.20, "MAT_Skin", segs=10, rings=7)
+        g.sphere((cx, y + 0.03, z + 0.94), 0.23, 0.22, 0.13, cap_m, segs=10, rings=6)
         if up_arms:
             for sx in (-1, 1):
-                g.tube([(cx + sx * 0.20, y, z + 0.52), (cx + sx * 0.34, y - 0.05, z + 0.95)], 0.065, 8, sm)
+                g.tube([(cx + sx * 0.20, y, z + 0.54), (cx + sx * 0.34, y - 0.08, z + 0.96)], 0.062, 6, sm)
+            if idx % 3 == 0:
+                g.tube([(cx + 0.34, y - 0.08, z + 0.92), (cx + 0.40, y - 0.12, z + 1.48)], 0.02, 5, "MAT_Rail")
+                g.beveled_box((cx + 0.54, y - 0.12, z + 1.38), (0.16, 0.015, 0.11), "MAT_S3", bevel=0.005)
     _save([("spectator_stand", g, None)], mats, "spectator_stand", "观众看台")
 
 
@@ -434,7 +477,8 @@ def build_car() -> None:
     mats = {
         "MAT_Body": pk.make_pbr_mat("MAT_CarBody", color=(1.0, 0.42, 0.14), roughness=0.16, metallic=0.35, coat=0.95, coat_roughness=0.05),
         "MAT_Stripe": pk.make_pbr_mat("MAT_CarStripe", color=(0.98, 0.98, 1.0), roughness=0.18, coat=0.8),
-        "MAT_Glass": pk.make_pbr_mat("MAT_CarGlass", color=(0.06, 0.14, 0.26), roughness=0.05, metallic=0.6, coat=1.0),
+        "MAT_Glass": pk.make_pbr_mat("MAT_CarGlass", color=(0.06, 0.16, 0.30), roughness=0.05, metallic=0.65, coat=1.0),
+        "MAT_Grille": pk.make_pbr_mat("MAT_CarGrille", color=(0.08, 0.09, 0.12), roughness=0.55, metallic=0.6),
         "MAT_Tire": pk.make_pbr_mat("MAT_CarTire", color=(0.05, 0.055, 0.065), roughness=0.82),
         "MAT_Rim": pk.make_pbr_mat("MAT_CarRim", color=(0.82, 0.86, 0.92), roughness=0.20, metallic=0.92),
         "MAT_Head": pk.make_pbr_mat("MAT_CarHead", color=(1.0, 0.98, 0.84), emission=(1.0, 0.96, 0.72), emission_strength=4.5, roughness=0.08),
@@ -442,18 +486,37 @@ def build_car() -> None:
         "MAT_Underglow": pk.make_pbr_mat("MAT_Underglow", color=(0.08, 0.92, 1.0), emission=(0.05, 0.88, 1.0), emission_strength=3.6, roughness=0.1),
     }
     g = pk.PbrGeo()
-    # Lower sculpted plump chassis & cabin
-    g.beveled_box((0, 0.0, 0.62), (0.98, 2.08, 0.34), "MAT_Body", bevel=0.18)
-    g.beveled_box((0, -0.05, 0.97), (0.30, 2.02, 0.04), "MAT_Stripe", bevel=0.015)
-    g.beveled_box((0, 0.22, 1.12), (0.82, 1.15, 0.30), "MAT_Body", bevel=0.16)
-    g.beveled_box((0, 0.22, 1.11), (0.85, 0.96, 0.22), "MAT_Glass", bevel=0.08)
+    # Lower sculpted plump chassis + front hood bulge & racing stripe
+    g.beveled_box((0, 0.0, 0.60), (0.98, 2.08, 0.31), "MAT_Body", bevel=0.18)
+    g.beveled_box((0, -1.28, 0.82), (0.86, 0.72, 0.12), "MAT_Body", bevel=0.08)
+    g.beveled_box((0, -0.05, 0.94), (0.28, 1.98, 0.035), "MAT_Stripe", bevel=0.014)
+    # Chunky flared wheel arches around all 4 tires
+    for sx in (-1.0, 1.0):
+        for sy in (-1.22, 1.24):
+            arch_pts = [
+                (sx * 0.94, sy - 0.44 * math.cos(a), 0.38 + 0.44 * math.sin(a))
+                for a in [math.pi * k / 8.0 for k in range(9)]
+            ]
+            g.tube(arch_pts, 0.095, 8, "MAT_Body")
+    # Distinct cabin shell with separated front windshield, rear window & side windows
+    g.beveled_box((0, 0.24, 1.12), (0.82, 1.12, 0.30), "MAT_Body", bevel=0.15)
+    g.quad((-0.66, -0.90, 0.92), (0.66, -0.90, 0.92), (0.58, -0.50, 1.33), (-0.58, -0.50, 1.33), "MAT_Glass", [(0, 0), (1, 0), (1, 1), (0, 1)])
+    g.quad((0.58, 1.32, 0.98), (-0.58, 1.32, 0.98), (-0.52, 0.98, 1.34), (0.52, 0.98, 1.34), "MAT_Glass", [(0, 0), (1, 0), (1, 1), (0, 1)])
+    for sx in (-1.0, 1.0):
+        g.beveled_box((sx * 0.81, 0.22, 1.13), (0.03, 0.72, 0.16), "MAT_Glass", bevel=0.015)
+        # B-pillar & side mirror
+        g.beveled_box((sx * 0.835, 0.22, 1.13), (0.025, 0.05, 0.19), "MAT_Body", bevel=0.01)
+        g.beveled_box((sx * 0.98, -0.46, 0.95), (0.11, 0.06, 0.055), "MAT_Body", bevel=0.025)
+    # Front bumper splitter & grille intake
+    g.beveled_box((0, -2.06, 0.38), (0.88, 0.10, 0.08), "MAT_Grille", bevel=0.03)
+    g.beveled_box((0, -2.09, 0.49), (0.48, 0.04, 0.08), "MAT_Grille", bevel=0.02)
     # Rear sporty wing spoiler
     for sx in (-0.56, 0.56):
         g.beveled_box((sx, 1.76, 1.06), (0.06, 0.14, 0.16), "MAT_Body", bevel=0.02)
     g.beveled_box((0, 1.82, 1.24), (0.88, 0.24, 0.045), "MAT_Body", bevel=0.02)
     # Bright LED headlights (-Y) + neon taillight bar (+Y) + underglow rails
     for sx in (-0.64, 0.64):
-        g.beveled_box((sx, -2.07, 0.64), (0.22, 0.04, 0.10), "MAT_Head", bevel=0.02)
+        g.beveled_box((sx, -2.07, 0.66), (0.22, 0.04, 0.10), "MAT_Head", bevel=0.02)
     g.beveled_box((0, 2.07, 0.68), (0.82, 0.04, 0.09), "MAT_Tail", bevel=0.02)
     for sx in (-0.92, 0.92):
         g.beveled_box((sx, 0, 0.30), (0.04, 1.15, 0.04), "MAT_Underglow", bevel=0.01)

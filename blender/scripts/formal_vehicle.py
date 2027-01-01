@@ -1260,6 +1260,8 @@ def write_clips(arm, layout: dict) -> None:
         st.frame_start = 0.0
         st.frame_end = float(frames)
     ad.action = None
+    for tr in ad.nla_tracks:
+        tr.mute = tr.name != "Pedal_Sit"
     for pb in arm.pose.bones:
         pb.location = (0, 0, 0)
         pb.rotation_quaternion = (1, 0, 0, 0)

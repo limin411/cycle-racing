@@ -21,6 +21,7 @@ import {
   type RacerRenderState,
 } from './engine/TrackScene';
 import { AudioManager, soundForGameEvent } from './audio/AudioManager';
+import { BgmPlayer } from './audio/BgmPlayer';
 import { InputManager } from './input/InputManager';
 import { NetClient } from './net/NetClient';
 import {
@@ -41,6 +42,7 @@ interface CycleRacingAppDebug {
   input: InputManager;
   ui: AppUI;
   audio: AudioManager;
+  bgm: BgmPlayer;
 }
 
 declare global {
@@ -155,6 +157,25 @@ async function main(): Promise<void> {
   const audio = new AudioManager(() => input.getAudioContext());
   audio.setEnabled(savedSettings.soundEnabled);
   audio.setVolume(savedSettings.masterVolume);
+  const bgm = new BgmPlayer({ getContext: () => input.getAudioContext() });
+  bgm.setMasterEnabled(savedSettings.soundEnabled);
+  bgm.setMasterVolume(savedSettings.masterVolume);
+  bgm.setEnabled(savedSettings.bgmEnabled);
+  bgm.setVolume(savedSettings.bgmVolume);
+  bgm.setMode(savedSettings.bgmTrackMode);
+  const unlockAllAudio = (): void => {
+    input.unlockAudio();
+    audio.unlock();
+    bgm.start();
+  };
+  const onFirstGesture = (): void => {
+    if (disposed) return;
+    unlockAllAudio();
+    window.removeEventListener('pointerdown', onFirstGesture, true);
+    window.removeEventListener('keydown', onFirstGesture, true);
+  };
+  window.addEventListener('pointerdown', onFirstGesture, true);
+  window.addEventListener('keydown', onFirstGesture, true);
   const net = new NetClient({ autoReconnect: true });
 
   let phase: RoomPhase = 'lobby';
@@ -202,6 +223,11 @@ async function main(): Promise<void> {
     input.setMobileSteerMode(settings.mobileSteerMode);
     audio.setEnabled(settings.soundEnabled);
     audio.setVolume(settings.masterVolume);
+    bgm.setMasterEnabled(settings.soundEnabled);
+    bgm.setMasterVolume(settings.masterVolume);
+    bgm.setEnabled(settings.bgmEnabled);
+    bgm.setVolume(settings.bgmVolume);
+    bgm.setMode(settings.bgmTrackMode);
     lastAutoCruise = settings.autoCruise;
     if (persist) saveSettings(settings);
   };
@@ -220,8 +246,7 @@ async function main(): Promise<void> {
 
   const handlers: AppUIHandlers = {
     onJoin: (payload: JoinPayload) => {
-      input.unlockAudio();
-      audio.unlock();
+      unlockAllAudio();
       audio.play('ui_click');
       input.vibrate(20);
       requestWakeLock();
@@ -229,14 +254,13 @@ async function main(): Promise<void> {
     },
     onSelectVehicle: (vehicleId: string) => net.selectVehicle(vehicleId),
     onReady: (ready: boolean) => {
-      input.unlockAudio();
-      audio.unlock();
+      unlockAllAudio();
       audio.play('ui_ready');
       net.setReady(ready);
     },
     onConfigChange: (config: RoomConfig) => net.updateRoomConfig(config),
     onStartRace: () => {
-      audio.unlock();
+      unlockAllAudio();
       audio.play('ui_start');
       net.startRace();
     },
@@ -249,9 +273,8 @@ async function main(): Promise<void> {
     },
     onSettingsChange: (settings: UiSettings) => {
       if (settings.quality !== ui.getSettings().quality) userChangedQuality = true;
-      if (settings.soundEnabled) {
-        input.unlockAudio();
-        audio.unlock();
+      if (settings.soundEnabled || settings.bgmEnabled) {
+        unlockAllAudio();
       }
       applySettings(settings, true);
     },
@@ -771,9 +794,18 @@ async function main(): Promise<void> {
         finished: snap?.finished === true,
       };
     });
+    const localSnapshotForFrame = buildLocalSnapshot();
+    const isFinalLap =
+      phase === 'racing' &&
+      Boolean(
+        localSnapshotForFrame &&
+          localSnapshotForFrame.totalLaps > 1 &&
+          localSnapshotForFrame.lap >= localSnapshotForFrame.totalLaps,
+      );
+    bgm.setContextTrack(phase, trackScene.getSkyPreset(), isFinalLap);
     ui.updateHud({
       serverNow: net.serverNow(),
-      localSnapshot: buildLocalSnapshot(),
+      localSnapshot: localSnapshotForFrame,
       fps: Math.round(fpsSmooth * 10) / 10,
       drawCalls,
       trackId: trackScene.getTrackId() ?? undefined,
@@ -811,7 +843,10 @@ async function main(): Promise<void> {
     } catch {
       // ignore
     }
+    window.removeEventListener('pointerdown', onFirstGesture, true);
+    window.removeEventListener('keydown', onFirstGesture, true);
     clearCountdownAudio();
+    bgm.dispose();
     audio.dispose();
     trackScene.dispose();
     net.dispose();
@@ -823,6 +858,7 @@ async function main(): Promise<void> {
   // Re-request wake lock when returning to a visible tab (auto-released on hide).
   document.addEventListener('visibilitychange', () => {
     audio.setSuspended(document.hidden);
+    bgm.setSuspended(document.hidden);
     if (!document.hidden && !disposed && net.playerId) requestWakeLock();
   });
   // iOS Safari bfcache: pause the loop on pagehide and resume it on pageshow.
@@ -840,7 +876,7 @@ async function main(): Promise<void> {
   if (bootPlaceholder) bootPlaceholder.remove();
   const app = document.querySelector<HTMLDivElement>('#app');
   if (app) app.dataset.engine = 'ready';
-  window.__CYCLE_RACING_APP__ = { assetManager, trackScene, net, input, ui, audio };
+  window.__CYCLE_RACING_APP__ = { assetManager, trackScene, net, input, ui, audio, bgm };
 }
 
 main().catch((error) => {

@@ -257,6 +257,8 @@ export class TrackScene {
   private oceanMaterials: THREE.ShaderMaterial[] = [];
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private lastSceneCalls = 0;
+  private lastSceneTriangles = 0;
   private readonly weatherVfx: WeatherVfx;
   private readonly lobbyShowcase: LobbyShowcase;
   private showcaseActive = false;
@@ -1144,7 +1146,14 @@ export class TrackScene {
         samples: this.isMobile ? 0 : 4,
       });
       const composer = new EffectComposer(this.renderer, rt);
-      composer.addPass(new RenderPass(this.scene, this.camera));
+      const renderPass = new RenderPass(this.scene, this.camera);
+      const renderScenePass = renderPass.render.bind(renderPass);
+      renderPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+        renderScenePass(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+        this.lastSceneCalls = renderer.info.render.calls;
+        this.lastSceneTriangles = renderer.info.render.triangles;
+      };
+      composer.addPass(renderPass);
       const cfg = resolveSkyPreset(this.skyPreset);
       const bloom = new UnrealBloomPass(
         new THREE.Vector2(w, h),
@@ -1559,13 +1568,14 @@ export class TrackScene {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
+      this.lastSceneCalls = this.renderer.info.render.calls;
+      this.lastSceneTriangles = this.renderer.info.render.triangles;
     }
 
     if (typeof window !== 'undefined') {
-      const info = this.renderer.info.render;
       window.__RACE_DEBUG__ = {
-        drawCalls: info.calls,
-        triangles: info.triangles,
+        drawCalls: this.lastSceneCalls,
+        triangles: this.lastSceneTriangles,
         fps: Math.round(this.fpsSmooth * 10) / 10,
         quality: this.quality,
         phase: this.phase,

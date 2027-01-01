@@ -29,6 +29,9 @@ describe('client settings storage', () => {
         mobileSteerMode: 'buttons',
         soundEnabled: true,
         masterVolume: 0.7,
+        bgmEnabled: true,
+        bgmVolume: 0.42,
+        bgmTrackMode: 'auto',
       });
     }
     const throwing = {
@@ -72,6 +75,9 @@ describe('client settings storage', () => {
         mobileSteerMode: 'joystick',
         soundEnabled: true,
         masterVolume: 0.7,
+        bgmEnabled: true,
+        bgmVolume: 0.42,
+        bgmTrackMode: 'auto',
       },
     });
   });
@@ -84,6 +90,9 @@ describe('client settings storage', () => {
           autoCruise: 'yes',
           soundEnabled: false,
           masterVolume: 5,
+          bgmEnabled: false,
+          bgmVolume: 2.5,
+          bgmTrackMode: 'invalid',
           mobileSteerMode: 'invalid',
         }),
         [MOBILE_STEER_STORAGE_KEY]: 'joystick',
@@ -98,6 +107,9 @@ describe('client settings storage', () => {
         mobileSteerMode: 'joystick',
         soundEnabled: false,
         masterVolume: 1,
+        bgmEnabled: false,
+        bgmVolume: 1,
+        bgmTrackMode: 'auto',
       },
     });
     const negative = loadSavedSettings(
@@ -125,6 +137,9 @@ describe('client settings storage', () => {
         mobileSteerMode: 'joystick',
         soundEnabled: false,
         masterVolume: 0.35,
+        bgmEnabled: true,
+        bgmVolume: 0.55,
+        bgmTrackMode: 'neon_night',
       },
       storage,
     );
@@ -136,6 +151,9 @@ describe('client settings storage', () => {
       mobileSteerMode: 'joystick',
       soundEnabled: false,
       masterVolume: 0.35,
+      bgmEnabled: true,
+      bgmVolume: 0.55,
+      bgmTrackMode: 'neon_night',
     });
   });
 });

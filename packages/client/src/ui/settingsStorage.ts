@@ -5,6 +5,7 @@
  * behavior can be tested without a browser environment.
  */
 import type { UiSettings } from './AppUI';
+import { isBgmTrackMode } from '../audio/BgmPlayer';
 
 export const SETTINGS_STORAGE_KEY = 'cycle_racing_settings_v1';
 export const MOBILE_STEER_STORAGE_KEY = 'cycle_racing_mobile_steer_mode_v1';
@@ -41,6 +42,9 @@ export function defaultSettings(fallbackQuality: UiSettings['quality'] = 'high')
     mobileSteerMode: 'buttons',
     soundEnabled: true,
     masterVolume: 0.7,
+    bgmEnabled: true,
+    bgmVolume: 0.42,
+    bgmTrackMode: 'auto',
   };
 }
 
@@ -80,6 +84,11 @@ export function loadSavedSettings(
     if (typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)) {
       merged.masterVolume = Math.min(1, Math.max(0, parsed.masterVolume));
     }
+    if (typeof parsed.bgmEnabled === 'boolean') merged.bgmEnabled = parsed.bgmEnabled;
+    if (typeof parsed.bgmVolume === 'number' && Number.isFinite(parsed.bgmVolume)) {
+      merged.bgmVolume = Math.min(1, Math.max(0, parsed.bgmVolume));
+    }
+    if (isBgmTrackMode(parsed.bgmTrackMode)) merged.bgmTrackMode = parsed.bgmTrackMode;
     return { settings: merged, explicit };
   } catch {
     return { settings: fallback, explicit: false };

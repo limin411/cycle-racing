@@ -21,6 +21,14 @@ import {
   type PlayerRole,
 } from '@cycle-racing/shared';
 import type { QualityTier } from '../engine/TrackScene';
+import {
+  BGM_TRACK_LABELS,
+  BGM_TRACK_MODES,
+  isBgmTrackMode,
+  type BgmTrackMode,
+} from '../audio/BgmPlayer';
+import { isFullscreenActive, isFullscreenSupported, onFullscreenChange, toggleFullscreen } from './fullscreen';
+import { CustomSelect, closeAnyOpenCustomSelect } from './CustomSelect';
 import { MiniMap, type MiniMapRacer } from './MiniMap';
 import { computeItemSlotState, computeRankDelta } from './hudState';
 
@@ -38,6 +46,9 @@ export interface UiSettings {
   mobileSteerMode: 'buttons' | 'joystick';
   soundEnabled: boolean;
   masterVolume: number;
+  bgmEnabled: boolean;
+  bgmVolume: number;
+  bgmTrackMode: BgmTrackMode;
 }
 
 export interface JoinPayload {
@@ -386,13 +397,6 @@ function requireEl<T extends Element>(parent: ParentNode, selector: string): T {
   return el;
 }
 
-function makeOption(value: string, label: string): HTMLOptionElement {
-  const option = document.createElement('option');
-  option.value = value;
-  option.textContent = label;
-  return option;
-}
-
 function makeBadge(className: string, text: string, title?: string): HTMLSpanElement {
   const badge = document.createElement('span');
   badge.className = `badge ${className}`;
@@ -422,7 +426,11 @@ const SHELL_HTML = `
   <span id="connection-status-text">连接中…</span>
 </div>
 
-<button id="global-settings-btn" class="global-settings-btn" type="button" aria-label="设置" aria-expanded="false" title="设置">⚙️</button>
+<div id="global-actions" class="global-actions">
+  <button id="global-bgm-btn" class="global-settings-btn global-action-btn" type="button" aria-label="背景音乐" aria-pressed="true" title="背景音乐 (M)">🎵</button>
+  <button id="global-fullscreen-btn" class="global-settings-btn global-action-btn" type="button" aria-label="全屏模式" aria-pressed="false" title="全屏模式 (F)">⛶</button>
+  <button id="global-settings-btn" class="global-settings-btn global-action-btn" type="button" aria-label="设置" aria-expanded="false" title="设置">⚙️</button>
+</div>
 
 <section id="join-panel" class="panel join-panel" aria-label="加入房间">
   <div class="join-card glass-card">
@@ -447,7 +455,7 @@ const SHELL_HTML = `
 
     <div class="field">
       <label class="field-label" for="hat-select">车手头饰</label>
-      <select id="hat-select" class="select-input"></select>
+      <button id="hat-select" type="button" class="select-input"></button>
     </div>
 
     <div class="join-meta">
@@ -509,7 +517,7 @@ const SHELL_HTML = `
       <div class="glass-card vehicle-card">
         <div class="vehicle-row">
           <label class="field-label" for="vehicle-select">选择爱车</label>
-          <select id="vehicle-select" class="select-input"></select>
+          <button id="vehicle-select" type="button" class="select-input"></button>
         </div>
         <p id="vehicle-hint" class="hint-text" hidden></p>
       </div>
@@ -519,19 +527,19 @@ const SHELL_HTML = `
         <div class="config-grid">
           <label class="config-field" for="track-select">
             <span class="config-label">赛道</span>
-            <select id="track-select" class="select-input"></select>
+            <button id="track-select" type="button" class="select-input"></button>
           </label>
           <label class="config-field" for="laps-select">
             <span class="config-label">圈数</span>
-            <select id="laps-select" class="select-input"></select>
+            <button id="laps-select" type="button" class="select-input"></button>
           </label>
           <label class="config-field" for="fill-select">
             <span class="config-label">AI补位目标人数</span>
-            <select id="fill-select" class="select-input"></select>
+            <button id="fill-select" type="button" class="select-input"></button>
           </label>
           <label class="config-field" for="ai-difficulty-select">
             <span class="config-label">AI 难度</span>
-            <select id="ai-difficulty-select" class="select-input"></select>
+            <button id="ai-difficulty-select" type="button" class="select-input"></button>
           </label>
           <label class="config-toggle" for="items-toggle">
             <input id="items-toggle" type="checkbox" />
@@ -568,6 +576,10 @@ const SHELL_HTML = `
         <span class="pc-hint-item"><kbd>C</kbd>后视</span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
         <span class="pc-hint-item"><kbd>T</kbd>巡航</span>
+        <span class="pc-hint-sep" aria-hidden="true"></span>
+        <span class="pc-hint-item"><kbd>F</kbd>全屏</span>
+        <span class="pc-hint-sep" aria-hidden="true"></span>
+        <span class="pc-hint-item"><kbd>M</kbd>音乐</span>
       </div>
     </main>
   </div>
@@ -607,6 +619,8 @@ const SHELL_HTML = `
         <kbd class="hud-kbd hud-kbd-item" aria-hidden="true">Space</kbd>
       </div>
       <div id="hud-perf" class="hud-perf">0 FPS · 0 DC</div>
+      <button id="bgm-btn" type="button" class="hud-icon-btn" aria-label="背景音乐" aria-pressed="true" title="背景音乐 (M)">🎵</button>
+      <button id="fullscreen-btn" type="button" class="hud-icon-btn" aria-label="全屏模式" aria-pressed="false" title="全屏模式 (F)">⛶</button>
       <button id="settings-btn" type="button" class="hud-icon-btn" aria-label="设置" title="设置" aria-expanded="false">⚙️</button>
     </div>
   </div>
@@ -684,11 +698,7 @@ const SHELL_HTML = `
   <div class="settings-body">
     <label class="setting-row" for="quality-select">
       <span class="setting-label">画质</span>
-      <select id="quality-select" class="select-input">
-        <option value="high">高</option>
-        <option value="medium">中</option>
-        <option value="low">低</option>
-      </select>
+      <button id="quality-select" type="button" class="select-input"></button>
     </label>
     <label class="setting-row" for="autocruise-toggle">
       <span class="setting-label">自动巡航</span>
@@ -696,19 +706,32 @@ const SHELL_HTML = `
     </label>
     <label class="setting-row" for="steer-mode-select">
       <span class="setting-label">手机转向模式</span>
-      <select id="steer-mode-select" class="select-input">
-        <option value="buttons">双按键</option>
-        <option value="joystick">滑动摇杆</option>
-      </select>
+      <button id="steer-mode-select" type="button" class="select-input"></button>
     </label>
     <label class="setting-row" for="sound-toggle">
       <span class="setting-label">游戏音效</span>
       <input id="sound-toggle" type="checkbox" class="toggle-input" checked />
     </label>
     <label class="setting-row" for="volume-slider">
-      <span class="setting-label">音量</span>
+      <span class="setting-label">总音量</span>
       <input id="volume-slider" type="range" class="range-input" min="0" max="100" step="5" value="70" />
     </label>
+    <label class="setting-row" for="bgm-toggle">
+      <span class="setting-label">背景音乐 (BGM)</span>
+      <input id="bgm-toggle" type="checkbox" class="toggle-input" checked />
+    </label>
+    <label class="setting-row" for="bgm-volume-slider">
+      <span class="setting-label">BGM 音量</span>
+      <input id="bgm-volume-slider" type="range" class="range-input" min="0" max="100" step="5" value="42" />
+    </label>
+    <label class="setting-row" for="bgm-mode-select">
+      <span class="setting-label">BGM 曲目</span>
+      <button id="bgm-mode-select" type="button" class="select-input"></button>
+    </label>
+    <div class="setting-row">
+      <span class="setting-label">全屏模式</span>
+      <button id="settings-fullscreen-btn" type="button" class="btn btn-small btn-ghost settings-fs-btn">⛶ 进入全屏</button>
+    </div>
     <div class="pc-keymap-section" aria-label="键盘与手柄操控说明">
       <div class="pc-keymap-title">${KEYBOARD_ICON_SVG}<span>键位说明</span></div>
       <dl class="pc-keymap-grid">
@@ -718,6 +741,7 @@ const SHELL_HTML = `
         <dt>使用道具</dt><dd class="is-accent-item"><kbd>Space</kbd><kbd>E</kbd><kbd>Enter</kbd></dd>
         <dt>后视镜</dt><dd><kbd>C</kbd><kbd>B</kbd></dd>
         <dt>自动巡航</dt><dd><kbd>T</kbd></dd>
+        <dt>全屏 / 音乐</dt><dd><kbd>F</kbd><kbd>M</kbd></dd>
       </dl>
       <p class="pc-keymap-note">倒计时 1→GO 按 <kbd>Shift</kbd> 完美起步，腾空按 <kbd>Shift</kbd> 摆姿特技</p>
       <div class="pc-gamepad-strip">
@@ -838,7 +862,7 @@ export class AppUI {
   private nicknameInput!: HTMLInputElement;
   private randomNameBtn!: HTMLButtonElement;
   private colorSwatchesEl!: HTMLElement;
-  private hatSelect!: HTMLSelectElement;
+  private hatSelect!: CustomSelect;
   private deviceBadge!: HTMLElement;
   private joinConnEl!: HTMLElement;
   private joinConnText!: HTMLElement;
@@ -860,13 +884,13 @@ export class AppUI {
   private lobbyConnText!: HTMLElement;
   private playersCountEl!: HTMLElement;
   private playersList!: HTMLElement;
-  private vehicleSelect!: HTMLSelectElement;
+  private vehicleSelect!: CustomSelect;
   private vehicleHint!: HTMLElement;
   private hostConfigEl!: HTMLElement;
-  private trackSelect!: HTMLSelectElement;
-  private lapsSelect!: HTMLSelectElement;
-  private fillSelect!: HTMLSelectElement;
-  private aiDifficultySelect!: HTMLSelectElement;
+  private trackSelect!: CustomSelect;
+  private lapsSelect!: CustomSelect;
+  private fillSelect!: CustomSelect;
+  private aiDifficultySelect!: CustomSelect;
   private itemsToggle!: HTMLInputElement;
   private rubberbandToggle!: HTMLInputElement;
   private configSummaryEl!: HTMLElement;
@@ -898,6 +922,12 @@ export class AppUI {
   private pcHintCruiseLabel!: HTMLElement;
   private settingsBtn!: HTMLButtonElement;
   private globalSettingsBtn!: HTMLButtonElement;
+  private bgmBtn!: HTMLButtonElement;
+  private globalBgmBtn!: HTMLButtonElement;
+  private fullscreenBtn!: HTMLButtonElement;
+  private globalFullscreenBtn!: HTMLButtonElement;
+  private settingsFullscreenBtn!: HTMLButtonElement;
+  private removeFullscreenListener: (() => void) | null = null;
   private joinPending = false;
   private joinPendingTimer: number | null = null;
 
@@ -910,11 +940,15 @@ export class AppUI {
   private settingsBackdrop!: HTMLElement;
   private settingsDrawer!: HTMLElement;
   private settingsCloseBtn!: HTMLButtonElement;
-  private qualitySelect!: HTMLSelectElement;
+  private qualitySelect!: CustomSelect;
   private autocruiseToggle!: HTMLInputElement;
-  private steerModeSelect!: HTMLSelectElement;
+  private steerModeSelect!: CustomSelect;
   private soundToggle!: HTMLInputElement;
   private volumeSlider!: HTMLInputElement;
+  private bgmToggle!: HTMLInputElement;
+  private bgmVolumeSlider!: HTMLInputElement;
+  private bgmModeSelect!: CustomSelect;
+  private readonly customSelects: CustomSelect[] = [];
 
   private resultsPanel!: HTMLElement;
   private resultsSubtitle!: HTMLElement;
@@ -952,6 +986,9 @@ export class AppUI {
       mobileSteerMode: 'buttons',
       soundEnabled: true,
       masterVolume: 0.7,
+      bgmEnabled: true,
+      bgmVolume: 0.42,
+      bgmTrackMode: 'auto',
     };
 
     const wantedColor = (options.defaultColor ?? '').trim();
@@ -983,6 +1020,8 @@ export class AppUI {
     window.addEventListener('resize', this.onWindowResize, { passive: true });
     window.addEventListener('orientationchange', this.onWindowOrientationChange, { passive: true });
     document.addEventListener('keydown', this.onDocumentKeyDown);
+    this.removeFullscreenListener = onFullscreenChange(() => this.syncFullscreenUi());
+    this.syncFullscreenUi();
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1275,6 +1314,11 @@ export class AppUI {
     if (typeof settings.masterVolume === 'number' && Number.isFinite(settings.masterVolume)) {
       next.masterVolume = Math.min(1, Math.max(0, settings.masterVolume));
     }
+    if (typeof settings.bgmEnabled === 'boolean') next.bgmEnabled = settings.bgmEnabled;
+    if (typeof settings.bgmVolume === 'number' && Number.isFinite(settings.bgmVolume)) {
+      next.bgmVolume = Math.min(1, Math.max(0, settings.bgmVolume));
+    }
+    if (isBgmTrackMode(settings.bgmTrackMode)) next.bgmTrackMode = settings.bgmTrackMode;
     this.settings = next;
     this.syncSettingsUi();
   }
@@ -1290,6 +1334,10 @@ export class AppUI {
     window.removeEventListener('resize', this.onWindowResize);
     window.removeEventListener('orientationchange', this.onWindowOrientationChange);
     document.removeEventListener('keydown', this.onDocumentKeyDown);
+    this.removeFullscreenListener?.();
+    this.removeFullscreenListener = null;
+    for (const select of this.customSelects) select.dispose();
+    this.customSelects.length = 0;
 
     this.stopCountdownTicker();
     this.clearToastTimers();
@@ -1398,7 +1446,7 @@ export class AppUI {
     this.nicknameInput = requireEl<HTMLInputElement>(this.root, '#nickname-input');
     this.randomNameBtn = requireEl<HTMLButtonElement>(this.root, '#random-name-btn');
     this.colorSwatchesEl = requireEl<HTMLElement>(this.root, '#color-swatches');
-    this.hatSelect = requireEl<HTMLSelectElement>(this.root, '#hat-select');
+    this.hatSelect = this.createCustomSelect('#hat-select');
     this.deviceBadge = requireEl<HTMLElement>(this.root, '#device-badge');
     this.joinConnEl = requireEl<HTMLElement>(this.root, '#join-connection');
     this.joinConnText = requireEl<HTMLElement>(this.root, '#join-connection-text');
@@ -1420,13 +1468,13 @@ export class AppUI {
     this.lobbyConnText = requireEl<HTMLElement>(this.root, '#lobby-connection-text');
     this.playersCountEl = requireEl<HTMLElement>(this.root, '#players-count');
     this.playersList = requireEl<HTMLElement>(this.root, '#players-list');
-    this.vehicleSelect = requireEl<HTMLSelectElement>(this.root, '#vehicle-select');
+    this.vehicleSelect = this.createCustomSelect('#vehicle-select');
     this.vehicleHint = requireEl<HTMLElement>(this.root, '#vehicle-hint');
     this.hostConfigEl = requireEl<HTMLElement>(this.root, '#host-config');
-    this.trackSelect = requireEl<HTMLSelectElement>(this.root, '#track-select');
-    this.lapsSelect = requireEl<HTMLSelectElement>(this.root, '#laps-select');
-    this.fillSelect = requireEl<HTMLSelectElement>(this.root, '#fill-select');
-    this.aiDifficultySelect = requireEl<HTMLSelectElement>(this.root, '#ai-difficulty-select');
+    this.trackSelect = this.createCustomSelect('#track-select');
+    this.lapsSelect = this.createCustomSelect('#laps-select');
+    this.fillSelect = this.createCustomSelect('#fill-select');
+    this.aiDifficultySelect = this.createCustomSelect('#ai-difficulty-select');
     this.itemsToggle = requireEl<HTMLInputElement>(this.root, '#items-toggle');
     this.rubberbandToggle = requireEl<HTMLInputElement>(this.root, '#rubberband-toggle');
     this.configSummaryEl = requireEl<HTMLElement>(this.root, '#config-summary');
@@ -1458,6 +1506,11 @@ export class AppUI {
     this.pcHintCruiseLabel = requireEl<HTMLElement>(this.root, '#pc-hint-cruise-label');
     this.settingsBtn = requireEl<HTMLButtonElement>(this.root, '#settings-btn');
     this.globalSettingsBtn = requireEl<HTMLButtonElement>(this.root, '#global-settings-btn');
+    this.bgmBtn = requireEl<HTMLButtonElement>(this.root, '#bgm-btn');
+    this.globalBgmBtn = requireEl<HTMLButtonElement>(this.root, '#global-bgm-btn');
+    this.fullscreenBtn = requireEl<HTMLButtonElement>(this.root, '#fullscreen-btn');
+    this.globalFullscreenBtn = requireEl<HTMLButtonElement>(this.root, '#global-fullscreen-btn');
+    this.settingsFullscreenBtn = requireEl<HTMLButtonElement>(this.root, '#settings-fullscreen-btn');
 
     this.countdownOverlay = requireEl<HTMLElement>(this.root, '#countdown-overlay');
     this.countdownNumber = requireEl<HTMLElement>(this.root, '#countdown-number');
@@ -1468,11 +1521,14 @@ export class AppUI {
     this.settingsBackdrop = requireEl<HTMLElement>(this.root, '#settings-backdrop');
     this.settingsDrawer = requireEl<HTMLElement>(this.root, '#settings-drawer');
     this.settingsCloseBtn = requireEl<HTMLButtonElement>(this.root, '#settings-close-btn');
-    this.qualitySelect = requireEl<HTMLSelectElement>(this.root, '#quality-select');
+    this.qualitySelect = this.createCustomSelect('#quality-select');
     this.autocruiseToggle = requireEl<HTMLInputElement>(this.root, '#autocruise-toggle');
-    this.steerModeSelect = requireEl<HTMLSelectElement>(this.root, '#steer-mode-select');
+    this.steerModeSelect = this.createCustomSelect('#steer-mode-select');
     this.soundToggle = requireEl<HTMLInputElement>(this.root, '#sound-toggle');
     this.volumeSlider = requireEl<HTMLInputElement>(this.root, '#volume-slider');
+    this.bgmToggle = requireEl<HTMLInputElement>(this.root, '#bgm-toggle');
+    this.bgmVolumeSlider = requireEl<HTMLInputElement>(this.root, '#bgm-volume-slider');
+    this.bgmModeSelect = this.createCustomSelect('#bgm-mode-select');
 
     this.resultsPanel = requireEl<HTMLElement>(this.root, '#results-panel');
     this.resultsSubtitle = requireEl<HTMLElement>(this.root, '#results-subtitle');
@@ -1495,38 +1551,63 @@ export class AppUI {
     void this.resultsPanel;
   }
 
+  private createCustomSelect(selector: string): CustomSelect {
+    const trigger = requireEl<HTMLButtonElement>(this.root, selector);
+    const select = new CustomSelect(trigger);
+    this.customSelects.push(select);
+    return select;
+  }
+
   private populateStaticOptions(): void {
-    this.hatSelect.innerHTML = '';
-    this.hatSelect.appendChild(makeOption('', '无头饰'));
-    for (const hat of this.hats) this.hatSelect.appendChild(makeOption(hat.id, hat.label));
+    this.hatSelect.setOptions([
+      { value: '', label: '无头饰' },
+      ...this.hats.map((hat) => ({ value: hat.id, label: hat.label })),
+    ]);
 
-    this.vehicleSelect.innerHTML = '';
-    if (this.vehicles.length === 0) {
-      const option = makeOption('', '默认车辆');
-      option.disabled = true;
-      this.vehicleSelect.appendChild(option);
-    }
-    for (const vehicle of this.vehicles) this.vehicleSelect.appendChild(makeOption(vehicle.id, vehicle.displayName));
+    this.vehicleSelect.setOptions(
+      this.vehicles.length === 0
+        ? [{ value: '', label: '默认车辆', disabled: true }]
+        : this.vehicles.map((vehicle) => ({ value: vehicle.id, label: vehicle.displayName })),
+    );
 
-    this.trackSelect.innerHTML = '';
-    if (this.tracks.length === 0) {
-      this.trackSelect.appendChild(makeOption('', '默认赛道'));
-    }
-    for (const track of this.tracks) this.trackSelect.appendChild(makeOption(track.id, track.displayName));
+    this.trackSelect.setOptions(
+      this.tracks.length === 0
+        ? [{ value: '', label: '默认赛道' }]
+        : this.tracks.map((track) => ({ value: track.id, label: track.displayName })),
+    );
 
-    this.lapsSelect.innerHTML = '';
-    for (const lap of this.lapsOptions) this.lapsSelect.appendChild(makeOption(String(lap), `${lap} 圈`));
+    this.lapsSelect.setOptions(
+      this.lapsOptions.map((lap) => ({ value: String(lap), label: `${lap} 圈` })),
+    );
 
-    this.fillSelect.innerHTML = '';
-    for (const fill of this.fillOptions) {
-      const label = fill === 0 ? '关闭（仅真人）' : `补满至 ${fill} 人`;
-      this.fillSelect.appendChild(makeOption(String(fill), label));
-    }
+    this.fillSelect.setOptions(
+      this.fillOptions.map((fill) => ({
+        value: String(fill),
+        label: fill === 0 ? '关闭（仅真人）' : `补满至 ${fill} 人`,
+      })),
+    );
 
-    this.aiDifficultySelect.innerHTML = '';
-    for (const difficulty of AI_DIFFICULTIES) {
-      this.aiDifficultySelect.appendChild(makeOption(difficulty, AI_DIFFICULTY_LABELS[difficulty]));
-    }
+    this.aiDifficultySelect.setOptions(
+      AI_DIFFICULTIES.map((difficulty) => ({
+        value: difficulty,
+        label: AI_DIFFICULTY_LABELS[difficulty],
+      })),
+    );
+
+    this.qualitySelect.setOptions([
+      { value: 'high', label: '高' },
+      { value: 'medium', label: '中' },
+      { value: 'low', label: '低' },
+    ]);
+
+    this.steerModeSelect.setOptions([
+      { value: 'buttons', label: '双按键' },
+      { value: 'joystick', label: '滑动摇杆' },
+    ]);
+
+    this.bgmModeSelect.setOptions(
+      BGM_TRACK_MODES.map((mode) => ({ value: mode, label: BGM_TRACK_LABELS[mode] })),
+    );
   }
 
   private renderColorSwatches(): void {
@@ -1583,10 +1664,55 @@ export class AppUI {
 
   private readonly onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (this.disposed) return;
-    if (event.key === 'Escape' && this.settingsOpen) {
-      this.setSettingsOpen(false);
+    if (event.key === 'Escape') {
+      if (closeAnyOpenCustomSelect()) return;
+      if (this.settingsOpen) this.setSettingsOpen(false);
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName?.toUpperCase() ?? '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+    if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+    if (event.code === 'KeyF') {
+      event.preventDefault();
+      void this.handleToggleFullscreen();
+    } else if (event.code === 'KeyM') {
+      event.preventDefault();
+      this.toggleBgmQuick();
     }
   };
+
+  private async handleToggleFullscreen(): Promise<void> {
+    const res = await toggleFullscreen();
+    this.syncFullscreenUi();
+    if (res === 'unsupported') {
+      this.showToast('当前浏览器不支持网页全屏，可「添加到主屏幕」体验全屏', 'warn');
+    } else if (res === 'failed') {
+      this.showToast('无法切换全屏模式，请稍后重试', 'warn');
+    }
+  }
+
+  private toggleBgmQuick(): void {
+    const next = !this.settings.bgmEnabled;
+    this.applyUserSettings({ bgmEnabled: next });
+    this.showToast(next ? `🎵 BGM 已开启 · ${BGM_TRACK_LABELS[this.settings.bgmTrackMode]}` : '🔇 BGM 已静音', 'info');
+  }
+
+  private syncFullscreenUi(): void {
+    const supported = isFullscreenSupported();
+    const active = isFullscreenActive();
+    const icon = active ? '⤡' : '⛶';
+    const label = active ? '退出全屏 (F)' : '全屏模式 (F)';
+    for (const btn of [this.fullscreenBtn, this.globalFullscreenBtn]) {
+      btn.textContent = icon;
+      btn.title = supported ? label : '当前浏览器不支持网页全屏';
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.toggle('is-active', active);
+    }
+    this.settingsFullscreenBtn.textContent = active ? '⤡ 退出全屏' : '⛶ 进入全屏';
+    this.settingsFullscreenBtn.disabled = !supported;
+  }
 
   private initListeners(): void {
     this.randomNameBtn.addEventListener('click', () => {
@@ -1614,8 +1740,8 @@ export class AppUI {
       if (typeof color === 'string') this.selectColor(color);
     });
 
-    this.hatSelect.addEventListener('change', () => {
-      this.selectedHatId = this.hatSelect.value;
+    this.hatSelect.onChange((value) => {
+      this.selectedHatId = value;
       this.emitPreviewChange();
     });
 
@@ -1623,17 +1749,16 @@ export class AppUI {
       this.handleJoinRequest();
     });
 
-    this.vehicleSelect.addEventListener('change', () => {
-      const vehicleId = this.vehicleSelect.value;
+    this.vehicleSelect.onChange((vehicleId) => {
       if (vehicleId) this.handlers.onSelectVehicle(vehicleId);
       this.emitPreviewChange();
     });
 
     const onConfigControlChange = (): void => this.emitConfigChange();
-    this.trackSelect.addEventListener('change', onConfigControlChange);
-    this.lapsSelect.addEventListener('change', onConfigControlChange);
-    this.fillSelect.addEventListener('change', onConfigControlChange);
-    this.aiDifficultySelect.addEventListener('change', onConfigControlChange);
+    this.trackSelect.onChange(onConfigControlChange);
+    this.lapsSelect.onChange(onConfigControlChange);
+    this.fillSelect.onChange(onConfigControlChange);
+    this.aiDifficultySelect.onChange(onConfigControlChange);
     this.itemsToggle.addEventListener('change', onConfigControlChange);
     this.rubberbandToggle.addEventListener('change', onConfigControlChange);
 
@@ -1662,6 +1787,11 @@ export class AppUI {
     this.globalSettingsBtn.addEventListener('click', () => {
       this.setSettingsOpen(!this.settingsOpen);
     });
+    this.bgmBtn.addEventListener('click', () => this.toggleBgmQuick());
+    this.globalBgmBtn.addEventListener('click', () => this.toggleBgmQuick());
+    this.fullscreenBtn.addEventListener('click', () => void this.handleToggleFullscreen());
+    this.globalFullscreenBtn.addEventListener('click', () => void this.handleToggleFullscreen());
+    this.settingsFullscreenBtn.addEventListener('click', () => void this.handleToggleFullscreen());
     this.settingsCloseBtn.addEventListener('click', () => {
       this.setSettingsOpen(false);
     });
@@ -1669,15 +1799,13 @@ export class AppUI {
       this.setSettingsOpen(false);
     });
 
-    this.qualitySelect.addEventListener('change', () => {
-      const value = this.qualitySelect.value;
+    this.qualitySelect.onChange((value) => {
       if (isQualityTier(value)) this.applyUserSettings({ quality: value });
     });
     this.autocruiseToggle.addEventListener('change', () => {
       this.applyUserSettings({ autoCruise: this.autocruiseToggle.checked });
     });
-    this.steerModeSelect.addEventListener('change', () => {
-      const value = this.steerModeSelect.value;
+    this.steerModeSelect.onChange((value) => {
       if (isSteerMode(value)) this.applyUserSettings({ mobileSteerMode: value });
     });
     this.soundToggle.addEventListener('change', () => {
@@ -1686,6 +1814,19 @@ export class AppUI {
     this.volumeSlider.addEventListener('input', () => {
       const value = Number(this.volumeSlider.value) / 100;
       if (Number.isFinite(value)) this.applyUserSettings({ masterVolume: value });
+    });
+    this.bgmToggle.addEventListener('change', () => {
+      this.applyUserSettings({ bgmEnabled: this.bgmToggle.checked });
+    });
+    this.bgmVolumeSlider.addEventListener('input', () => {
+      const value = Number(this.bgmVolumeSlider.value) / 100;
+      if (Number.isFinite(value)) this.applyUserSettings({ bgmVolume: value });
+    });
+    this.bgmModeSelect.onChange((value) => {
+      if (isBgmTrackMode(value)) {
+        this.applyUserSettings({ bgmTrackMode: value });
+        this.showToast(`🎵 BGM 切换为：${BGM_TRACK_LABELS[value]}`, 'info');
+      }
     });
 
     this.cycleSpectatorBtn.addEventListener('click', () => {
@@ -1930,11 +2071,8 @@ export class AppUI {
     this.vehicleHint.textContent = spectator ? '观战中，本局结束后自动入座即可选择爱车' : '';
   }
 
-  private syncSelectValue(select: HTMLSelectElement, value: string, fallbackLabel?: string): void {
-    if (!value) return;
-    const exists = Array.from(select.options).some((option) => option.value === value);
-    if (!exists && fallbackLabel) select.appendChild(makeOption(value, fallbackLabel));
-    if (select.value !== value) select.value = value;
+  private syncSelectValue(select: CustomSelect, value: string, fallbackLabel?: string): void {
+    select.setValue(value, fallbackLabel);
   }
 
   private getActiveConfig(): RoomConfig {
@@ -2527,6 +2665,22 @@ export class AppUI {
       next.masterVolume = Math.min(1, Math.max(0, patch.masterVolume));
       changed = true;
     }
+    if (typeof patch.bgmEnabled === 'boolean' && patch.bgmEnabled !== next.bgmEnabled) {
+      next.bgmEnabled = patch.bgmEnabled;
+      changed = true;
+    }
+    if (
+      typeof patch.bgmVolume === 'number' &&
+      Number.isFinite(patch.bgmVolume) &&
+      patch.bgmVolume !== next.bgmVolume
+    ) {
+      next.bgmVolume = Math.min(1, Math.max(0, patch.bgmVolume));
+      changed = true;
+    }
+    if (isBgmTrackMode(patch.bgmTrackMode) && patch.bgmTrackMode !== next.bgmTrackMode) {
+      next.bgmTrackMode = patch.bgmTrackMode;
+      changed = true;
+    }
     this.settings = next;
     this.syncSettingsUi();
     if (changed) {
@@ -2547,6 +2701,20 @@ export class AppUI {
     }
     const volumePct = String(Math.round(this.settings.masterVolume * 100));
     if (this.volumeSlider.value !== volumePct) this.volumeSlider.value = volumePct;
+    if (this.bgmToggle.checked !== this.settings.bgmEnabled) {
+      this.bgmToggle.checked = this.settings.bgmEnabled;
+    }
+    const bgmVolPct = String(Math.round(this.settings.bgmVolume * 100));
+    if (this.bgmVolumeSlider.value !== bgmVolPct) this.bgmVolumeSlider.value = bgmVolPct;
+    if (this.bgmModeSelect.value !== this.settings.bgmTrackMode) {
+      this.bgmModeSelect.value = this.settings.bgmTrackMode;
+    }
+    const bgmActive = this.settings.soundEnabled && this.settings.bgmEnabled;
+    for (const btn of [this.bgmBtn, this.globalBgmBtn]) {
+      btn.textContent = bgmActive ? '🎵' : '🔇';
+      btn.setAttribute('aria-pressed', bgmActive ? 'true' : 'false');
+      btn.classList.toggle('is-muted', !bgmActive);
+    }
 
     this.pcHintCruiseLabel.textContent = this.settings.autoCruise ? '巡航开' : '巡航关';
     this.pcHintCruise.classList.toggle('is-active', this.settings.autoCruise);
@@ -2566,6 +2734,7 @@ export class AppUI {
 
   private setSettingsOpen(open: boolean): void {
     if (!open && !this.settingsOpen) return;
+    if (!open) closeAnyOpenCustomSelect();
     this.settingsOpen = open;
     this.settingsDrawer.hidden = !open;
     this.settingsBackdrop.hidden = !open;

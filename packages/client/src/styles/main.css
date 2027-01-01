@@ -5097,3 +5097,332 @@ kbd,
     font-size: 11px !important;
   }
 }
+
+/* ==========================================================================
+   Global action buttons (BGM / Fullscreen / Settings) & active states
+   ========================================================================== */
+
+.global-actions {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.global-actions .global-action-btn {
+  position: static !important;
+  top: auto !important;
+  right: auto !important;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.app-ui-root[data-screen='race'] .global-actions,
+.app-ui-root[data-settings-open='true'] .global-actions {
+  display: none;
+}
+
+body.has-wechat-banner .global-actions {
+  top: calc(var(--safe-top) + 58px);
+}
+
+#global-bgm-btn,
+#global-fullscreen-btn,
+#global-settings-btn,
+#bgm-btn,
+#fullscreen-btn,
+#settings-btn {
+  background: rgba(255, 253, 246, 0.94) !important;
+  border: 2.5px solid var(--party-border) !important;
+  border-radius: 999px !important;
+  color: var(--party-ink) !important;
+  box-shadow: var(--party-shadow-sm) !important;
+  font-weight: 900 !important;
+}
+
+#global-bgm-btn.is-muted,
+#bgm-btn.is-muted {
+  background: #ffe4e8 !important;
+  opacity: 0.85;
+}
+
+#global-fullscreen-btn.is-active,
+#fullscreen-btn.is-active {
+  background: linear-gradient(180deg, #ffeb85 0%, #ffc82c 100%) !important;
+}
+
+.settings-fs-btn {
+  min-height: 36px;
+  padding: 4px 14px !important;
+  font-size: 13px !important;
+  white-space: nowrap;
+}
+
+/* Crisp contrast in Settings drawer, Lobby header & room config labels */
+.setting-label,
+.setting-row,
+.settings-tip {
+  color: var(--party-ink) !important;
+  font-weight: 800 !important;
+}
+
+.settings-tip {
+  color: var(--party-ink-soft) !important;
+  font-weight: 700 !important;
+}
+
+.config-label {
+  color: var(--party-ink-soft) !important;
+  font-weight: 800 !important;
+}
+
+.lobby-header {
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  padding-right: 156px !important;
+}
+
+.pc-keymap-section {
+  background: rgba(241, 246, 255, 0.94) !important;
+  border: 2px solid var(--party-border) !important;
+  border-radius: 16px !important;
+  padding: 10px 12px !important;
+  color: var(--party-ink) !important;
+}
+
+.pc-keymap-title,
+.pc-keymap-title span,
+.pc-keymap-grid dt,
+.pc-keymap-note,
+.pc-gamepad-label,
+.pc-gp-pill {
+  color: var(--party-ink) !important;
+  font-weight: 800 !important;
+}
+
+.pc-gp-pill {
+  background: #ffffff !important;
+  border: 1.5px solid rgba(30, 44, 82, 0.35) !important;
+}
+
+.player-card .badge,
+.player-card .device-badge {
+  color: var(--party-ink) !important;
+}
+
+#settings-drawer .icon-btn {
+  background: #eef6ff !important;
+  color: var(--party-ink) !important;
+  border: 2px solid var(--party-border) !important;
+}
+
+@media (max-width: 760px) and (max-height: 450px) {
+  .global-actions {
+    gap: 5px;
+  }
+  .global-actions .global-action-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+  }
+}
+
+/* ==========================================================================
+   Custom Candy-Party Dropdown (replaces all native <select> elements)
+   ========================================================================== */
+
+.candy-select {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.setting-row .candy-select {
+  width: auto;
+  min-width: 132px;
+  flex: 0 0 auto;
+}
+
+.vehicle-row .candy-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.candy-select-trigger {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  width: 100% !important;
+  text-align: left !important;
+  background-image: none !important;
+  padding-right: 12px !important;
+  cursor: pointer !important;
+  box-shadow: 0 3px 0 rgba(30, 44, 82, 0.16) !important;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, border-color 0.12s ease !important;
+}
+
+.candy-select-trigger:hover:not(:disabled) {
+  background: #fffdf6 !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 4px 0 rgba(30, 44, 82, 0.22) !important;
+}
+
+.candy-select.is-open .candy-select-trigger {
+  background: #fffbeb !important;
+  box-shadow: 0 0 0 3px rgba(255, 207, 51, 0.45), 0 3px 0 var(--party-border) !important;
+}
+
+.candy-select-trigger:disabled {
+  opacity: 0.58 !important;
+  cursor: not-allowed !important;
+}
+
+.candy-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--party-ink) !important;
+  font-weight: 800 !important;
+}
+
+.candy-select-chevron {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffeb85 0%, #ffc82c 100%);
+  border: 2px solid var(--party-border);
+  color: var(--party-ink);
+  font-size: 12px;
+  line-height: 1;
+  transition: transform 0.18s cubic-bezier(0.2, 1.2, 0.4, 1);
+}
+
+.candy-select.is-open .candy-select-chevron {
+  transform: rotate(180deg);
+}
+
+.candy-select-menu {
+  position: fixed;
+  z-index: 200;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(180deg, #ffffff 0%, #fff8e7 100%);
+  border: 3px solid var(--party-border);
+  border-radius: 20px;
+  box-shadow: 0 6px 0 var(--party-border), 0 18px 36px rgba(24, 34, 64, 0.34);
+  animation: candy-menu-pop 0.14s cubic-bezier(0.2, 1.2, 0.4, 1);
+  transform-origin: top center;
+}
+
+.candy-select-menu.is-above {
+  transform-origin: bottom center;
+}
+
+@keyframes candy-menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.candy-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 13px;
+  border: 2px solid transparent;
+  color: var(--party-ink);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.1s ease, border-color 0.1s ease, transform 0.08s ease;
+}
+
+.candy-select-option + .candy-select-option {
+  margin-top: 2px;
+}
+
+.candy-select-option:hover:not(.is-disabled),
+.candy-select-option.is-highlighted:not(.is-disabled) {
+  background: linear-gradient(180deg, #fff1a8 0%, #ffd95e 100%);
+  border-color: var(--party-border);
+}
+
+.candy-select-option.is-selected {
+  background: linear-gradient(180deg, #dcfce7 0%, #a7f3d0 100%);
+  border-color: var(--party-border);
+}
+
+.candy-select-option.is-selected.is-highlighted,
+.candy-select-option.is-selected:hover {
+  background: linear-gradient(180deg, #ffeb85 0%, #ffc82c 100%);
+}
+
+.candy-select-option.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.candy-select-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candy-select-check {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #19c37d;
+  border: 2px solid var(--party-border);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+@media (max-height: 450px) {
+  .candy-select-option {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+  .candy-select-chevron {
+    width: 19px;
+    height: 19px;
+    font-size: 11px;
+  }
+}

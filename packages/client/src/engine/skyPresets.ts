@@ -90,14 +90,14 @@ export const SKY_PRESETS: Record<SkyPresetKey, SkyPresetConfig> = {
     hemiGround: 0x281848,
     hemiIntensity: 0.56,
     dirColor: 0xc8d4ff,
-    dirIntensity: 1.25,
+    dirIntensity: 1.05,
     fillColor: 0xff5ac8,
     fillIntensity: 0.52,
     exposure: 0.90,
     envIntensity: 0.62,
-    bloomStrength: 0.22,
-    bloomRadius: 0.30,
-    bloomThreshold: 1.08,
+    bloomStrength: 0.18,
+    bloomRadius: 0.28,
+    bloomThreshold: 1.22,
   },
 };
 
