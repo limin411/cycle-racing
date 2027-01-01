@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: cycle-racing
-          image: ghcr.io/REPLACE_OWNER/cycle-racing:v0.2.0
+          image: docker.io/library/cycle-racing:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -39,6 +39,12 @@ spec:
                 secretKeyRef:
                   name: cycle-racing-secret
                   key: DATABASE_URL
+                  optional: true
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cycle-racing-secret
+                  key: ADMIN_TOKEN
                   optional: true
           readinessProbe:
             httpGet:
