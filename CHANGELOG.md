@@ -7,18 +7,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-02
+
 ### Added
 
+- **Shenzhen Bay Coastal Loop (`shenzhen_bay`, 7th track)**: OpenStreetMap-driven photorealistic coastal skyline track featuring architectural 3D landmarks (Spring Bamboo, Spring Cocoon, Talent Park pavilion, Starlight Bridge, Shenzhen Bay Bridge), detailed curtain-wall skyscrapers, retail podiums, skybridges, 4K HDRI sky dome (`kloofendal_48d_partly_cloudy_puresky`), bay/lake water shaders, and offline-bundled Ultra HD support (zero runtime CDN calls).
+- **CC0 1.0 photorealistic vegetation & PBR grass shaders (`shenzhen_bay`)**: Replaced baked cutout foliage with 7 GPU-instanced CC0 botanical props (`szbay_palm`, `szbay_palm_twin`, `szbay_banyan`, `szbay_urban_tree`, `szbay_shrub`, `szbay_flower_shrub`, `szbay_grass_tuft` — 21 scenery props total) sourced from BlenderKit CC0, OpenGameArt CC0 (Nobiax), and Poly Haven CC0, plus ambientCG CC0 (`Grass001` + `Grass004`) lawn maps. Added world-space anti-tiling grass shading with normal relief & anisotropic filtering (`grassShader.ts`) and vertex wind sway with warm backlit translucency (`foliageShader.ts`). Attributed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 - **Optional Ultra HD (4K / KTX2) quality tier & streaming proxy**: Private RustFS / S3 `/assets-hd/*` proxy (`GET`/`HEAD` allowlist, SigV4, streaming pipe, `immutable` cache headers), shared KTX2 PBR texture library with locally bundled Basis WASM transcoder (zero CDN), and `ultra` quality budget/export scripts (`assets:build-hd`, `assets:sync-hd`).
-- **Immediate full-pack HD preloading & live progress bar**: Selecting `Ultra` refreshes the active vehicle and track first, then concurrently preloads every remaining HD asset in `catalog-hd.json` (~180.7 MB across 6 tracks, 5 vehicles, 27 props, and 32 shared KTX2 textures) with a non-blocking live progress bar (`#hd-progress-banner`) and abort protection when leaving `Ultra`.
+- **Immediate full-pack HD preloading & live progress bar**: Selecting `Ultra` refreshes the active vehicle and track first, then concurrently preloads every remaining HD asset in `catalog-hd.json` (7 tracks, 5 vehicles, 34 props, and 32 shared KTX2 textures) with a non-blocking live progress bar (`#hd-progress-banner`) and abort protection when leaving `Ultra`.
 - **IndexedDB versioned HD cache & Settings clear button**: Dual-store IndexedDB cache (`cycle-racing-hd-cache`, compatible with both HTTP LAN and HTTPS) with per-asset `sha256` 12-char version checks, incremental updates for changed assets only, orphan pruning, corruption self-healing, silent network fallback, and a desktop-only **Clear HD Cache** button in Settings.
 - **Candy-Party UI refresh & lobby readiness**: Redesigned checkboxes/toggles to match the Candy-Party theme and required all non-host racers to be ready before starting.
 - **Track overhauls & clearance checks**: Overhauled `sunny_seaside`, `neon_city`, `forest_trail`, `snow_village`, `desert_canyon`, `sky_park` and shared coastal/scenery props, added road-clearance checks (`pnpm check:tracks`), and added `neon_city` boundary rails.
+- **Localized Shenzhen Bay README showcase**: Added `1280×720` Ultra HD screenshots of `shenzhen_bay` for English, Simplified Chinese, and Traditional Chinese, rebalanced all 3 README preview grids (`4×2`), and expanded `docs/README.md` specs navigation (`09–15`).
 - **K3s & Jenkins CI/CD**: Automated K3s NodePort deployment (`deploy/k3s/deploy.sh`) and declarative `Jenkinsfile`.
 
 ### Fixed
 
 - **Bidirectional Player / TV switching**: Added smooth switching between player and `/tv` broadcast views and enforced WebSocket exclusivity.
+- **Grand Prix track count (`RoomManager`)**: Allowed `gpTracks` playlists with 7+ tracks so `shenzhen_bay` works seamlessly in Grand Prix mode.
+- **Shenzhen Bay clearance & performance**: Trimmed shadow passes on low ground foliage, capped STD normal maps and triangle counts (`521,333` instanced tris, `60 FPS` on `high` / `52–60 FPS` on `ultra`), and cleared grandstand/bus-shelter sightlines.
 
 ## [1.0.0] - 2027-01-01
 
