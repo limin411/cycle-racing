@@ -6,7 +6,7 @@
 
 A LAN multiplayer 3D arcade party cycling game built with **Three.js**, **Blender**, and **Node.js WebSocket**. Start the server with a single command, then scan the QR code from **PCs (keyboard)** and **phones (touchscreen, portrait or landscape)** on the same Wi-Fi network to jump straight into a race with zero installation.
 
-![Sunny Seaside Loop gameplay](./docs/screenshots/en/sunny-seaside.png)
+![Shenzhen Bay Coastal Loop gameplay](./docs/screenshots/en/shenzhen-bay.png)
 
 ## Screenshots
 
@@ -14,17 +14,17 @@ A LAN multiplayer 3D arcade party cycling game built with **Three.js**, **Blende
 | :---: | :---: |
 | ![Join room](./docs/screenshots/en/join.png) | ![Room lobby](./docs/screenshots/en/lobby.png) |
 
-| Neon City Overpass (Night Race) | Emerald Forest Trail |
+| Sunny Seaside Loop | Neon City Overpass (Night Race) |
 | :---: | :---: |
-| ![Neon City Overpass](./docs/screenshots/en/neon-city.png) | ![Emerald Forest Trail](./docs/screenshots/en/forest-trail.png) |
+| ![Sunny Seaside Loop](./docs/screenshots/en/sunny-seaside.png) | ![Neon City Overpass](./docs/screenshots/en/neon-city.png) |
 
-| Alpine Snow Village | Red Rock Canyon |
+| Emerald Forest Trail | Alpine Snow Village |
 | :---: | :---: |
-| ![Alpine Snow Village](./docs/screenshots/en/snow-village.png) | ![Red Rock Canyon](./docs/screenshots/en/desert-canyon.png) |
+| ![Emerald Forest Trail](./docs/screenshots/en/forest-trail.png) | ![Alpine Snow Village](./docs/screenshots/en/snow-village.png) |
 
-| Cloud Candy Park |
-| :---: |
-| ![Cloud Candy Park](./docs/screenshots/en/sky-park.png) |
+| Red Rock Canyon | Cloud Candy Park |
+| :---: | :---: |
+| ![Red Rock Canyon](./docs/screenshots/en/desert-canyon.png) | ![Cloud Candy Park](./docs/screenshots/en/sky-park.png) |
 
 ## Features
 
@@ -32,8 +32,8 @@ A LAN multiplayer 3D arcade party cycling game built with **Three.js**, **Blende
 - **6 game modes & 10 party items**: Play **Single Race**, **Grand Prix**, **Elimination**, **Team Battle** (Red vs Blue), **Party Chaos**, and **Time Trial** (with **ghost replay** racing). Features slipstream drafting, sprint boosts, ramp jumps, bike stat traits, gentle rubber-banding, and **10 party items** (Energy Drink, Banana Peel, Traffic Cone, Crosswind Gust, Aero Shield, Slipstream Magnet, Peloton Bell, Decoy Box, Triple Drink, Mud Slick).
 - **Stylized-PBR 3D art & optional Ultra HD (4K / KTX2) pack**:
   - **5 formal bikes** (`road_bike`, `mountain_bike`, `bmx_trick`, `cruiser_fat`, `aero_vintage`) with shared IK-rigged rider and 6 animation clips.
-  - **8 wearable party hats** (`crown`, `helmet`, `cap`, `bunny`, `beanie`, `cowboy`, `frog`, `party`), **5 item props**, and **14 animated/static scenery props**.
-  - **6 themed tracks**: **Sunny Seaside Loop** (`sunny_seaside`), **Neon City Overpass** (`neon_city`), **Emerald Forest Trail** (`forest_trail`), **Alpine Snow Village** (`snow_village`), **Red Rock Canyon** (`desert_canyon`), and **Cloud Candy Park** (`sky_park`), with custom ocean shaders, weather particles, bloom post-processing, and adaptive resolution.
+  - **8 wearable party hats** (`crown`, `helmet`, `cap`, `bunny`, `beanie`, `cowboy`, `frog`, `party`), **5 item props**, and **21 scenery props** (14 stylized/animated props + 7 CC0 photorealistic subtropical botanical props for Shenzhen Bay).
+  - **7 tracks**: 6 stylized themed tracks — **Sunny Seaside Loop** (`sunny_seaside`), **Neon City Overpass** (`neon_city`), **Emerald Forest Trail** (`forest_trail`), **Alpine Snow Village** (`snow_village`), **Red Rock Canyon** (`desert_canyon`), and **Cloud Candy Park** (`sky_park`) — plus the OSM-driven photorealistic **Shenzhen Bay Coastal Loop** (`shenzhen_bay`) featuring custom architecture & landmarks, 4K HDRI sky, bay/lake water shaders, anti-tiling PBR lawn grass, and wind-swaying CC0 trees/palms/shrubs. All tracks support weather particles, bloom post-processing, and adaptive resolution.
   - Optional desktop-only **Ultra HD** quality tier streamed from a private RustFS / S3 bucket via `/assets-hd/*`, using **shared KTX2 PBR textures** with a bundled local Basis WASM transcoder (zero CDN), **immediate full-pack preloading** with a live progress bar, and an **IndexedDB versioned cache** (works on both HTTP LAN and HTTPS) for zero-download reloads, per-file incremental updates, orphan pruning, self-healing, and one-click cache clearing in Settings.
   - Automated `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` pipeline. Pre-built standard `.glb` assets are committed, so **Blender is not required** to run the game.
 - **Procedural Web Audio BGM & SFX**: Zero external copyrighted audio files. Includes **8 original 64-step synthesized loops** (Lobby, Sunny Seaside, Neon Night, Forest Morning, Snow Dusk, Desert Noon, Sky Candy, Results) with **auto scene-following**, **final-lap tempo and pitch boost**, independent mute/volume controls, and manual jukebox mode.

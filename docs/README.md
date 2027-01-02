@@ -30,6 +30,13 @@ Welcome to the **Cycle Racing** documentation hub.
 - [06 — Phase 2 Implementation Plan](./specs/06-phase2-implementation-plan.md)
 - [07 — Phase 3 Implementation Plan](./specs/07-phase3-implementation-plan.md)
 - [08 — Modeling Optimization Plan](./specs/08-modeling-optimization.md)
+- [09 — Product Roadmap](./specs/09-product-roadmap.md)
+- [10 — v0.2 Implementation Plan](./specs/10-v0.2-implementation-plan.md)
+- [11 — v0.3 Implementation Plan](./specs/11-v0.3-implementation-plan.md)
+- [12 — v0.4 Implementation Plan](./specs/12-v0.4-implementation-plan.md)
+- [13 — v1.0 Implementation Plan](./specs/13-v1.0-implementation-plan.md)
+- [14 — Ultra HD Blender / Tripo Plan](./specs/14-ultra-hd-blender-tripo-plan.md)
+- [15 — Shenzhen Bay Coastal Track Plan](./specs/15-shenzhen-bay-track-plan.md)
 
 ## Changelog (`docs/changelog/`)
 
@@ -47,3 +54,4 @@ Localized `1280×720` Ultra HD screenshots are organized by UI language under [`
 - **Alpine Snow Village**: [EN](./screenshots/en/snow-village.png) · [简体中文](./screenshots/zh-CN/snow-village.png) · [繁體中文](./screenshots/zh-TW/snow-village.png)
 - **Red Rock Canyon**: [EN](./screenshots/en/desert-canyon.png) · [简体中文](./screenshots/zh-CN/desert-canyon.png) · [繁體中文](./screenshots/zh-TW/desert-canyon.png)
 - **Cloud Candy Park**: [EN](./screenshots/en/sky-park.png) · [简体中文](./screenshots/zh-CN/sky-park.png) · [繁體中文](./screenshots/zh-TW/sky-park.png)
+- **Shenzhen Bay Coastal Loop**: [EN](./screenshots/en/shenzhen-bay.png) · [简体中文](./screenshots/zh-CN/shenzhen-bay.png) · [繁體中文](./screenshots/zh-TW/shenzhen-bay.png)

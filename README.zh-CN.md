@@ -6,7 +6,7 @@
 
 基于 **Three.js + Blender + Node.js WebSocket** 的局域网（LAN）多人网页 3D 街机自行车派对竞速游戏。房主一条命令开房，同一 Wi-Fi 下的 **PC 电脑（键盘）** 与 **手机（浏览器触屏，横屏 / 竖屏自适应）** 扫码零安装即刻同屏开赛。
 
-![阳光海滨环道实机画面](./docs/screenshots/zh-CN/sunny-seaside.png)
+![深圳湾滨海环道实机画面](./docs/screenshots/zh-CN/shenzhen-bay.png)
 
 ## 界面预览
 
@@ -14,17 +14,17 @@
 | :---: | :---: |
 | ![加入房间](./docs/screenshots/zh-CN/join.png) | ![房间大厅](./docs/screenshots/zh-CN/lobby.png) |
 
-| 霓虹都市立交（夜间赛） | 苍翠林道越野 |
+| 阳光海滨环道 | 霓虹都市立交（夜间赛） |
 | :---: | :---: |
-| ![霓虹都市立交](./docs/screenshots/zh-CN/neon-city.png) | ![苍翠林道越野](./docs/screenshots/zh-CN/forest-trail.png) |
+| ![阳光海滨环道](./docs/screenshots/zh-CN/sunny-seaside.png) | ![霓虹都市立交](./docs/screenshots/zh-CN/neon-city.png) |
 
-| 雪山木屋小镇 | 赤岩峡谷环道 |
+| 苍翠林道越野 | 雪山木屋小镇 |
 | :---: | :---: |
-| ![雪山木屋小镇](./docs/screenshots/zh-CN/snow-village.png) | ![赤岩峡谷环道](./docs/screenshots/zh-CN/desert-canyon.png) |
+| ![苍翠林道越野](./docs/screenshots/zh-CN/forest-trail.png) | ![雪山木屋小镇](./docs/screenshots/zh-CN/snow-village.png) |
 
-| 云端糖果乐园 |
-| :---: |
-| ![云端糖果乐园](./docs/screenshots/zh-CN/sky-park.png) |
+| 赤岩峡谷环道 | 云端糖果乐园 |
+| :---: | :---: |
+| ![赤岩峡谷环道](./docs/screenshots/zh-CN/desert-canyon.png) | ![云端糖果乐园](./docs/screenshots/zh-CN/sky-park.png) |
 
 ## 核心特性
 
@@ -32,8 +32,8 @@
 - **6 种模式与 10 种聚会道具**：支持**单场竞速、积分大奖赛、淘汰赛、红蓝团队对抗、疯狂道具乱斗、计时挑战（含影子幽灵车）**；具备吸尾流破风、摇车氮气冲刺、跳台腾空、轻度车型特性、温和落后补偿与 **10 种聚会道具**（能量饮料、香蕉皮、滚动路障锥、侧风阵风、破风护盾、尾流磁铁、车群铃铛、伪装道具箱、三连饮料、泥浆陷阱）。
 - **Stylized-PBR 3D 美术与可选极高（4K / KTX2）高清包**：
   - **5 辆正式自行车**（`road_bike`、`mountain_bike`、`bmx_trick`、`cruiser_fat`、`aero_vintage`）及共享 IK 绑定骑手与 6 套动画。
-  - **8 款可穿戴派对头饰**（皇冠、头盔、棒球帽、兔耳、针织帽、牛仔帽、青蛙帽、派对帽）、**5 种道具模型**与 **14 种场景装饰道具**。
-  - **6 条主题赛道**：**阳光海滨环道**（`sunny_seaside`）、**霓虹都市立交**（`neon_city`）、**苍翠林道越野**（`forest_trail`）、**雪山木屋小镇**（`snow_village`）、**赤岩峡谷环道**（`desert_canyon`）、**云端糖果乐园**（`sky_park`），包含动态海面、天气粒子、辉光后处理与自适应分辨率。
+  - **8 款可穿戴派对头饰**（皇冠、头盔、棒球帽、兔耳、针织帽、牛仔帽、青蛙帽、派对帽）、**5 种道具模型**与 **21 种场景装饰道具**（14 种卡通/动画道具 + 7 种深圳湾 CC0 写实亚热带植被）。
+  - **7 条赛道**：6 条卡通主题赛道——**阳光海滨环道**（`sunny_seaside`）、**霓虹都市立交**（`neon_city`）、**苍翠林道越野**（`forest_trail`）、**雪山木屋小镇**（`snow_village`）、**赤岩峡谷环道**（`desert_canyon`）、**云端糖果乐园**（`sky_park`），以及基于真实 OpenStreetMap 海岸线与地标的写实海滨都市赛道——**深圳湾滨海环道**（`shenzhen_bay`，含春笋/春茧等地标与精细化幕墙裙楼、4K HDRI 天空、海湾/湖泊水体着色器、反平铺 PBR 草坪与随风摇曳的 CC0 棕榈/榕树/灌木），配天气粒子、辉光后处理与自适应分辨率。
   - 桌面端可选**极高（Ultra HD）**画质档：通过 `/assets-hd/*` 流式代理按需从私有 RustFS / S3 桶分发，内置**共享 KTX2 PBR 贴图库**与本地 Basis WASM 解码器（零 CDN）；切换「极高」后**立即并发下载全部高清资源**并展示实时总进度条，配合兼容局域网 HTTP / HTTPS 的 **IndexedDB 版本化缓存**，实现二次加载零请求、按单文件版本增量更新、孤儿清理、损坏自愈与设置面板一键清理缓存。
   - 完整 `Blender → .glb + .json → gltf-transform / Meshopt → catalog.json` 自动化校验与构建管线（已内置标准 `.glb` 资产，运行游戏**无需**安装 Blender）。
 - **程序化 Web Audio 音乐与音效**：零外部版权音频文件，内置 **8 首原创 64 步循环合成 BGM**（大厅、阳光海滨、霓虹夜赛、晨雾林道、雪镇黄昏、赤岩峡谷、云端糖果、领奖台结算），支持**自动跟随场景、最后一圈自动加速升调**、独立静音/音量与点唱机切换。
