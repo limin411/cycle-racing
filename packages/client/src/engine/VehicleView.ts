@@ -205,12 +205,12 @@ export class VehicleView {
     this.boostCone.visible = false;
     this.boostCone.renderOrder = 3;
     if (this.isMecha) {
-      // Twin plasma vernier exhaust plumes behind the Gundam backpack nozzles!
-      for (const sx of [-0.105, 0.105]) {
+      // Twin plasma vernier exhaust plumes aligned dead-center with the flared Gundam backpack bells!
+      for (const sx of [-0.108, 0.108]) {
         const plume = new THREE.Mesh(this.boostConeGeometry, this.boostConeMaterial);
         plume.name = sx < 0 ? 'GundamThruster_R' : 'GundamThruster_L';
-        plume.position.set(sx, 1.24, -0.52);
-        plume.rotation.x = 0.22;
+        plume.position.set(sx, 1.32, -0.58);
+        plume.rotation.x = -0.38;
         plume.renderOrder = 3;
         plume.visible = true;
         this.root.add(plume);
@@ -255,7 +255,7 @@ export class VehicleView {
     this.model.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const meshLooksLikeRider = /rider/i.test(mesh.name ?? '');
+      const meshLooksLikeRider = !this.isMecha && /rider/i.test(mesh.name ?? '');
       const pick = (entry: THREE.Material): THREE.Material => {
         if (!this.isTeamMaterial(entry)) return entry;
         const entryName = entry.name ?? '';

@@ -192,26 +192,36 @@ void main() {
   sky += sunColor * sunAmt * 0.9;
   if (starIntensity > 0.001 && (h > 0.03 || starIntensity > 0.92)) {
     float spaceBoost = step(0.92, starIntensity);
-    // Subtle Milky Way cyan/violet nebula ribbon for deep orbital space skies
+    // Deep cinematic orbital space sky: subtle Milky Way dust lane + 3-layer spectral pinprick stars
     if (spaceBoost > 0.5) {
       vec3 nd = normalize(vSkyDirection);
-      float band = exp(-pow((nd.y * 0.85 + nd.x * 0.38 - nd.z * 0.25) * 3.2, 2.0));
-      float wisps = 0.5 + 0.5 * sin(nd.x * 7.5 + sin(nd.z * 5.2) * 1.6) * cos(nd.y * 9.0 - nd.z * 4.1);
-      sky += mix(vec3(0.04, 0.14, 0.34), vec3(0.18, 0.06, 0.32), wisps) * band * 0.55;
-      // Wrap stars across the entire celestial sphere (including below horizon!)
-      vec2 sg1 = vec2(atan(nd.z, nd.x) * 210.0, asin(clamp(nd.y, -1.0, 1.0)) * 210.0);
+      float band = exp(-pow((nd.y * 0.82 + nd.x * 0.36 - nd.z * 0.28) * 4.2, 2.0));
+      float w1 = 0.5 + 0.5 * sin(nd.x * 6.5 + sin(nd.z * 4.8) * 1.9) * cos(nd.y * 8.2 - nd.z * 3.7);
+      float w2 = 0.5 + 0.5 * sin(nd.z * 11.3 - cos(nd.x * 7.1) * 1.4) * sin(nd.y * 12.6 + nd.x * 4.4);
+      vec3 dustCol = mix(vec3(0.025, 0.075, 0.18), vec3(0.09, 0.06, 0.14), w1);
+      dustCol = mix(dustCol, vec3(0.11, 0.085, 0.075), w2 * 0.32);
+      sky += dustCol * band * (0.35 + 0.28 * w2);
+      // Faint dense background star dust
+      vec2 sg0 = vec2(atan(nd.z, nd.x) * 310.0 + 3.1, asin(clamp(nd.y, -1.0, 1.0)) * 310.0 + 9.4);
+      vec2 c0 = floor(sg0);
+      vec2 l0 = fract(sg0) - 0.5;
+      float st0 = skyHash(c0);
+      float sp0 = step(0.986, st0) * smoothstep(0.12, 0.0, length(l0));
+      sky += mix(vec3(0.68, 0.82, 1.0), vec3(0.96, 0.90, 0.78), fract(st0 * 29.7)) * sp0 * 0.55;
+      // Medium crisp stars
+      vec2 sg1 = vec2(atan(nd.z, nd.x) * 195.0, asin(clamp(nd.y, -1.0, 1.0)) * 195.0);
       vec2 c1 = floor(sg1);
       vec2 l1 = fract(sg1) - 0.5;
       float st1 = skyHash(c1);
-      float sp1 = step(0.992, st1) * smoothstep(0.14, 0.0, length(l1));
-      vec3 starCol = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.92, 0.72), fract(st1 * 37.3));
-      sky += starCol * sp1 * 1.15;
-      vec2 sg2 = vec2(atan(nd.z, nd.x) * 115.0 + 13.7, asin(clamp(nd.y, -1.0, 1.0)) * 115.0 + 7.1);
+      float sp1 = step(0.992, st1) * smoothstep(0.11, 0.0, length(l1));
+      sky += mix(vec3(0.72, 0.88, 1.0), vec3(1.0, 0.90, 0.72), fract(st1 * 37.3)) * sp1 * 1.15;
+      // Rare bright blue/gold giant stars
+      vec2 sg2 = vec2(atan(nd.z, nd.x) * 108.0 + 13.7, asin(clamp(nd.y, -1.0, 1.0)) * 108.0 + 7.1);
       vec2 c2 = floor(sg2);
       vec2 l2 = fract(sg2) - 0.5;
       float st2 = skyHash(c2);
-      float sp2 = step(0.9965, st2) * smoothstep(0.13, 0.0, length(l2));
-      sky += mix(vec3(0.62, 0.85, 1.0), vec3(1.0, 0.82, 0.58), fract(st2 * 19.1)) * sp2 * 1.55;
+      float sp2 = step(0.997, st2) * smoothstep(0.095, 0.0, length(l2));
+      sky += mix(vec3(0.64, 0.86, 1.0), vec3(1.0, 0.84, 0.60), fract(st2 * 19.1)) * sp2 * 1.75;
     } else {
       vec2 grid = vec2(atan(dir.z, dir.x) * 220.0, asin(clamp(h, -1.0, 1.0)) * 220.0);
       vec2 cell = floor(grid);
@@ -2536,24 +2546,35 @@ export class TrackScene {
       // Hero 3D rotating showcase turntable floating cleanly above scenic track vista!
       const st = this.meta.samples[0];
       const baseH = st ? st.pos[1] : 6;
-      const sx = this.skyPreset === 'neon_night' ? 0 : -12;
-      const sz = this.skyPreset === 'neon_night' ? 20 : 12;
-      const sy = baseH + (this.skyPreset === 'neon_night' ? 14.5 : 13.5);
       const portrait = this.camera.aspect < 0.85;
-      this._showcaseAnchor.set(sx, sy, sz);
-      if (portrait) {
-        this._showcaseCamPos.set(sx, sy + 1.05, sz + 4.4);
-        this._showcaseLook.set(sx, sy + 0.45, sz);
-      } else {
-        // Frame rider sharply in the open left viewport clear of the right-hand card!
-        this._showcaseCamPos.set(sx + 0.85, sy + 0.95, sz + 3.55);
-        this._showcaseLook.set(sx + 0.82, sy + 0.68, sz);
-      }
       if (this.skyPreset === 'space_orbit') {
-        // Pull back gently so the taller Gundam mobile suit fits head V-fin to feet!
-        this._showcaseCamPos.z += 1.45;
-        this._showcaseCamPos.y += 0.35;
-        this._showcaseLook.y += 0.25;
+        // Open orbital vista far clear of the Central Citadel wall: frame the full
+        // Gundam gleaming above Earth's blue sunlit curve, colony cylinder & ringed planet!
+        const sx = 34;
+        const sy = baseH + 18.5;
+        const sz = 148;
+        this._showcaseAnchor.set(sx, sy, sz);
+        if (portrait) {
+          this._showcaseCamPos.set(sx + 2.8, sy + 1.35, sz + 5.1);
+          this._showcaseLook.set(sx, sy + 0.85, sz);
+        } else {
+          // Shift look target to camera-right so Gundam sits heroically in open left viewport
+          this._showcaseCamPos.set(sx + 3.4, sy + 1.28, sz + 4.35);
+          this._showcaseLook.set(sx + 0.52, sy + 0.94, sz - 0.62);
+        }
+      } else {
+        const sx = this.skyPreset === 'neon_night' ? 0 : -12;
+        const sz = this.skyPreset === 'neon_night' ? 20 : 12;
+        const sy = baseH + (this.skyPreset === 'neon_night' ? 14.5 : 13.5);
+        this._showcaseAnchor.set(sx, sy, sz);
+        if (portrait) {
+          this._showcaseCamPos.set(sx, sy + 1.05, sz + 4.4);
+          this._showcaseLook.set(sx, sy + 0.45, sz);
+        } else {
+          // Frame rider sharply in the open left viewport clear of the right-hand card!
+          this._showcaseCamPos.set(sx + 0.85, sy + 0.95, sz + 3.55);
+          this._showcaseLook.set(sx + 0.82, sy + 0.68, sz);
+        }
       }
       this.camera.position.lerp(this._showcaseCamPos, 1 - Math.exp(-6 * dt));
       this.camera.up.set(0, 1, 0);

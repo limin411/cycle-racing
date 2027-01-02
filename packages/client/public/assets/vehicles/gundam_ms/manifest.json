@@ -4,7 +4,7 @@
   "displayName": "高达机动战士",
   "modelFile": "vehicle.glb",
   "stats": {
-    "triangles": 15908,
+    "triangles": 12898,
     "bones": 17
   },
   "metrics": {
@@ -16,8 +16,8 @@
       0.96,
       0.0
     ],
-    "length": 1.162,
-    "height": 1.916
+    "length": 1.218,
+    "height": 1.922
   },
   "nodes": {
     "root": "Bike_Root",

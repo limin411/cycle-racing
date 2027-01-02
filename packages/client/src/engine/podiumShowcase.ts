@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
+import { isMechaVehicle } from '@cycle-racing/shared';
 import type { AssetManager } from './AssetManager';
 import { hideMechaPlaceholderNodes } from './VehicleView';
 
@@ -210,7 +211,7 @@ export class PodiumShowcase {
           mesh.receiveShadow = true;
         }
       });
-      this.applyColor(clone, entry.color);
+      this.applyColor(clone, entry.color, entry.vehicleId);
       slot.modelRoot = clone;
       slot.anchor.add(clone);
 
@@ -250,13 +251,14 @@ export class PodiumShowcase {
     }
   }
 
-  private applyColor(root: THREE.Object3D, hex: string): void {
+  private applyColor(root: THREE.Object3D, hex: string, vehicleId: string): void {
+    const isMecha = isMechaVehicle(vehicleId);
     const frameMat = this.assetManager.cloneTeamMaterial(hex, 'frame');
     const riderMat = this.assetManager.cloneTeamMaterial(hex, 'rider');
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const looksRider = /rider/i.test(mesh.name ?? '');
+      const looksRider = !isMecha && /rider/i.test(mesh.name ?? '');
       const swap = (m: THREE.Material): THREE.Material => {
         const n = m.name ?? '';
         if (n.includes('TeamFabric')) return riderMat;

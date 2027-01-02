@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-02T06:39:40.889Z",
+  "generatedAt": "2027-01-02T06:51:13.618Z",
   "vehicles": [
     {
       "id": "aero_vintage",
@@ -50,7 +50,7 @@
       "displayName": "高达机动战士",
       "modelUrl": "/assets/vehicles/gundam_ms/vehicle.glb",
       "manifestUrl": "/assets/vehicles/gundam_ms/manifest.json",
-      "triangles": 15908
+      "triangles": 12898
     },
     {
       "id": "mountain_bike",
