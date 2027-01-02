@@ -24,7 +24,7 @@ function collectFiles(target, out = []) {
   for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
     const full = path.join(target, entry.name);
     if (entry.isDirectory()) collectFiles(full, out);
-    else if (/\.(ts|js|html|css)$/.test(entry.name)) out.push(full);
+    else if (/\.(ts|tsx|js|jsx|html|css)$/.test(entry.name)) out.push(full);
   }
   return out;
 }

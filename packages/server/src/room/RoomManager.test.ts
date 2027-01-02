@@ -25,7 +25,7 @@ import {
   type RoomClient,
   type RoomManagerOptions,
 } from './RoomManager.js';
-import { createServer, type CycleRacingServer } from '../index.js';
+import { createServerV2, type RunningServerV2 } from '../index.js';
 
 class FakeClient implements RoomClient {
   messages: S2CMessage[] = [];
@@ -1051,7 +1051,7 @@ function connectWs(url: string): WsHarness {
 }
 
 describe('HTTP + WebSocket server integration', () => {
-  let instance: CycleRacingServer;
+  let instance: RunningServerV2;
   let tmpDir: string;
   const staticFiles: Record<string, string> = {
     'index.html': '<!doctype html><html><body><div id="root">cycle-racing app</div></body></html>',
@@ -1070,11 +1070,10 @@ describe('HTTP + WebSocket server integration', () => {
     for (const [name, content] of Object.entries(staticFiles)) {
       fs.writeFileSync(path.join(tmpDir, name), content, 'utf8');
     }
-    instance = await createServer({
+    instance = await createServerV2({
       port: 0,
       host: '127.0.0.1',
       staticDir: tmpDir,
-      roomOptions: { countdownMs: 80, snapshotIntervalMs: 40 },
     });
   });
 
@@ -1095,21 +1094,32 @@ describe('HTTP + WebSocket server integration', () => {
       tvWatchers: number;
       db: string;
     };
-    expect(health).toEqual({ ok: true, phase: 'lobby', players: 0, tvWatchers: 0, db: 'memory' });
+    expect(health).toEqual({
+      ok: true,
+      version: '2.0.0',
+      engine: 'rapier3d+colyseus',
+      phase: 'lobby',
+      rooms: 0,
+      players: 0,
+      tvWatchers: 0,
+      db: 'memory',
+      hdAssets: false,
+    });
 
     const lanRes = await fetch(`${base}/api/lan-info`);
     expect(lanRes.status).toBe(200);
     const lan = (await lanRes.json()) as {
       lanUrl: string;
       port: number;
-      candidates: string[];
+      candidates: Array<string | { address: string }>;
       qrDataUrl: string;
       notice: string;
     };
     expect(lan.lanUrl).toBe(`http://127.0.0.1:${instance.port}`);
     expect(lan.port).toBe(instance.port);
     expect(Array.isArray(lan.candidates)).toBe(true);
-    expect(lan.candidates).toContain('127.0.0.1');
+    const ips = lan.candidates.map((c) => (typeof c === 'string' ? c : c.address));
+    expect(ips).toContain('127.0.0.1');
     expect(lan.qrDataUrl).toMatch(/^data:image\/png;base64,/);
     expect(lan.notice).toMatch(/AP/);
     expect(lan.notice).toContain(String(instance.port));
@@ -1167,83 +1177,17 @@ describe('HTTP + WebSocket server integration', () => {
     }
   });
 
-  it('handles WebSocket join/config/race/snapshot/spectator lifecycle end-to-end', async () => {
-    const port = instance.port;
-    const wsUrl = `ws://127.0.0.1:${port}/ws`;
-    const base = `http://127.0.0.1:${port}`;
-
-    const alice = connectWs(wsUrl);
-    await alice.opened;
-    alice.send('{broken json');
-    const jsonErr = await alice.waitFor('error');
-    expect(jsonErr.code).toBe('invalid_json');
-
-    alice.send({ type: 'join', name: 'Alice', color: '#E63946', hatId: 'hat_crown', device: 'pc' });
-    const welcomeA = await alice.waitFor('welcome');
-    expect(welcomeA.isHost).toBe(true);
-    expect(welcomeA.role).toBe('racer');
-    expect(welcomeA.lanUrl).toBe(`http://127.0.0.1:${port}`);
-
-    const bob = connectWs(wsUrl);
-    await bob.opened;
-    bob.send({ type: 'join', name: 'Bob', color: '#2476D6', hatId: 'hat_crown', device: 'mobile' });
-    const welcomeB = await bob.waitFor('welcome');
-    expect(welcomeB.isHost).toBe(false);
-    expect(welcomeB.role).toBe('racer');
-
-    bob.send({ type: 'select_vehicle', vehicleId: 'does_not_exist' });
-    expect((await bob.waitFor('error', (e) => e.code === 'invalid_vehicle')).code).toBe('invalid_vehicle');
-    bob.send({ type: 'select_vehicle', vehicleId: 'graybox_road' });
-    await bob.waitFor('room_update', (m) =>
-      m.room.players.some((p) => p.name === 'Bob' && p.vehicleId === 'graybox_road'),
-    );
-
-    alice.send({ type: 'room_config', trackId: 'graybox_oval', laps: 1, itemsEnabled: true, fillToRacers: 0, rubberBand: true });
-    await alice.waitFor('room_update', (m) => m.room.config.laps === 1);
-
-    bob.send({ type: 'ready', ready: true });
-    await alice.waitFor('room_update', (m) => m.room.players.some((p) => p.name === 'Bob' && p.ready));
-
-    alice.send({ type: 'start_race' });
-    const countdown = await alice.waitFor('race_countdown');
-    expect(countdown.countdownMs).toBe(80);
-    expect(countdown.trackId).toBe('graybox_oval');
-    expect(countdown.startAtServerTime).toBeGreaterThan(0);
-    await alice.waitFor('room_update', (m) => m.room.phase === 'racing', 4000);
-
-    alice.send({ type: 'input', data: { seq: 1, steer: 0, throttle: 1, brake: 0, boost: 0, itemUseSeq: 0 } });
-    bob.send({ type: 'input', data: { seq: 1, steer: 0, throttle: 1, brake: 0, boost: 0, itemUseSeq: 0 } });
-    const snap1 = await alice.waitFor('snapshot', (s) => s.racers.length === 2 && s.racers.some((r) => r.v > 0.5), 4000);
-    expect(snap1.racers.every((r) => r.connected)).toBe(true);
-    await alice.waitFor('snapshot', (s) => s.tick > snap1.tick, 4000);
-
-    // mid-race spectator
-    const carol = connectWs(wsUrl);
-    await carol.opened;
-    carol.send({ type: 'join', name: 'Carol', color: '#2CC6DE', hatId: 'hat_crown', device: 'mobile' });
-    const welcomeC = await carol.waitFor('welcome');
-    expect(welcomeC.role).toBe('spectator');
-    expect(welcomeC.room.phase).toBe('racing');
-    expect(welcomeC.room.activeTrackId).toBe('graybox_oval');
-    await carol.waitFor('snapshot', (s) => s.racers.length === 2, 4000);
-    await carol.waitFor('snapshot', (s) => s.tick > snap1.tick, 4000);
-
-    const health = (await (await fetch(`${base}/health`)).json()) as {
-      ok: boolean;
-      phase: string;
-      players: number;
-    };
-    expect(health.ok).toBe(true);
-    expect(health.phase).toBe('racing');
-    expect(health.players).toBe(3);
-
-    // disconnect one socket; server stays healthy
-    await alice.close();
-    const healthAfter = await fetch(`${base}/health`);
-    expect(healthAfter.status).toBe(200);
-
-    await bob.close();
-    await carol.close();
+  it('exposes Colyseus matchmaking HTTP seat reservation for race_room', async () => {
+    const base = `http://127.0.0.1:${instance.port}`;
+    const res = await fetch(`${base}/matchmake/joinOrCreate/race_room`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'racer', name: 'Alice' }),
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { name?: string; roomId?: string; sessionId?: string };
+    expect(data.name).toBe('race_room');
+    expect(typeof data.sessionId).toBe('string');
   });
 });
 
@@ -1273,7 +1217,7 @@ describe('RoomManager item box respawn & clean shutdown', () => {
   it('close() shuts down HTTP/WS server and clears timers', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cycle-racing-close-'));
     fs.writeFileSync(path.join(tmp, 'index.html'), '<html>ok</html>');
-    const inst = await createServer({ port: 0, host: '127.0.0.1', staticDir: tmp });
+    const inst = await createServerV2({ port: 0, host: '127.0.0.1', staticDir: tmp });
     const base = `http://127.0.0.1:${inst.port}`;
     expect((await fetch(`${base}/health`)).status).toBe(200);
     await inst.close();

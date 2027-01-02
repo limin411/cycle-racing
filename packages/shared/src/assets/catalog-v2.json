@@ -1,0 +1,529 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2027-01-02T08:43:20.835Z",
+  "vehicles": [
+    {
+      "id": "aero_vintage",
+      "displayName": "复古竞速钢架车",
+      "modelUrl": "/assets/vehicles/aero_vintage/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/aero_vintage/manifest.json",
+      "triangles": 14968,
+      "lods": {
+        "lod0": "/assets/vehicles/aero_vintage/vehicle.glb",
+        "lod1": "/assets/vehicles/aero_vintage/vehicle_lod1.glb"
+      }
+    },
+    {
+      "id": "bmx_trick",
+      "displayName": "街区特技 BMX",
+      "modelUrl": "/assets/vehicles/bmx_trick/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/bmx_trick/manifest.json",
+      "triangles": 20260,
+      "lods": {
+        "lod0": "/assets/vehicles/bmx_trick/vehicle.glb",
+        "lod1": "/assets/vehicles/bmx_trick/vehicle_lod1.glb"
+      }
+    },
+    {
+      "id": "cargo_trike",
+      "displayName": "聚会三轮货运车",
+      "modelUrl": "/assets/vehicles/cargo_trike/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/cargo_trike/manifest.json",
+      "triangles": 21352,
+      "lods": {
+        "lod0": "/assets/vehicles/cargo_trike/vehicle.glb",
+        "lod1": "/assets/vehicles/cargo_trike/vehicle_lod1.glb"
+      }
+    },
+    {
+      "id": "cruiser_fat",
+      "displayName": "厚胎海滩巡航车",
+      "modelUrl": "/assets/vehicles/cruiser_fat/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/cruiser_fat/manifest.json",
+      "triangles": 20260,
+      "lods": {
+        "lod0": "/assets/vehicles/cruiser_fat/vehicle.glb",
+        "lod1": "/assets/vehicles/cruiser_fat/vehicle_lod1.glb"
+      }
+    },
+    {
+      "id": "folding_pocket",
+      "displayName": "灵巧小折叠车",
+      "modelUrl": "/assets/vehicles/folding_pocket/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/folding_pocket/manifest.json",
+      "triangles": 20540,
+      "lods": {
+        "lod0": "/assets/vehicles/folding_pocket/vehicle.glb",
+        "lod1": "/assets/vehicles/folding_pocket/vehicle_lod1.glb"
+      }
+    },
+    {
+      "id": "graybox_road",
+      "displayName": "灰盒公路车",
+      "modelUrl": "/assets/vehicles/graybox_road/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/graybox_road/manifest.json",
+      "triangles": 860,
+      "hidden": true,
+      "lods": {
+        "lod0": "/assets/vehicles/graybox_road/vehicle.glb"
+      }
+    },
+    {
+      "id": "gundam_ms",
+      "displayName": "高达机动战士",
+      "modelUrl": "/assets/vehicles/gundam_ms/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/gundam_ms/manifest.json",
+      "triangles": 12898,
+      "lods": {
+        "lod0": "/assets/vehicles/gundam_ms/vehicle.glb",
+        "lod1": "/assets/vehicles/gundam_ms/vehicle_lod1.glb"
+      }
+    },
+    {
+      "id": "mountain_bike",
+      "displayName": "山野山地车",
+      "modelUrl": "/assets/vehicles/mountain_bike/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/mountain_bike/manifest.json",
+      "triangles": 20260,
+      "lods": {
+        "lod0": "/assets/vehicles/mountain_bike/vehicle.glb",
+        "lod1": "/assets/vehicles/mountain_bike/vehicle_lod1.glb"
+      }
+    },
+    {
+      "id": "recumbent_bullet",
+      "displayName": "低趴破风躺车",
+      "modelUrl": "/assets/vehicles/recumbent_bullet/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/recumbent_bullet/manifest.json",
+      "triangles": 15180,
+      "lods": {
+        "lod0": "/assets/vehicles/recumbent_bullet/vehicle.glb",
+        "lod1": "/assets/vehicles/recumbent_bullet/vehicle_lod1.glb"
+      }
+    },
+    {
+      "id": "road_bike",
+      "displayName": "追风公路车",
+      "modelUrl": "/assets/vehicles/road_bike/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/road_bike/manifest.json",
+      "triangles": 14968,
+      "lods": {
+        "lod0": "/assets/vehicles/road_bike/vehicle.glb",
+        "lod1": "/assets/vehicles/road_bike/vehicle_lod1.glb"
+      }
+    }
+  ],
+  "tracks": [
+    {
+      "id": "desert_canyon",
+      "displayName": "赤岩峡谷环道",
+      "modelUrl": "/assets/tracks/desert_canyon/track.glb",
+      "metaUrl": "/assets/tracks/desert_canyon/meta.json",
+      "totalLength": 1240.0355,
+      "defaultLaps": 2,
+      "skyPreset": "desert_noon",
+      "colliderUrl": "/assets/tracks/desert_canyon/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/desert_canyon/track.glb",
+        "lod1": "/assets/tracks/desert_canyon/track_lod1.glb",
+        "lod2": "/assets/tracks/desert_canyon/track_lod2.glb"
+      },
+      "hdAvailable": true
+    },
+    {
+      "id": "forest_trail",
+      "displayName": "苍翠林道越野",
+      "modelUrl": "/assets/tracks/forest_trail/track.glb",
+      "metaUrl": "/assets/tracks/forest_trail/meta.json",
+      "totalLength": 1080.0431,
+      "defaultLaps": 2,
+      "skyPreset": "forest_morning",
+      "colliderUrl": "/assets/tracks/forest_trail/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/forest_trail/track.glb",
+        "lod1": "/assets/tracks/forest_trail/track_lod1.glb",
+        "lod2": "/assets/tracks/forest_trail/track_lod2.glb"
+      },
+      "hdAvailable": true
+    },
+    {
+      "id": "graybox_oval",
+      "displayName": "灰盒测试环道",
+      "modelUrl": "/assets/tracks/graybox_oval/track.glb",
+      "metaUrl": "/assets/tracks/graybox_oval/meta.json",
+      "totalLength": 994.6072,
+      "defaultLaps": 2,
+      "skyPreset": "sunny_day",
+      "hidden": true,
+      "colliderUrl": "/assets/tracks/graybox_oval/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/graybox_oval/track.glb"
+      },
+      "hdAvailable": false
+    },
+    {
+      "id": "neon_city",
+      "displayName": "霓虹都市立交",
+      "modelUrl": "/assets/tracks/neon_city/track.glb",
+      "metaUrl": "/assets/tracks/neon_city/meta.json",
+      "totalLength": 1000.0259,
+      "defaultLaps": 2,
+      "skyPreset": "neon_night",
+      "colliderUrl": "/assets/tracks/neon_city/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/neon_city/track.glb",
+        "lod1": "/assets/tracks/neon_city/track_lod1.glb",
+        "lod2": "/assets/tracks/neon_city/track_lod2.glb"
+      },
+      "hdAvailable": true
+    },
+    {
+      "id": "shenzhen_bay",
+      "displayName": "深圳湾滨海环道",
+      "modelUrl": "/assets/tracks/shenzhen_bay/track.glb",
+      "metaUrl": "/assets/tracks/shenzhen_bay/meta.json",
+      "totalLength": 1209.0376,
+      "defaultLaps": 2,
+      "skyPreset": "shenzhen_day",
+      "colliderUrl": "/assets/tracks/shenzhen_bay/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/shenzhen_bay/track.glb",
+        "lod1": "/assets/tracks/shenzhen_bay/track_lod1.glb",
+        "lod2": "/assets/tracks/shenzhen_bay/track_lod2.glb"
+      },
+      "hdAvailable": true
+    },
+    {
+      "id": "sky_park",
+      "displayName": "云端糖果乐园",
+      "modelUrl": "/assets/tracks/sky_park/track.glb",
+      "metaUrl": "/assets/tracks/sky_park/meta.json",
+      "totalLength": 940.0312,
+      "defaultLaps": 2,
+      "skyPreset": "sky_candy",
+      "colliderUrl": "/assets/tracks/sky_park/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/sky_park/track.glb",
+        "lod1": "/assets/tracks/sky_park/track_lod1.glb",
+        "lod2": "/assets/tracks/sky_park/track_lod2.glb"
+      },
+      "hdAvailable": true
+    },
+    {
+      "id": "snow_village",
+      "displayName": "雪山木屋小镇",
+      "modelUrl": "/assets/tracks/snow_village/track.glb",
+      "metaUrl": "/assets/tracks/snow_village/meta.json",
+      "totalLength": 1120.0306,
+      "defaultLaps": 2,
+      "skyPreset": "snow_dusk",
+      "colliderUrl": "/assets/tracks/snow_village/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/snow_village/track.glb",
+        "lod1": "/assets/tracks/snow_village/track_lod1.glb",
+        "lod2": "/assets/tracks/snow_village/track_lod2.glb"
+      },
+      "hdAvailable": true
+    },
+    {
+      "id": "space_colony",
+      "displayName": "星际殖民地环道",
+      "modelUrl": "/assets/tracks/space_colony/track.glb",
+      "metaUrl": "/assets/tracks/space_colony/meta.json",
+      "totalLength": 1120.0326,
+      "defaultLaps": 2,
+      "skyPreset": "space_orbit",
+      "colliderUrl": "/assets/tracks/space_colony/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/space_colony/track.glb",
+        "lod1": "/assets/tracks/space_colony/track_lod1.glb",
+        "lod2": "/assets/tracks/space_colony/track_lod2.glb"
+      },
+      "hdAvailable": false
+    },
+    {
+      "id": "sunny_seaside",
+      "displayName": "阳光海滨环道",
+      "modelUrl": "/assets/tracks/sunny_seaside/track.glb",
+      "metaUrl": "/assets/tracks/sunny_seaside/meta.json",
+      "totalLength": 1000.0571,
+      "defaultLaps": 2,
+      "skyPreset": "sunny_day",
+      "colliderUrl": "/assets/tracks/sunny_seaside/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/sunny_seaside/track.glb",
+        "lod1": "/assets/tracks/sunny_seaside/track_lod1.glb",
+        "lod2": "/assets/tracks/sunny_seaside/track_lod2.glb"
+      },
+      "hdAvailable": true
+    },
+    {
+      "id": "toy_factory",
+      "displayName": "发条玩具工厂",
+      "modelUrl": "/assets/tracks/toy_factory/track.glb",
+      "metaUrl": "/assets/tracks/toy_factory/meta.json",
+      "totalLength": 1040.0343,
+      "defaultLaps": 2,
+      "skyPreset": "toy_workshop",
+      "colliderUrl": "/assets/tracks/toy_factory/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/toy_factory/track.glb",
+        "lod1": "/assets/tracks/toy_factory/track_lod1.glb",
+        "lod2": "/assets/tracks/toy_factory/track_lod2.glb"
+      },
+      "hdAvailable": false
+    },
+    {
+      "id": "water_park",
+      "displayName": "波波水上乐园",
+      "modelUrl": "/assets/tracks/water_park/track.glb",
+      "metaUrl": "/assets/tracks/water_park/meta.json",
+      "totalLength": 960.0312,
+      "defaultLaps": 2,
+      "skyPreset": "water_sunny",
+      "colliderUrl": "/assets/tracks/water_park/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/water_park/track.glb",
+        "lod1": "/assets/tracks/water_park/track_lod1.glb",
+        "lod2": "/assets/tracks/water_park/track_lod2.glb"
+      },
+      "hdAvailable": false
+    },
+    {
+      "id": "west_lake",
+      "displayName": "西湖风韵环湖道",
+      "modelUrl": "/assets/tracks/west_lake/track.glb",
+      "metaUrl": "/assets/tracks/west_lake/meta.json",
+      "totalLength": 1160.0328,
+      "defaultLaps": 2,
+      "skyPreset": "west_lake_day",
+      "colliderUrl": "/assets/tracks/west_lake/collider.json",
+      "lods": {
+        "lod0": "/assets/tracks/west_lake/track.glb",
+        "lod1": "/assets/tracks/west_lake/track_lod1.glb",
+        "lod2": "/assets/tracks/west_lake/track_lod2.glb"
+      },
+      "hdAvailable": false
+    }
+  ],
+  "props": {
+    "items": [
+      {
+        "id": "item_banana",
+        "modelUrl": "/assets/props/item_banana.glb"
+      },
+      {
+        "id": "item_box",
+        "modelUrl": "/assets/props/item_box.glb"
+      },
+      {
+        "id": "item_cone",
+        "modelUrl": "/assets/props/item_cone.glb"
+      },
+      {
+        "id": "item_decoy_box",
+        "modelUrl": "/assets/props/item_decoy_box.glb"
+      },
+      {
+        "id": "item_mud_slick",
+        "modelUrl": "/assets/props/item_mud_slick.glb"
+      },
+      {
+        "id": "item_spring_pad",
+        "modelUrl": "/assets/props/item_spring_pad.glb"
+      }
+    ],
+    "hats": [
+      {
+        "id": "hat_beanie",
+        "modelUrl": "/assets/props/hat_beanie.glb"
+      },
+      {
+        "id": "hat_bunny",
+        "modelUrl": "/assets/props/hat_bunny.glb"
+      },
+      {
+        "id": "hat_cap",
+        "modelUrl": "/assets/props/hat_cap.glb"
+      },
+      {
+        "id": "hat_cowboy",
+        "modelUrl": "/assets/props/hat_cowboy.glb"
+      },
+      {
+        "id": "hat_crown",
+        "modelUrl": "/assets/props/hat_crown.glb"
+      },
+      {
+        "id": "hat_frog",
+        "modelUrl": "/assets/props/hat_frog.glb"
+      },
+      {
+        "id": "hat_helmet",
+        "modelUrl": "/assets/props/hat_helmet.glb"
+      },
+      {
+        "id": "hat_party",
+        "modelUrl": "/assets/props/hat_party.glb"
+      }
+    ],
+    "decor": [
+      {
+        "id": "beach_umbrella",
+        "modelUrl": "/assets/props/beach_umbrella.glb"
+      },
+      {
+        "id": "billboard",
+        "modelUrl": "/assets/props/billboard.glb"
+      },
+      {
+        "id": "bus_stop",
+        "modelUrl": "/assets/props/bus_stop.glb"
+      },
+      {
+        "id": "car",
+        "modelUrl": "/assets/props/car.glb"
+      },
+      {
+        "id": "cloud",
+        "modelUrl": "/assets/props/cloud.glb"
+      },
+      {
+        "id": "lamp_post",
+        "modelUrl": "/assets/props/lamp_post.glb"
+      },
+      {
+        "id": "lifeguard_tower",
+        "modelUrl": "/assets/props/lifeguard_tower.glb"
+      },
+      {
+        "id": "neon_sign",
+        "modelUrl": "/assets/props/neon_sign.glb"
+      },
+      {
+        "id": "pedestrian",
+        "modelUrl": "/assets/props/pedestrian.glb"
+      },
+      {
+        "id": "prop_bounce_pad",
+        "modelUrl": "/assets/props/prop_bounce_pad.glb"
+      },
+      {
+        "id": "prop_giant_crown",
+        "modelUrl": "/assets/props/prop_giant_crown.glb"
+      },
+      {
+        "id": "prop_mecha_bazooka",
+        "modelUrl": "/assets/props/prop_mecha_bazooka.glb"
+      },
+      {
+        "id": "prop_neon_barrier",
+        "modelUrl": "/assets/props/prop_neon_barrier.glb"
+      },
+      {
+        "id": "prop_pendulum",
+        "modelUrl": "/assets/props/prop_pendulum.glb"
+      },
+      {
+        "id": "prop_rolling_log",
+        "modelUrl": "/assets/props/prop_rolling_log.glb"
+      },
+      {
+        "id": "prop_space_barrier",
+        "modelUrl": "/assets/props/prop_space_barrier.glb"
+      },
+      {
+        "id": "prop_space_bounce_pad",
+        "modelUrl": "/assets/props/prop_space_bounce_pad.glb"
+      },
+      {
+        "id": "prop_space_cryo_deck",
+        "modelUrl": "/assets/props/prop_space_cryo_deck.glb"
+      },
+      {
+        "id": "prop_space_decoy_pod",
+        "modelUrl": "/assets/props/prop_space_decoy_pod.glb"
+      },
+      {
+        "id": "prop_space_funnel",
+        "modelUrl": "/assets/props/prop_space_funnel.glb"
+      },
+      {
+        "id": "prop_space_gravity_well",
+        "modelUrl": "/assets/props/prop_space_gravity_well.glb"
+      },
+      {
+        "id": "prop_space_item_pod",
+        "modelUrl": "/assets/props/prop_space_item_pod.glb"
+      },
+      {
+        "id": "prop_space_mine",
+        "modelUrl": "/assets/props/prop_space_mine.glb"
+      },
+      {
+        "id": "prop_space_pendulum",
+        "modelUrl": "/assets/props/prop_space_pendulum.glb"
+      },
+      {
+        "id": "prop_surface_ice",
+        "modelUrl": "/assets/props/prop_surface_ice.glb"
+      },
+      {
+        "id": "prop_surface_mud",
+        "modelUrl": "/assets/props/prop_surface_mud.glb"
+      },
+      {
+        "id": "prop_surface_water",
+        "modelUrl": "/assets/props/prop_surface_water.glb"
+      },
+      {
+        "id": "rock",
+        "modelUrl": "/assets/props/rock.glb"
+      },
+      {
+        "id": "sailboat",
+        "modelUrl": "/assets/props/sailboat.glb"
+      },
+      {
+        "id": "spectator_stand",
+        "modelUrl": "/assets/props/spectator_stand.glb"
+      },
+      {
+        "id": "szbay_banyan",
+        "modelUrl": "/assets/props/szbay_banyan.glb"
+      },
+      {
+        "id": "szbay_flower_shrub",
+        "modelUrl": "/assets/props/szbay_flower_shrub.glb"
+      },
+      {
+        "id": "szbay_grass_tuft",
+        "modelUrl": "/assets/props/szbay_grass_tuft.glb"
+      },
+      {
+        "id": "szbay_palm",
+        "modelUrl": "/assets/props/szbay_palm.glb"
+      },
+      {
+        "id": "szbay_palm_twin",
+        "modelUrl": "/assets/props/szbay_palm_twin.glb"
+      },
+      {
+        "id": "szbay_shrub",
+        "modelUrl": "/assets/props/szbay_shrub.glb"
+      },
+      {
+        "id": "szbay_urban_tree",
+        "modelUrl": "/assets/props/szbay_urban_tree.glb"
+      },
+      {
+        "id": "tree_palm",
+        "modelUrl": "/assets/props/tree_palm.glb"
+      },
+      {
+        "id": "tree_pine",
+        "modelUrl": "/assets/props/tree_pine.glb"
+      }
+    ]
+  }
+}

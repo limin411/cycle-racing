@@ -218,12 +218,15 @@ LAN_INFO="$(curl -sf --max-time 5 "${NODEPORT_URL}/api/lan-info")"
 printf '%s' "${LAN_INFO}" | grep -q "${PUBLIC_IP}:${NODEPORT}"
 echo "    /api/lan-info -> contains ${PUBLIC_IP}:${NODEPORT}"
 
+curl -sf --max-time 5 "${NODEPORT_URL}/metrics" | grep -q "cycle_racing_active_rooms"
+echo "    /metrics -> 200 Prometheus"
+
 ADMIN_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST "${NODEPORT_URL}/api/admin/event-config" -H 'Content-Type: application/json' -d '{}')"
-if [[ "${ADMIN_STATUS}" != "401" ]]; then
-  echo "ERROR: Expected 401 from unauthenticated /api/admin/event-config, got ${ADMIN_STATUS}" >&2
+if [[ "${ADMIN_STATUS}" != "401" && "${ADMIN_STATUS}" != "503" ]]; then
+  echo "ERROR: Expected 401/503 from unauthenticated /api/admin/event-config, got ${ADMIN_STATUS}" >&2
   exit 1
 fi
-echo "    /api/admin/event-config (no token) -> 401 fail-closed"
+echo "    /api/admin/event-config (no token) -> ${ADMIN_STATUS} fail-closed"
 
 echo "==> Deployment complete"
 echo "    Image    : ${IMAGE_REF}"

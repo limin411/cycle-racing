@@ -66,7 +66,9 @@
     - 新增抢皇冠大乱斗模式、赛后 5s 自动高光回放、4 种轻度搞怪新道具（10→14）、波波水上乐园新赛道（#8）、聚会三轮货运车（#6）及配套 Blender 资产
 18. **[18-v1.4-implementation-plan.md](./18-v1.4-implementation-plan.md)** *(`v1.4` 地标新环线、发条工厂与一键派对剧本)*
     - 新增西湖风韵环湖道（#9）、发条玩具工厂（#10）、低趴破风躺车（#7）、灵巧小折叠车（#8）、吸星礼炮 & 透明汽水（14→16）与 4 套开房一键派对剧本
-19. **[changelog/](../changelog/README.md)** *(变更留痕)*
+19. **[19-v2.0-upgrade-plan.md](./19-v2.0-upgrade-plan.md)** *(`v2.0` 全面技术栈升级可执行规范蓝图)*
+    - 锁定 Rapier 3D 刚体物理（60Hz 服务端权威 + 自动直立）、Colyseus 二进制增量同步、SolidJS + Tailwind CSS v4、Three.js 渲染跃迁（`pmndrs/postprocessing` / CSM / N8AO / LOD / 实验 WebGPU+TSL）、AudioWorklet + HRTF 空间音效、全量 11 赛道 4K PBR/KTX2 + 碰撞/LOD 管线、Drizzle ORM + Biome + Playwright + `/metrics` 与 `P0 → P7` 阶段门禁
+20. **[changelog/](../changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](../changelog/README.md) 新增一条变更记录并更新索引表。

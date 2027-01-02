@@ -6,7 +6,7 @@ import {
   type S2CMessage,
 } from '@cycle-racing/shared';
 
-import { createServer } from './index.js';
+import { createServerV2 } from './index.js';
 import { getLanInfo, parseLanConfig } from './http/lan.js';
 import {
   createPersistenceStore,
@@ -236,14 +236,14 @@ describe('v0.2 HTTP records & claim APIs', () => {
   });
 
   it('serves /health db status, /api/leaderboards, /api/matches and profile claim/login', async () => {
-    const srv = await createServer({ port: 0, host: '127.0.0.1' });
+    const srv = await createServerV2({ port: 0, host: '127.0.0.1' });
     closers.push(() => srv.close());
 
     const health = await fetch(`${srv.url}/health`).then((r) => r.json() as Promise<{ ok: boolean; db: string }>);
     expect(health.ok).toBe(true);
     expect(health.db).toBe('memory');
 
-    const profile = await srv.persistence.ensureProfile({
+    const profile = await srv.store.upsertProfile({
       displayName: 'Speedy',
       preferredColor: '#E63946',
       preferredHatId: 'hat_crown',

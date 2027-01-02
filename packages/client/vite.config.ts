@@ -1,13 +1,18 @@
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
+import solid from 'vite-plugin-solid';
 
 export default defineConfig({
+  plugins: [solid(), tailwindcss()],
+  test: {
+    environment: 'node',
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,
     proxy: {
-      '/ws': {
+      '/matchmake': {
         target: 'http://127.0.0.1:3000',
-        ws: true,
         changeOrigin: true,
       },
       '/api': {
@@ -18,10 +23,18 @@ export default defineConfig({
         target: 'http://127.0.0.1:3000',
         changeOrigin: true,
       },
+      '/metrics': {
+        target: 'http://127.0.0.1:3000',
+        changeOrigin: true,
+      },
+      '/assets-hd': {
+        target: 'http://127.0.0.1:3000',
+        changeOrigin: true,
+      },
     },
   },
   build: {
-    chunkSizeWarningLimit: 700,
+    chunkSizeWarningLimit: 900,
     rolldownOptions: {
       output: {
         codeSplitting: {
@@ -29,6 +42,10 @@ export default defineConfig({
             {
               name: 'three-vendor',
               test: /node_modules[\\/]three[\\/]/,
+            },
+            {
+              name: 'postfx-vendor',
+              test: /node_modules[\\/](postprocessing|n8ao)[\\/]/,
             },
           ],
         },

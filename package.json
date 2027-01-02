@@ -1,7 +1,7 @@
 {
   "name": "cycle-racing",
-  "version": "1.4.0",
-  "description": "LAN multiplayer 3D arcade party cycling game built with Three.js, Blender and Node.js WebSocket.",
+  "version": "2.0.0",
+  "description": "Cycle Racing v2.0 — 3D multiplayer party racing built with Three.js, Rapier 3D, Colyseus, SolidJS, Tailwind v4, Drizzle ORM & Blender.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -22,9 +22,14 @@
     "assets:generate-graybox": "node scripts/run-blender.mjs --background --factory-startup --python blender/scripts/create_graybox_samples.py -- --only base",
     "assets:generate-formal": "node scripts/run-blender.mjs --background --factory-startup --python blender/scripts/create_formal_assets.py",
     "assets:build": "node scripts/build-assets.mjs",
+    "assets:build-colliders": "node scripts/build-colliders-v2.mjs",
     "assets:build-hd": "node scripts/build-assets-hd.mjs",
     "assets:sync-hd": "node scripts/sync-assets-hd.mjs",
     "assets:test-pipeline": "python3 blender/scripts/test_pipeline.py",
+    "biome": "biome check",
+    "biome:fix": "biome check --write",
+    "db:generate": "drizzle-kit generate",
+    "e2e": "playwright test",
     "check:docs": "node scripts/check-docs-links.mjs",
     "check:tracks": "node scripts/check-track-clearance.mjs",
     "check:ui": "node scripts/check-no-native-select.mjs",
@@ -38,9 +43,12 @@
     "start": "pnpm --filter @cycle-racing/server start"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
+    "@playwright/test": "^1.66.1",
+    "drizzle-kit": "^0.31.11",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.6",
     "tsx": "^4.23.16",

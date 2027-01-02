@@ -6,7 +6,7 @@ metadata:
   labels:
     app: cycle-racing
 spec:
-  # Single-room authoritative 30 Hz memory state requires a single replica.
+  # Authoritative 60 Hz Rapier 3D + Colyseus room state (Redis driver seam ready for multi-replica).
   replicas: 1
   strategy:
     type: Recreate
@@ -96,8 +96,8 @@ spec:
             periodSeconds: 20
           resources:
             requests:
-              cpu: 100m
-              memory: 128Mi
+              cpu: 150m
+              memory: 192Mi
             limits:
-              cpu: 500m
-              memory: 512Mi
+              cpu: 1000m
+              memory: 768Mi

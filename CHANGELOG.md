@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.0.0] - 2027-01-02
+
+### Changed (Breaking v2.0 Upgrade)
+
+- **Rapier 3D Rigid-Body Physics (60 Hz Server-Authoritative)**: Replaced spline-only arcade physics with `@dimforge/rapier3d-compat` WASM rigid-body simulation across all 11 formal tracks and 9 formal vehicles, featuring 4-point raycast suspension, auto-upright PD torque & anti-stuck recovery, surface-dependent grip/drag/conveyor physics, 3D checkpoint volumes, knockback tumbling, free off-track riding, and `ghost_soda` collision pass-through.
+- **Colyseus Binary Delta Multiplayer**: Migrated real-time room sync from raw JSON WebSockets to **Colyseus 0.18** with decorator-free `@colyseus/schema` v5 binary delta encoding, 30s native reconnection, `/tv` read-only observers, Redis-ready seam, and **Zod v4** shared validation.
+- **SolidJS + Tailwind CSS v4 Frontend**: Replaced monolithic imperative DOM UI (`AppUI.ts` 4,047 lines, `main.css` 6,889 lines) with modular SolidJS 1.9 components + Tailwind CSS v4 tokens (`39.5 kB` CSS bundle), strictly isolated from the 60 Hz imperative Three.js engine via a low-frequency Signals store.
+- **Three.js Rendering Leap**: Added `pmndrs/postprocessing` merged uber-passes (`BloomEffect` + `FXAA`/`SMAA` + `Neutral` tone mapping + desktop `ultra` **N8AO** contact shadows), **CSM** cascaded shadow maps, automated **LOD1/LOD2** mesh generation, dual-backend `WebGL2` default / experimental **`WebGPURenderer` + TSL** node-material path (`?renderer=webgpu`).
+- **AudioWorklet + HRTF 3D Spatial Audio**: Added off-main-thread `cycle-synth-processor` (`AudioWorkletProcessor`) plus HRTF `PannerNode` listener-tracked 3D positional audio cues with zero external copyrighted audio files.
+- **All 11 Tracks Collider, LOD & Ultra HD 4K/KTX2 Pipeline**: Added `scripts/build-colliders-v2.mjs` (`collider.json`, `collider.glb`, `track_lod1.glb`, `track_lod2.glb`, `vehicle_lod1.glb`, `catalog-v2.json`), promoted `water_park`, `west_lake`, `toy_factory`, and `space_colony` into `blender/hd/tracks/` and rebuilt the full 11-track + 9-vehicle HD KTX2 pack.
+- **Engineering & Observability**: Added **Drizzle ORM** PostgreSQL schema (`ghost_replays_v2`) with zero-DB memory fallback, **Biome**, **Playwright** multi-client & visual E2E suite, Prometheus-compatible **`GET /metrics`**, and `POST /api/v2/telemetry`.
+
 ## [1.4.0] - 2027-01-02
 
 ### Added

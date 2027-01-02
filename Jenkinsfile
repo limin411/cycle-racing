@@ -69,7 +69,7 @@ pipeline {
           node scripts/check-docs-links.mjs
           node scripts/check-no-native-select.mjs
           docker build --pull=false --platform=linux/amd64 --target builder -f Dockerfile -t "${CI_IMAGE}" .
-          docker run --rm "${CI_IMAGE}" sh -c "pnpm typecheck && pnpm test"
+          docker run --rm "${CI_IMAGE}" sh -c "pnpm typecheck && pnpm test && pnpm build"
         '''
       }
     }

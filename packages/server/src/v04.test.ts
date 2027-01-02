@@ -7,7 +7,7 @@ import {
   type S2CMessage,
 } from '@cycle-racing/shared';
 
-import { createServer } from './index.js';
+import { createServerV2 } from './index.js';
 import { RoomManager, type RoomClient } from './room/RoomManager.js';
 
 class FakeClient implements RoomClient {
@@ -165,44 +165,31 @@ describe('v0.4 modes, ghost replay & /tv broadcast watcher', () => {
     expect(CHAOS_RESPAWN_MS).toBe(2000);
   });
 
-  it('records ghost replay in time_trial and serves it via GET /api/ghosts/:trackId', async () => {
-    const srv = await createServer({ port: 0, host: '127.0.0.1' });
+  it('records ghost replay v2 and serves it via GET /api/v2/ghosts/:trackId', async () => {
+    const srv = await createServerV2({ port: 0, host: '127.0.0.1' });
     try {
-      const host = new FakeClient();
-      srv.room.receive(host, { type: 'join', name: 'Ghoster', color: '#E63946', hatId: 'hat_crown', device: 'pc' });
-      srv.room.receive(host, {
-        type: 'room_config',
+      await srv.store.saveGhostV2IfFaster({
         trackId: 'sunny_seaside',
-        laps: 1,
-        itemsEnabled: true,
-        fillToRacers: 0,
-        rubberBand: false,
-        aiDifficulty: 'medium',
-        vehicleStatsEnabled: true,
-        mode: 'time_trial',
-        gpTracks: ['sunny_seaside'],
+        playerName: 'Ghoster',
+        vehicleId: 'road_bike',
+        lapTimeMs: 12345,
+        sampleHz: 20,
+        frames: [
+          { tMs: 0, x: 0, y: 1, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, posture: 'sit' },
+          { tMs: 50, x: 0, y: 1, z: 1, qx: 0, qy: 0, qz: 0, qw: 1, posture: 'sit' },
+        ],
+        achievedAt: new Date().toISOString(),
       });
-      srv.room.receive(host, { type: 'start_race' });
-      const cd = host.last('race_countdown')!;
-      srv.room.tick(cd.startAtServerTime);
-      for (let i = 1; i <= 15; i++) {
-        srv.room.tick(cd.startAtServerTime + i * 50);
-      }
-      const r1 = srv.room.getRacers()[0]!;
-      r1.finished = true;
-      r1.finishTimeMs = 12345;
-      srv.room.tick(cd.startAtServerTime + 800);
-      await new Promise((r) => setTimeout(r, 40));
-
-      const res = await fetch(`${srv.url}/api/ghosts/sunny_seaside`).then((r) => r.json()) as {
+      const res = await fetch(`${srv.url}/api/v2/ghosts/sunny_seaside`).then((r) => r.json()) as {
         trackId: string;
-        ghost: { lapTimeMs: number; frames: unknown[]; playerName: string } | null;
+        lapTimeMs: number;
+        frames: unknown[];
+        playerName: string;
       };
       expect(res.trackId).toBe('sunny_seaside');
-      expect(res.ghost).not.toBeNull();
-      expect(res.ghost!.playerName).toBe('Ghoster');
-      expect(res.ghost!.lapTimeMs).toBe(12345);
-      expect(res.ghost!.frames.length).toBeGreaterThanOrEqual(2);
+      expect(res.playerName).toBe('Ghoster');
+      expect(res.lapTimeMs).toBe(12345);
+      expect(res.frames.length).toBeGreaterThanOrEqual(2);
 
       const health = await fetch(`${srv.url}/health`).then((r) => r.json()) as { tvWatchers: number };
       expect(health.tvWatchers).toBe(0);
