@@ -227,6 +227,26 @@ def _szbay_materials() -> dict:
             coat=0.88,
             coat_roughness=0.05,
         ),
+        "MAT_GlassChampagne": pk.make_pbr_mat(
+            "MAT_GlassChampagne_SzBay",
+            albedo="szbay_glass_champagne.png",
+            normal="szbay_glass_champagne_normal.png",
+            roughness_map="szbay_glass_champagne_rough.png",
+            normal_strength=0.52,
+            metallic=0.42,
+            coat=0.88,
+            coat_roughness=0.06,
+        ),
+        "MAT_RetailPodium": pk.make_pbr_mat(
+            "MAT_RetailPodium_SzBay",
+            albedo="szbay_podium_retail.png",
+            normal="szbay_podium_retail_normal.png",
+            roughness_map="szbay_podium_retail_rough.png",
+            normal_strength=0.54,
+            metallic=0.18,
+            coat=0.62,
+            coat_roughness=0.08,
+        ),
         "MAT_Chunsun": pk.make_pbr_mat(
             "MAT_Chunsun_Diagrid",
             albedo="szbay_chunsun_diagrid.png",
@@ -250,9 +270,46 @@ def _szbay_materials() -> dict:
         "MAT_Residential": pk.make_pbr_mat(
             "MAT_Residential_SzBay",
             albedo="szbay_residential_facade.png",
-            roughness=0.48,
-            metallic=0.10,
-            coat=0.28,
+            normal="szbay_residential_normal.png",
+            roughness_map="szbay_residential_rough.png",
+            normal_strength=0.48,
+            metallic=0.08,
+            coat=0.24,
+        ),
+        "MAT_ChampagneMetal": pk.make_pbr_mat(
+            "MAT_ChampagneMetal_SzBay",
+            color=(0.76, 0.68, 0.54),
+            roughness=0.26,
+            metallic=0.78,
+            coat=0.45,
+        ),
+        "MAT_Limestone": pk.make_pbr_mat(
+            "MAT_Limestone_SzBay",
+            color=(0.84, 0.81, 0.75),
+            roughness=0.72,
+            metallic=0.02,
+            coat=0.06,
+        ),
+        "MAT_BronzeMetal": pk.make_pbr_mat(
+            "MAT_BronzeMetal_SzBay",
+            color=(0.24, 0.19, 0.15),
+            roughness=0.34,
+            metallic=0.72,
+            coat=0.30,
+        ),
+        "MAT_DarkLouver": pk.make_pbr_mat(
+            "MAT_DarkLouver_SzBay",
+            color=(0.11, 0.13, 0.16),
+            roughness=0.58,
+            metallic=0.42,
+        ),
+        "MAT_SkyGlass": pk.make_pbr_mat(
+            "MAT_SkyGlass_SzBay",
+            color=(0.14, 0.25, 0.36),
+            roughness=0.04,
+            metallic=0.88,
+            coat=0.98,
+            coat_roughness=0.03,
         ),
         "MAT_StartBanner": pk.make_pbr_mat(
             "MAT_StartBanner_SzBay",
@@ -547,6 +604,80 @@ def _extrude_footprint(
             roof_mat,
             [(pa[0] * 0.04, pa[1] * 0.04), (pb[0] * 0.04, pb[1] * 0.04), (pc[0] * 0.04, pc[1] * 0.04)],
         )
+
+
+def _poly_scale(pts: list[tuple[float, float]], scale: float, cx: float, cy: float) -> list[tuple[float, float]]:
+    return [(cx + (p[0] - cx) * scale, cy + (p[1] - cy) * scale) for p in pts]
+
+
+def _extrude_sloped_footprint(
+    g: pk.PbrGeo,
+    pts: list[tuple[float, float]],
+    z0: float,
+    z1_list: list[float],
+    side_mat: str,
+    roof_mat: str,
+    *,
+    u_scale: float = 0.032,
+    v_scale: float = 0.028,
+) -> None:
+    """Extrude a CCW polygon up to a sculpted slanted architectural roof plane."""
+    poly = _clean_ccw_poly(pts)
+    if len(poly) < 3 or len(z1_list) != len(poly):
+        return
+    n = len(poly)
+    u_acc = 0.0
+    for i in range(n):
+        j = (i + 1) % n
+        a, b = poly[i], poly[j]
+        seg_len = math.hypot(b[0] - a[0], b[1] - a[1])
+        u0, u1 = u_acc * u_scale, (u_acc + seg_len) * u_scale
+        g.quad(
+            Vector((a[0], a[1], z0)),
+            Vector((b[0], b[1], z0)),
+            Vector((b[0], b[1], z1_list[j])),
+            Vector((a[0], a[1], z1_list[i])),
+            side_mat,
+            [(u0, 0.0), (u1, 0.0), (u1, (z1_list[j] - z0) * v_scale), (u0, (z1_list[i] - z0) * v_scale)],
+        )
+        u_acc += seg_len
+    top_vs = [g.vert((poly[i][0], poly[i][1], z1_list[i])) for i in range(n)]
+    for ia, ib, ic in _triangulate_ear_clip(poly):
+        pa, pb, pc = poly[ia], poly[ib], poly[ic]
+        g.face(
+            (top_vs[ia], top_vs[ib], top_vs[ic]),
+            roof_mat,
+            [(pa[0] * 0.04, pa[1] * 0.04), (pb[0] * 0.04, pb[1] * 0.04), (pc[0] * 0.04, pc[1] * 0.04)],
+        )
+
+
+def _add_chamfered_prism(
+    g: pk.PbrGeo,
+    center: Vector,
+    hx: float,
+    hy: float,
+    hz: float,
+    chamfer: float,
+    mat: str,
+    rot_z: float = 0.0,
+    taper_top: float = 1.0,
+) -> None:
+    """Crisp 8-sided chamfered architectural prism (36 tris vs 288 tris for beveled_box!)."""
+    ch = min(chamfer, hx * 0.45, hy * 0.45)
+    base_2d = [
+        (hx - ch, -hy), (hx, -hy + ch), (hx, hy - ch), (hx - ch, hy),
+        (-hx + ch, hy), (-hx, hy - ch), (-hx, -hy + ch), (-hx + ch, -hy),
+    ]
+    ca, sa = math.cos(rot_z), math.sin(rot_z)
+    rings = []
+    for z_off, sc in ((-hz, 1.0), (hz, taper_top)):
+        row = []
+        for lx, ly in base_2d:
+            rx = (lx * ca - ly * sa) * sc
+            ry = (lx * sa + ly * ca) * sc
+            row.append((center.x + rx, center.y + ry, center.z + z_off))
+        rings.append(row)
+    g.loft_rings(rings, mat, cap_start=True, cap_end=True, uv_scale=0.14)
 
 
 def _add_flat_polygon_fan(g: pk.PbrGeo, pts: list[tuple[float, float]], z: float, mat: str, uv_scale: float = 0.025) -> None:
@@ -894,13 +1025,14 @@ def _add_modern_car(g: pk.PbrGeo, pos: Vector, yaw: float, body_mat: str) -> Non
     ca, sa = math.cos(yaw), math.sin(yaw)
     fw = Vector((ca, sa, 0.0))
     rh = Vector((-sa, ca, 0.0))
-    g.beveled_box(pos + Vector((0, 0, 0.62)), (2.25, 0.94, 0.36), body_mat, bevel=0.14, rot_z=yaw)
-    _box(g, pos - fw * 0.18 + Vector((0, 0, 1.12)), (1.18, 0.78, 0.24), "MAT_DarkGlass", rot_z=yaw)
-    _box(g, pos - fw * 0.20 + Vector((0, 0, 1.38)), (0.86, 0.72, 0.05), body_mat, rot_z=yaw)
+    # Sculpted chamfered lower body + sleek sloped cabin greenhouse (~72 tris total vs 340!)
+    _add_chamfered_prism(g, pos + Vector((0, 0, 0.62)), 2.25, 0.94, 0.34, 0.24, body_mat, rot_z=yaw, taper_top=0.94)
+    _add_chamfered_prism(g, pos - fw * 0.16 + Vector((0, 0, 1.14)), 1.16, 0.78, 0.22, 0.16, "MAT_DarkGlass", rot_z=yaw, taper_top=0.80)
+    _box(g, pos - fw * 0.20 + Vector((0, 0, 1.38)), (0.82, 0.62, 0.04), body_mat, rot_z=yaw)
     _box(g, pos + fw * 2.24 + Vector((0, 0, 0.68)), (0.04, 0.72, 0.06), "MAT_WarmBulb", rot_z=yaw)
     for sx in (-1.35, 1.35):
         for sy in (-0.86, 0.86):
-            _box(g, pos + fw * sx + rh * sy + Vector((0, 0, 0.34)), (0.34, 0.16, 0.34), "MAT_Anthracite", rot_z=yaw)
+            _box(g, pos + fw * sx + rh * sy + Vector((0, 0, 0.34)), (0.34, 0.15, 0.32), "MAT_Anthracite", rot_z=yaw)
 
 
 def _add_park_footpath(g: pk.PbrGeo, pts: list[tuple[float, float]], width: float, z: float, mat: str) -> None:
@@ -994,158 +1126,252 @@ def _sample_szbay_track(curve_obj):
 
 
 def _add_spring_bamboo(g: pk.PbrGeo, cx: float, cy: float, base_z: float, total_h: float) -> None:
-    """China Resources Tower (春笋): sculpted slender bullet tower w/ real 3D fins,
-    hollow curved petal crown, reflecting pool, and colonnade granite plaza."""
-    # Wide stepped granite plaza terrace + turquoise reflecting water pool
-    g.revolve_z([(29.0, -1.2), (27.5, 0.35), (25.5, 0.55)], 16, "MAT_CityGround", center=(cx, cy, base_z), cap_top=True, uv_scale=0.04)
-    g.revolve_z([(21.5, 0.58), (20.8, 0.62)], 24, "MAT_Lake", center=(cx, cy, base_z), cap_top=True, uv_scale=0.05)
-    g.revolve_z([(22.2, 0.50), (22.2, 0.85), (21.3, 0.85)], 24, "MAT_Concrete", center=(cx, cy, base_z), cap_top=False, uv_scale=0.08)
+    """China Resources Tower (春笋): museum-grade KPF bullet supertall with true-scale
+    woven diagrid glazing, 28 sleek chamfered champagne-silver exoskeleton ribs, 14 pointed
+    Gothic diamond lobby arches, 2 recessed refuge rings, glowing inner sky-hall crown
+    lantern inside the hollow bamboo-shoot petal crown, and stepped infinity reflecting pool."""
+    # Stepped granite waterfront terrace + dark-rimmed infinity reflecting pool + 4 entrance footbridges
+    g.revolve_z([(31.0, -1.2), (29.2, 0.35), (27.2, 0.58)], 24, "MAT_CityGround", center=(cx, cy, base_z), cap_top=True, uv_scale=0.04)
+    g.revolve_z([(23.2, 0.62), (22.4, 0.65)], 28, "MAT_Lake", center=(cx, cy, base_z), cap_top=True, uv_scale=0.05)
+    g.revolve_z([(23.9, 0.52), (23.9, 0.90), (22.8, 0.90)], 28, "MAT_Anthracite", center=(cx, cy, base_z), cap_top=False, uv_scale=0.10)
+    # Inner granite plinth island beneath the lobby + 4 radial stone entrance causeways
+    g.revolve_z([(16.2, 0.55), (15.8, 0.96)], 28, "MAT_Limestone", center=(cx, cy, base_z), cap_top=True, uv_scale=0.06)
+    for bi in range(4):
+        ang = bi * (0.5 * math.pi) + 0.35
+        ca, sa = math.cos(ang), math.sin(ang)
+        mid_b = Vector((cx + ca * 19.6, cy + sa * 19.6, base_z + 0.84))
+        _box(g, mid_b, (4.4, 2.35, 0.24), "MAT_CityGround", rot_z=ang)
+        for sgn in (-2.25, 2.25):
+            side_p = mid_b + Vector((-sa * sgn, ca * sgn, 0.45))
+            _box(g, side_p, (4.2, 0.06, 0.42), "MAT_SkyGlass", rot_z=ang)
 
-    # Recessed glass lobby colonnade podium (slender, airy — NOT a giant plain drum!)
-    g.revolve_z([(13.8, 0.6), (13.6, 8.8)], 24, "MAT_GlassSilver", center=(cx, cy, base_z), explicit_uv=True, v_repeat=0.4)
-    g.revolve_z([(15.4, 8.8), (15.6, 9.6), (14.4, 9.9)], 24, "MAT_Steel", center=(cx, cy, base_z), cap_top=True)
-    for ci in range(16):
-        ang = ci * (2.0 * math.pi / 16.0)
-        p0 = Vector((cx + math.cos(ang) * 14.9, cy + math.sin(ang) * 14.9, base_z + 0.5))
-        p1 = Vector((cx + math.cos(ang) * 14.9, cy + math.sin(ang) * 14.9, base_z + 9.0))
-        g.tube([p0, p1], 0.36, 5, "MAT_Steel")
+    # Double-height recessed luxury glass lobby + warm golden atrium core + entrance canopies
+    g.revolve_z([(13.3, 0.95), (13.3, 11.2)], 28, "MAT_RetailPodium", center=(cx, cy, base_z), explicit_uv=True, u_repeat=7.0, v_repeat=1.0)
+    g.revolve_z([(12.5, 1.0), (12.5, 10.8)], 20, "MAT_WarmLobby", center=(cx, cy, base_z))
+    g.revolve_z([(15.0, 10.9), (15.3, 11.7), (14.1, 12.0)], 28, "MAT_ChampagneMetal", center=(cx, cy, base_z), cap_top=True)
+    # Cantilevered glass entry canopies at 2 primary plazas
+    for ang_e in (0.35, 0.35 + math.pi):
+        ca, sa = math.cos(ang_e), math.sin(ang_e)
+        ep = Vector((cx + ca * 16.4, cy + sa * 16.4, base_z + 4.85))
+        _box(g, ep, (2.2, 4.2, 0.14), "MAT_ChampagneMetal", rot_z=ang_e)
+        _box(g, ep + Vector((0, 0, 0.12)), (1.95, 3.9, 0.04), "MAT_SkyGlass", rot_z=ang_e)
+        _box(g, ep + Vector((0, 0, -0.15)), (1.75, 3.5, 0.03), "MAT_WarmLobby", rot_z=ang_e)
 
-    # Iconic gently swelling tapered bullet core with crisp fine diagrid glazing
+    # 14 Sculpted Pointed Gothic Diamond Base Arches framing the lobby colonnade!
+    n_ribs = 28
+    for ai in range(14):
+        ang_c = (ai * 2 + 0.5) * (2.0 * math.pi / n_ribs)
+        ang_l = (ai * 2) * (2.0 * math.pi / n_ribs)
+        ang_r = ((ai * 2 + 1) % n_ribs) * (2.0 * math.pi / n_ribs)
+        p_foot = Vector((cx + math.cos(ang_c) * 15.15, cy + math.sin(ang_c) * 15.15, base_z + 0.90))
+        p_mid_l = Vector((cx + math.cos(ang_c - 0.055) * 14.95, cy + math.sin(ang_c - 0.055) * 14.95, base_z + 5.8))
+        p_mid_r = Vector((cx + math.cos(ang_c + 0.055) * 14.95, cy + math.sin(ang_c + 0.055) * 14.95, base_z + 5.8))
+        p_top_l = Vector((cx + math.cos(ang_l) * 14.15, cy + math.sin(ang_l) * 14.15, base_z + 11.4))
+        p_top_r = Vector((cx + math.cos(ang_r) * 14.15, cy + math.sin(ang_r) * 14.15, base_z + 11.4))
+        g.tube([p_foot, p_mid_l, p_top_l], [0.28, 0.22, 0.19], 4, "MAT_ChampagneMetal")
+        g.tube([p_foot, p_mid_r, p_top_r], [0.28, 0.22, 0.19], 4, "MAT_ChampagneMetal")
+
+    # Iconic gently swelling tapered bullet core with FINE true-scale woven diagrid glazing!
     profile = [
-        (13.2, 9.4),
-        (14.5, total_h * 0.16),
-        (15.0, total_h * 0.28),
-        (14.4, total_h * 0.42),
-        (12.9, total_h * 0.56),
-        (10.6, total_h * 0.70),
-        (7.7,  total_h * 0.82),
-        (4.8,  total_h * 0.90),
-        (2.4,  total_h * 0.955),
+        (13.6, 11.4),
+        (14.7, total_h * 0.17),
+        (15.0, total_h * 0.29),
+        (14.3, total_h * 0.43),
+        (12.8, total_h * 0.56),
+        (10.5, total_h * 0.69),
+        (7.8,  total_h * 0.80),
+        (5.0,  total_h * 0.885),
+        (2.7,  total_h * 0.945),
     ]
     g.revolve_z(
         profile,
-        28,
+        n_ribs,
         "MAT_Chunsun",
         center=(cx, cy, base_z),
         cap_top=True,
         explicit_uv=True,
-        v_repeat=3.4,
+        u_repeat=3.4,
+        v_repeat=4.4,
     )
 
-    # 16 slender champagne-silver exterior vertical structural ribs curving gracefully
-    # inward above the top floor to form the signature hollow "bamboo-shoot petal crown"!
-    crown_tip_z = base_z + total_h + 7.5
-    for fi in range(16):
-        ang = fi * (2.0 * math.pi / 16.0)
+    # 2 subtle recessed mechanical/refuge collar bands breaking up the tall silhouette
+    for r_ref, z_ref in ((14.75, total_h * 0.34), (11.15, total_h * 0.66)):
+        g.revolve_z([(r_ref + 0.18, z_ref - 0.8), (r_ref + 0.18, z_ref + 0.8)], n_ribs, "MAT_DarkLouver", center=(cx, cy, base_z))
+        g.revolve_z([(r_ref + 0.36, z_ref - 1.0), (r_ref + 0.36, z_ref - 0.72)], n_ribs, "MAT_ChampagneMetal", center=(cx, cy, base_z))
+        g.revolve_z([(r_ref + 0.36, z_ref + 0.72), (r_ref + 0.36, z_ref + 1.0)], n_ribs, "MAT_ChampagneMetal", center=(cx, cy, base_z))
+
+    # Recessed illuminated sky-hall lantern core gleaming inside the hollow tapered petal crown!
+    g.revolve_z(
+        [(4.2, total_h * 0.89), (2.4, total_h * 0.95), (1.1, total_h + 2.2)],
+        20,
+        "MAT_SkyGlass",
+        center=(cx, cy, base_z),
+        cap_top=True,
+    )
+    g.revolve_z([(3.6, total_h * 0.90), (2.0, total_h * 0.955)], 16, "MAT_WarmLobby", center=(cx, cy, base_z))
+
+    # 28 sleek slender chamfered champagne-silver exterior fins converging into the hollow petal crown!
+    crown_tip_z = base_z + total_h + 9.2
+    for fi in range(n_ribs):
+        ang = fi * (2.0 * math.pi / n_ribs)
         ca, sa = math.cos(ang), math.sin(ang)
-        rib_pts = [Vector((cx + ca * (r + 0.28), cy + sa * (r + 0.28), base_z + hz)) for r, hz in profile]
-        # Extend fins into an open tapered sky-atrium spire ring
-        rib_pts.append(Vector((cx + ca * 1.45, cy + sa * 1.45, base_z + total_h + 1.8)))
-        rib_pts.append(Vector((cx + ca * 0.45, cy + sa * 0.45, crown_tip_z)))
-        g.tube(rib_pts, [0.34 if k < len(profile) else 0.20 for k in range(len(rib_pts))], 4, "MAT_Steel")
+        rib_pts = [Vector((cx + ca * (r + 0.22), cy + sa * (r + 0.22), base_z + hz)) for r, hz in profile]
+        rib_pts.append(Vector((cx + ca * 1.45, cy + sa * 1.45, base_z + total_h + 2.8)))
+        rib_pts.append(Vector((cx + ca * 0.34, cy + sa * 0.34, crown_tip_z)))
+        rads = [0.19 if k < 4 else (0.15 if k < len(profile) else 0.085) for k in range(len(rib_pts))]
+        g.tube(rib_pts, rads, 4, "MAT_ChampagneMetal", cap_start=False, cap_end=False)
 
-    # Subtle glowing horizontal sky-crown collar rings near apex
-    for rr, rz in ((7.85, total_h * 0.82), (4.95, total_h * 0.90), (2.55, total_h * 0.955)):
+    # Crisp thin champagne structural collar rings tying the upper open bamboo crown
+    for rr, rz in ((7.95, total_h * 0.80), (5.15, total_h * 0.885), (2.82, total_h * 0.945), (1.52, total_h + 2.6)):
         ring = [
-            Vector((cx + math.cos(2 * math.pi * i / 20) * rr, cy + math.sin(2 * math.pi * i / 20) * rr, base_z + rz))
-            for i in range(21)
+            Vector((cx + math.cos(2 * math.pi * i / 24) * rr, cy + math.sin(2 * math.pi * i / 24) * rr, base_z + rz))
+            for i in range(25)
         ]
-        g.tube(ring, 0.28, 4, "MAT_CyanAccent")
+        g.tube(ring, 0.16, 4, "MAT_ChampagneMetal")
 
-    # Slender pinnacle needle spire
-    g.tube([Vector((cx, cy, crown_tip_z - 1.2)), Vector((cx, cy, crown_tip_z + 11.5))], [0.42, 0.08], 6, "MAT_Steel")
-    g.sphere(Vector((cx, cy, crown_tip_z + 11.8)), 0.55, 0.55, 0.55, "MAT_CyanAccent", segs=7, rings=5)
+    # Clean slender bare brushed-steel lightning pinnacle spire (no cartoon ball!)
+    g.tube([Vector((cx, cy, crown_tip_z - 1.5)), Vector((cx, cy, crown_tip_z + 13.0))], [0.28, 0.05], 6, "MAT_Steel")
 
 
 def _add_spring_cocoon(g: pk.PbrGeo, cx: float, cy: float, base_z: float, pool_cx: float, pool_cy: float) -> None:
-    """Shenzhen Bay Sports Center (春茧): elongated sculpted white woven crescent shell
-    with dramatic open south-east cantilevered bay aperture showing interior bowl + connected
-    swimming hall wing & landscaped reflecting moat."""
-    # Wide stepped waterfront plaza spanning both arena & swimming hall
+    """Shenzhen Bay Sports Center (春茧): spike-free sculptural white woven-steel cocoon carapace
+    with the iconic south-facing cantilevered 'Gate of the Sea' (海之门) bay aperture, 4 inclined
+    Tree-of-Life Y-support columns, recessed double-height glazed concourse, visible interior
+    stadium bowl fascia, ceremonial waterfront stairs, and glazed link to the Swimming Hall."""
+    # Grand stepped granite waterfront plaza terrace (sits cleanly BELOW the front reflecting pool!)
     plaza_cx = (cx + pool_cx) * 0.5
     plaza_cy = (cy + pool_cy) * 0.5
-    g.beveled_box(
-        Vector((plaza_cx, plaza_cy, base_z + 0.35)),
-        (68.0, 34.0, 1.0),
-        "MAT_CityGround",
-        bevel=0.4,
-        rot_z=-0.04,
-        uv_scale=0.04,
-    )
-    # Shallow front reflecting moat framing the sports center from the north track straight
+    _add_chamfered_prism(g, Vector((plaza_cx, plaza_cy, base_z + 0.12)), 68.5, 34.5, 0.45, 3.2, "MAT_CityGround", rot_z=-0.03)
+    # Stepped granite podium apron under the main cocoon
+    g.revolve_z([(49.0, 0.55), (47.2, 1.35), (45.8, 1.95)], 32, "MAT_Limestone", center=(cx, cy, base_z), sx=1.00, sy=0.53, cap_top=True, uv_scale=0.06)
+
+    # Wide gleaming reflecting pool framing the south facade + limestone coping rim + 3 grand entry bridges!
     g.quad(
-        Vector((cx - 48.0, cy - 31.0, base_z + 0.65)),
-        Vector((cx + 42.0, cy - 31.0, base_z + 0.65)),
-        Vector((cx + 42.0, cy - 23.0, base_z + 0.65)),
-        Vector((cx - 48.0, cy - 23.0, base_z + 0.65)),
+        Vector((cx - 48.0, cy - 32.8, base_z + 0.72)),
+        Vector((cx + 44.0, cy - 32.8, base_z + 0.72)),
+        Vector((cx + 44.0, cy - 23.0, base_z + 0.72)),
+        Vector((cx - 48.0, cy - 23.0, base_z + 0.72)),
         "MAT_Lake",
     )
+    _box(g, Vector((cx - 2.0, cy - 33.1, base_z + 0.68)), (46.5, 0.35, 0.16), "MAT_Limestone")
+    _box(g, Vector((cx - 2.0, cy - 22.8, base_z + 0.68)), (46.5, 0.35, 0.16), "MAT_Limestone")
+    _box(g, Vector((cx - 48.3, cy - 27.9, base_z + 0.68)), (0.35, 5.2, 0.16), "MAT_Limestone")
+    _box(g, Vector((cx + 44.3, cy - 27.9, base_z + 0.68)), (0.35, 5.2, 0.16), "MAT_Limestone")
+    for b_ox in (-22.0, 0.0, 22.0):
+        _box(g, Vector((cx + b_ox, cy - 27.9, base_z + 0.90)), (4.6, 5.3, 0.22), "MAT_CityGround")
+        for sgn in (-4.4, 4.4):
+            _box(g, Vector((cx + b_ox + sgn, cy - 27.9, base_z + 1.48)), (0.06, 4.8, 0.42), "MAT_SkyGlass")
+            _box(g, Vector((cx + b_ox + sgn, cy - 27.9, base_z + 1.92)), (0.09, 4.9, 0.05), "MAT_Steel")
+    # Grand ceremonial granite entrance stairs ascending into 'Gate of the Sea' mouth!
+    for si in range(4):
+        _box(g, Vector((cx, cy - 22.2 + si * 1.15, base_z + 1.05 + si * 0.26)), (18.5 - si * 0.8, 1.1, 0.20), "MAT_Limestone")
 
-    # Subtle concrete podium apron & recessed glazed concourse wall (eliminates dark ground seam!)
-    g.revolve_z([(46.5, 0.9), (45.2, 2.0)], 28, "MAT_Concrete", center=(cx, cy, base_z), sx=1.00, sy=0.52, cap_top=True, uv_scale=0.06)
-    g.revolve_z([(44.6, 1.4), (44.6, 3.0)], 28, "MAT_GlassBlue", center=(cx, cy, base_z), sx=1.00, sy=0.52, cap_top=False, explicit_uv=True, v_repeat=0.22)
-    g.revolve_z([(44.4, 1.5), (44.4, 2.2)], 24, "MAT_WarmLobby", center=(cx, cy, base_z), sx=0.99, sy=0.51, cap_top=False)
-    g.revolve_z([(19.0, 2.05), (18.5, 2.10)], 20, "MAT_Grass", center=(cx, cy, base_z), cap_top=True, uv_scale=0.04)
+    # Recessed curved double-height glazed concourse curtain wall + bronze vertical fins + warm atrium!
+    g.revolve_z([(43.2, 1.8), (43.2, 8.8)], 32, "MAT_RetailPodium", center=(cx, cy, base_z), sx=1.00, sy=0.51, cap_top=False, explicit_uv=True, u_repeat=10.0, v_repeat=1.0)
+    g.revolve_z([(42.0, 2.0), (42.0, 8.4)], 28, "MAT_WarmLobby", center=(cx, cy, base_z), sx=0.99, sy=0.50, cap_top=False)
+    for mi in range(12):
+        ang_m = -math.pi * 0.92 + mi * (math.pi * 0.84 / 11.0)
+        mx = cx + math.cos(ang_m) * 43.45
+        my = cy + math.sin(ang_m) * (43.45 * 0.51)
+        _box(g, Vector((mx, my, base_z + 5.2)), (0.24, 0.24, 3.4), "MAT_BronzeMetal", rot_z=ang_m)
+    # Visible sunlit tiered interior stadium seating bowl rim peeking behind the cantilevered south mouth!
     g.revolve_z(
-        [(19.5, 2.10), (23.0, 4.4), (24.5, 6.4), (23.5, 6.6)],
+        [(33.5, 4.8), (36.8, 7.6), (39.5, 10.6), (38.0, 11.2)],
+        28,
+        "MAT_Limestone",
+        center=(cx, cy, base_z),
+        sx=0.96,
+        sy=0.49,
+        cap_top=False,
+    )
+    g.revolve_z(
+        [(31.5, 4.2), (34.8, 6.8), (37.2, 9.4)],
         24,
         "MAT_CoralAccent",
         center=(cx, cy, base_z),
+        sx=0.96,
+        sy=0.49,
         cap_top=False,
     )
 
-    # Elongated sleek silkworm-cocoon crescent shell with cantilevered SE opening!
-    rx, ry, h_shell = 51.0, 26.5, 19.5
-    rot = 0.05
+    # Spike-free continuous curved keel cocoon shell with soaring south 'Gate of the Sea' mouth!
+    rx, ry, h_shell = 52.5, 27.5, 21.0
+    rot = 0.04
     cr, sr = math.cos(rot), math.sin(rot)
-    u_segs, v_segs = 30, 12
+    u_segs, v_segs = 36, 12
 
     def _p(u_frac: float, v_frac: float) -> Vector:
         ang = u_frac * 2.0 * math.pi
         elev = v_frac * (math.pi * 0.5)
         cos_e = math.cos(elev)
         sin_e = math.sin(elev)
-        taper = 0.92 + 0.14 * math.sin(ang)
-        lx = math.cos(ang) * rx * (0.20 + 0.80 * cos_e) * taper
-        ly = math.sin(ang) * ry * (0.28 + 0.72 * cos_e)
-        crest = 1.0 - 0.12 * math.cos(ang)
-        # Graceful cantilevered bay window opening toward Talent Park without exposing interior hull
-        se_open = max(0.0, math.sin(ang + math.pi * 0.52))
-        lift_mouth = (1.0 - v_frac) * (se_open ** 3.6) * 2.4
-        lz = base_z + 1.8 + sin_e * h_shell * crest + lift_mouth
+        # Smooth continuous curved spine at v_frac=1.0 (ly -> 0.0 cleanly, ZERO pole pinch or hooks!)
+        lx = math.cos(ang) * rx * (0.54 + 0.46 * cos_e)
+        ly = math.sin(ang) * ry * cos_e
+        # Gentle organic dome swell + dramatic south-facing parabolic cantilevered bay opening ('海之门')
+        crest = 0.94 + 0.12 * (1.0 - math.cos(ang) * math.cos(ang))
+        south_open = max(0.0, -math.sin(ang + 0.08))
+        mouth_v = max(0.0, 1.0 - v_frac / 0.58)
+        lift_mouth = (mouth_v * mouth_v) * (south_open ** 2.6) * 8.6
+        lz = base_z + 2.0 + sin_e * h_shell * crest + lift_mouth
         return Vector((cx + lx * cr - ly * sr, cy + lx * sr + ly * cr, lz))
 
     grid = [[g.vert(_p(i / u_segs, j / v_segs)) for i in range(u_segs)] for j in range(v_segs + 1)]
     for j in range(v_segs):
         for i in range(u_segs):
             i2 = (i + 1) % u_segs
-            u0, u1 = (i / u_segs) * 4.5, ((i + 1) / u_segs) * 4.5
-            v0, v1 = (j / v_segs) * 1.8, ((j + 1) / v_segs) * 1.8
+            u0, u1 = (i / u_segs) * 6.5, ((i + 1) / u_segs) * 6.5
+            v0, v1 = (j / v_segs) * 2.6, ((j + 1) / v_segs) * 2.6
             g.face(
                 (grid[j][i], grid[j][i2], grid[j + 1][i2], grid[j + 1][i]),
                 "MAT_Cocoon",
                 [(u0, v0), (u1, v0), (u1, v1), (u0, v1)],
             )
-    # Crisp gleaming 3D structural white arch ribs hugging the cocoon contour
-    for ri in range(8):
-        uf = ri / 8.0
-        rib_pts = [_p(uf, vf / 10.0) + Vector((0, 0, 0.34)) for vf in range(11)]
-        g.tube(rib_pts, 0.34, 5, "MAT_Steel", cap_start=False, cap_end=False)
-    # Crisp edge trim framing the sweeping cantilevered bay-window aperture
-    rim_pts = [_p(i / u_segs, 0.0) for i in range(u_segs + 1)]
-    g.tube(rim_pts, 0.52, 6, "MAT_Steel")
-    g.tube([p + Vector((0, 0, 0.45)) for p in rim_pts], 0.24, 5, "MAT_CyanAccent")
 
-    # Connected Swimming Hall wing (`春茧游泳馆`) echoing the real OSM footprint west of the arena!
-    wrx, wry, wh = 26.0, 16.5, 11.2
-    wu_s, wv_s = 18, 8
+    # 7 continuous transverse white steel mega-arch ribs curving seamlessly from south rim over ridge to north rim!
+    for ri in range(7):
+        u_south = 0.57 + ri * (0.36 / 6.0)   # south flank (~205..335 deg)
+        u_north = 1.0 - u_south              # mirror north flank
+        arch_pts = [_p(u_south, vf / 8.0) + Vector((0, 0, 0.22)) for vf in range(9)]
+        arch_pts.extend([_p(u_north, vf / 8.0) + Vector((0, 0, 0.22)) for vf in range(7, -1, -1)])
+        g.tube(arch_pts, 0.30, 5, "MAT_Steel", cap_start=False, cap_end=False)
+
+    # 2 continuous circumferential steel ring purlins + sculpted thick canopy fascia rim
+    for vf_ring in (0.34, 0.66):
+        r_pts = [_p(i / u_segs, vf_ring) + Vector((0, 0, 0.18)) for i in range(u_segs + 1)]
+        g.tube(r_pts, 0.22, 4, "MAT_Steel")
+    rim_pts = [_p(i / u_segs, 0.0) for i in range(u_segs + 1)]
+    g.tube(rim_pts, 0.56, 6, "MAT_Steel")
+    g.tube([p + Vector((0, 0, -0.42)) for p in rim_pts], 0.22, 5, "MAT_WarmLobby")
+
+    # 4 Sculptural 'Tree of Life' inclined V/Y-branching white steel columns cradling the cantilevered south mouth!
+    for u_col in (0.66, 0.72, 0.78, 0.84):
+        p_rim = _p(u_col, 0.0)
+        p_base = Vector((p_rim.x, p_rim.y + 1.4, base_z + 1.85))
+        p_fork = p_base.lerp(p_rim, 0.52)
+        p_rim_l = _p(u_col - 0.025, 0.0)
+        p_rim_r = _p(u_col + 0.025, 0.0)
+        _box(g, Vector((p_base.x, p_base.y, base_z + 1.55)), (0.95, 0.95, 0.55), "MAT_Limestone")
+        g.tube([p_base, p_fork], [0.46, 0.36], 6, "MAT_Steel")
+        g.tube([p_fork, p_rim_l], [0.30, 0.24], 5, "MAT_Steel")
+        g.tube([p_fork, p_rim_r], [0.30, 0.24], 5, "MAT_Steel")
+
+    # Connected Swimming Hall wing (`春茧游泳馆`) + glazed architectural concourse link gallery!
+    wrx, wry, wh = 26.5, 17.0, 11.8
+    wu_s, wv_s = 22, 8
+
     def _pw(u_f: float, v_f: float) -> Vector:
         ang = u_f * 2.0 * math.pi
         elev = v_f * (math.pi * 0.5)
-        lx = math.cos(ang) * wrx * (0.25 + 0.75 * math.cos(elev))
-        ly = math.sin(ang) * wry * (0.30 + 0.70 * math.cos(elev))
-        lz = base_z + 1.2 + math.sin(elev) * wh * (0.95 + 0.12 * math.cos(ang))
+        cos_e = math.cos(elev)
+        lx = math.cos(ang) * wrx * (0.48 + 0.52 * cos_e)
+        ly = math.sin(ang) * wry * cos_e
+        south_w = max(0.0, -math.sin(ang))
+        mv = max(0.0, 1.0 - v_f / 0.55)
+        lz = base_z + 1.8 + math.sin(elev) * wh + (mv * mv) * (south_w ** 2.6) * 3.8
         return Vector((pool_cx + lx, pool_cy + ly, lz))
+
+    g.revolve_z([(24.2, 1.2), (24.2, 5.4)], 22, "MAT_RetailPodium", center=(pool_cx, pool_cy, base_z), sx=1.0, sy=0.60, explicit_uv=True, u_repeat=6.0, v_repeat=1.0)
     wgrid = [[g.vert(_pw(i / wu_s, j / wv_s)) for i in range(wu_s)] for j in range(wv_s + 1)]
     for j in range(wv_s):
         for i in range(wu_s):
@@ -1153,16 +1379,27 @@ def _add_spring_cocoon(g: pk.PbrGeo, cx: float, cy: float, base_z: float, pool_c
             g.face(
                 (wgrid[j][i], wgrid[j][i2], wgrid[j + 1][i2], wgrid[j + 1][i]),
                 "MAT_Cocoon",
-                [((i / wu_s) * 2.4, (j / wv_s) * 1.1), (((i + 1) / wu_s) * 2.4, (j / wv_s) * 1.1),
-                 (((i + 1) / wu_s) * 2.4, ((j + 1) / wv_s) * 1.1), ((i / wu_s) * 2.4, ((j + 1) / wv_s) * 1.1)],
+                [((i / wu_s) * 3.6, (j / wv_s) * 1.5), (((i + 1) / wu_s) * 3.6, (j / wv_s) * 1.5),
+                 (((i + 1) / wu_s) * 3.6, ((j + 1) / wv_s) * 1.5), ((i / wu_s) * 3.6, ((j + 1) / wv_s) * 1.5)],
             )
-    for ri in range(6):
-        uf = ri / 6.0
-        g.tube([_pw(uf, vf / 8.0) + Vector((0, 0, 0.3)) for vf in range(9)], 0.36, 4, "MAT_Steel")
+    for ri in range(4):
+        us = 0.60 + ri * (0.30 / 3.0)
+        un = 1.0 - us
+        wpts = [_pw(us, vf / 6.0) + Vector((0, 0, 0.18)) for vf in range(7)] + [_pw(un, vf / 6.0) + Vector((0, 0, 0.18)) for vf in range(5, -1, -1)]
+        g.tube(wpts, 0.24, 4, "MAT_Steel", cap_start=False, cap_end=False)
+    g.tube([_pw(i / wu_s, 0.0) for i in range(wu_s + 1)], 0.38, 5, "MAT_Steel")
+
+    # Glazed link concourse gallery physically connecting Swimming Hall to Main Arena
+    link_c = Vector(((cx - 38.0 + pool_cx + 18.0) * 0.5, (cy + pool_cy) * 0.5, base_z + 4.4))
+    _box(g, link_c, (9.5, 6.2, 2.8), "MAT_SkyGlass")
+    _box(g, link_c + Vector((0, 0, 2.95)), (10.2, 6.8, 0.34), "MAT_Steel")
+    _box(g, link_c + Vector((0, 0, -2.55)), (10.0, 6.6, 0.25), "MAT_WarmLobby")
 
 
 def _add_starlight_bridge(g: pk.PbrGeo, p0: tuple[float, float], p1: tuple[float, float]) -> None:
-    """Shore-to-shore arched white pedestrian Starlight Bridge spanning Talent Park inner lake."""
+    """Contemporary Shenzhen Talent Park Starlight Bridge: twin structural white steel arch ribs
+    with vertical suspender rods, continuous dark-glass balustrades & teak handrail, cantilevered
+    mid-span scenic viewing balconies, and sculpted tapered architectural V-wing piers."""
     a = Vector((p0[0], p0[1], SEA_LEVEL + 1.82))
     b = Vector((p1[0], p1[1], SEA_LEVEL + 1.82))
     delta = b - a
@@ -1170,85 +1407,162 @@ def _add_starlight_bridge(g: pk.PbrGeo, p0: tuple[float, float], p1: tuple[float
     if length < 8.0:
         return
     fwd = delta.normalized()
-    # true geometric right = fwd × +Z = (fwd.y, -fwd.x, 0) so deck quads face +Z!
     right = Vector((fwd.y, -fwd.x, 0.0)).normalized()
-    segs = 22
-    hw = 3.4
-    deck_l, deck_r = [], []
+    yaw = math.atan2(fwd.y, fwd.x)
+    segs = 24
+    hw = 3.55
+    deck_l, deck_r, arch_l, arch_r = [], [], [], []
     for i in range(segs + 1):
         t = i / segs
-        arch = math.sin(t * math.pi) * 4.8
+        arch = math.sin(t * math.pi) * 4.9
         center = a + fwd * (t * length) + Vector((0.0, 0.0, arch))
         deck_l.append(center - right * hw)
         deck_r.append(center + right * hw)
+        # Graceful structural steel arch rib soaring cleanly above the middle span!
+        rib_lift = max(0.0, math.sin(t * math.pi)) ** 1.35 * 6.2
+        arch_l.append(center - right * (hw + 0.35) + Vector((0, 0, rib_lift - 0.55)))
+        arch_r.append(center + right * (hw + 0.35) + Vector((0, 0, rib_lift - 0.55)))
+
     for i in range(segs):
-        # CCW from above (+Z): r[i] -> r[i+1] -> l[i+1] -> l[i]
+        # Teak boardwalk center + light granite edge coping strips (+Z CCW)
         g.quad(deck_r[i], deck_r[i + 1], deck_l[i + 1], deck_l[i], "MAT_Wood", [(0, 0), (1.4, 0), (1.4, 0.7), (0, 0.7)])
-        drop = Vector((0, 0, -0.82))
+        drop = Vector((0, 0, -0.78))
         g.quad(deck_l[i] + drop, deck_l[i], deck_l[i + 1], deck_l[i + 1] + drop, "MAT_Steel")
         g.quad(deck_r[i + 1] + drop, deck_r[i + 1], deck_r[i], deck_r[i] + drop, "MAT_Steel")
-        g.quad(deck_l[i] + drop, deck_l[i + 1] + drop, deck_r[i + 1] + drop, deck_r[i] + drop, "MAT_Concrete")
-    # Flared stone bridgehead plazas firmly anchoring BOTH shores!
+        g.quad(deck_l[i] + drop, deck_l[i + 1] + drop, deck_r[i + 1] + drop, deck_r[i] + drop, "MAT_BridgeConcrete")
+        # Continuous reflective glass balustrade panels on BOTH sides!
+        gh0, gh1 = Vector((0, 0, 0.14)), Vector((0, 0, 1.04))
+        g.quad(deck_l[i] + gh0, deck_l[i + 1] + gh0, deck_l[i + 1] + gh1, deck_l[i] + gh1, "MAT_SkyGlass")
+        g.quad(deck_r[i + 1] + gh0, deck_r[i] + gh0, deck_r[i] + gh1, deck_r[i + 1] + gh1, "MAT_SkyGlass")
+
+    # Twin sweeping structural white steel arch ribs + overhead tie struts + suspender cables!
+    g.tube(arch_l, 0.24, 6, "MAT_Steel")
+    g.tube(arch_r, 0.24, 6, "MAT_Steel")
+    for hi in range(4, segs - 3, 2):
+        g.tube([deck_l[hi], arch_l[hi]], 0.055, 4, "MAT_Cable")
+        g.tube([deck_r[hi], arch_r[hi]], 0.055, 4, "MAT_Cable")
+    for ti in (8, 12, 16):
+        g.tube([arch_l[ti], arch_r[ti]], 0.16, 5, "MAT_Steel")
+
+    # Warm teak handrail & brushed-steel stanchion posts
+    g.tube([p + Vector((0, 0, 1.10)) for p in deck_l], 0.075, 4, "MAT_Wood")
+    g.tube([p + Vector((0, 0, 1.10)) for p in deck_r], 0.075, 4, "MAT_Wood")
+    for i in range(0, segs + 1, 2):
+        for side_pts in (deck_l, deck_r):
+            _box(g, side_pts[i] + Vector((0, 0, 0.56)), (0.045, 0.045, 0.56), "MAT_Anthracite", rot_z=yaw)
+
+    # Cantilevered mid-span curved viewing overlook balconies on both sides of the crest!
+    mid_c = (deck_l[segs // 2] + deck_r[segs // 2]) * 0.5
+    for sgn in (-1.0, 1.0):
+        bal_c = mid_c + right * (sgn * (hw + 1.35)) + Vector((0, 0, -0.18))
+        _add_chamfered_prism(g, bal_c, 3.4, 1.45, 0.24, 0.75, "MAT_Wood", rot_z=yaw)
+        _box(g, bal_c + right * (sgn * 1.32) + Vector((0, 0, 0.68)), (2.7, 0.05, 0.46), "MAT_SkyGlass", rot_z=yaw)
+        _box(g, bal_c + right * (sgn * 1.32) + Vector((0, 0, 1.16)), (2.8, 0.08, 0.05), "MAT_Wood", rot_z=yaw)
+        # Bench seated cleanly inside overlook facing out toward the lake (never clips rail!)
+        _add_coastal_bench(g, bal_c - right * (sgn * 0.22) + Vector((0, 0, 0.24)), yaw + (-math.pi * 0.5 if sgn > 0 else math.pi * 0.5))
+
+    # Crisp granite bridgehead abutments anchoring BOTH shores
     for end_pt in (a, b):
-        g.beveled_box(Vector((end_pt.x, end_pt.y, SEA_LEVEL + 1.6)), (5.6, 5.2, 0.85), "MAT_CityGround", bevel=0.25)
-    # Sleek arch ribs + glass/cyan parapet trim + starlight lantern masts
-    g.tube([p + Vector((0, 0, 1.08)) for p in deck_l], 0.14, 5, "MAT_Steel")
-    g.tube([p + Vector((0, 0, 1.08)) for p in deck_r], 0.14, 5, "MAT_Steel")
-    g.tube([p + Vector((0, 0, 0.58)) for p in deck_l], 0.09, 4, "MAT_CyanAccent")
-    g.tube([p + Vector((0, 0, 0.58)) for p in deck_r], 0.09, 4, "MAT_CyanAccent")
-    for i in range(2, segs - 1, 3):
+        _add_chamfered_prism(g, Vector((end_pt.x, end_pt.y, SEA_LEVEL + 1.55)), 5.8, 5.2, 0.78, 0.9, "MAT_CityGround", rot_z=yaw)
+
+    # Sleek angled modern architectural LED light standards along the deck edge
+    for i in range(3, segs - 2, 4):
         for side_pts, sgn in ((deck_l, -1.0), (deck_r, 1.0)):
             base = side_pts[i]
-            top = base + right * (sgn * 1.15) + Vector((0, 0, 5.4))
-            g.tube([base, top], [0.18, 0.09], 5, "MAT_Steel")
-            g.sphere(top, 0.30, 0.30, 0.30, "MAT_WarmBulb", segs=6, rings=4)
-    for frac in (0.30, 0.70):
-        cp = a + fwd * (frac * length) + Vector((0, 0, math.sin(frac * math.pi) * 4.8 - 0.6))
-        g.beveled_box(Vector((cp.x, cp.y, (cp.z + SEA_LEVEL - 1.5) * 0.5)), (2.2, 2.2, abs(cp.z - SEA_LEVEL + 1.5) * 0.5), "MAT_Concrete", bevel=0.25)
+            elbow = base + right * (sgn * 0.45) + Vector((0, 0, 3.8))
+            tip = base - right * (sgn * 0.40) + Vector((0, 0, 4.35))
+            g.tube([base, elbow, tip], [0.09, 0.065, 0.045], 4, "MAT_Anthracite")
+            _box(g, tip + Vector((0, 0, -0.05)), (0.28, 0.11, 0.03), "MAT_WarmBulb", rot_z=yaw)
+
+    # Sculpted tapered architectural V-wing concrete piers with chamfered cutwaters (NO dark cubes!)
+    for frac in (0.28, 0.72):
+        cp = a + fwd * (frac * length) + Vector((0, 0, math.sin(frac * math.pi) * 4.9 - 0.75))
+        h_p = cp.z - (SEA_LEVEL - 1.5)
+        _add_chamfered_prism(g, Vector((cp.x, cp.y, (SEA_LEVEL - 1.5) + h_p * 0.5)), 1.35, 3.25, h_p * 0.5, 0.55, "MAT_BridgeConcrete", rot_z=yaw, taper_top=1.18)
+        _add_chamfered_prism(g, Vector((cp.x, cp.y, SEA_LEVEL + 0.15)), 1.85, 3.85, 0.55, 0.75, "MAT_Limestone", rot_z=yaw)
 
 
 def _add_talent_pavilion_on_peninsula(g: pk.PbrGeo, bank_xy: tuple[float, float], pav_xy: tuple[float, float]) -> None:
-    """Scenic octagonal waterfront pavilion seated on a stone terrace islet linked by a timber jetty."""
+    """Modern Lingnan Double-Eave Waterfront Tea Pavilion seated on a stepped granite terrace islet:
+    glazed octagonal tea-house core w/ warm lantern glow, bronze mullions & louver screens,
+    broad lower cantilevered roof w/ warm teak timber soffit, illuminated clerestory band,
+    flared upper hip roof w/ bronze ridge ribs, and glass-balustrade timber boardwalk jetty."""
     px, py = pav_xy
     bx, by = bank_xy
     bz = SEA_LEVEL + 1.88
-    # Stone island base reaching firmly down to lakebed
-    g.revolve_z([(9.5, -1.8), (8.8, 0.25), (8.2, 0.35)], 12, "MAT_Concrete", center=(px, py, bz), cap_top=True, uv_scale=0.10)
-    g.revolve_z([(8.0, 0.36), (7.6, 0.42)], 12, "MAT_CityGround", center=(px, py, bz), cap_top=True, uv_scale=0.08)
-    # Timber boardwalk jetty cleanly connecting pavilion terrace to the east Talent Park bank
-    a = Vector((bx, by, bz + 0.30))
-    b = Vector((px, py, bz + 0.30))
+    # Stepped granite & limestone terrace islet reaching down to lakebed + low seating perimeter curb
+    g.revolve_z([(10.2, -1.8), (9.4, 0.25), (8.9, 0.40)], 12, "MAT_Concrete", center=(px, py, bz), cap_top=True, uv_scale=0.10)
+    g.revolve_z([(8.7, 0.42), (8.3, 0.54)], 12, "MAT_CityGround", center=(px, py, bz), cap_top=True, uv_scale=0.08)
+    g.revolve_z([(8.45, 0.54), (8.45, 0.92), (7.95, 0.92), (7.95, 0.54)], 12, "MAT_Limestone", center=(px, py, bz), cap_top=False, uv_scale=0.12)
+
+    # Timber boardwalk jetty with reflective glass balustrades & bronze posts linking to east bank
+    a = Vector((bx, by, bz + 0.36))
+    b = Vector((px, py, bz + 0.36))
     dv = b - a
     ln = dv.length
     if ln > 2.0:
         fw = dv.normalized()
         rh = Vector((fw.y, -fw.x, 0.0)).normalized()
-        hw = 2.1
+        hw = 2.2
         g.quad(a + rh * hw, b + rh * hw, b - rh * hw, a - rh * hw, "MAT_Wood", [(0, 0), (ln * 0.2, 0), (ln * 0.2, 1.0), (0, 1.0)])
-        g.quad(a - rh * hw, b - rh * hw, b - rh * hw + Vector((0, 0, -0.5)), a - rh * hw + Vector((0, 0, -0.5)), "MAT_Steel")
-        g.quad(b + rh * hw, a + rh * hw, a + rh * hw + Vector((0, 0, -0.5)), b + rh * hw + Vector((0, 0, -0.5)), "MAT_Steel")
-        g.tube([a - rh * hw + Vector((0, 0, 0.92)), b - rh * hw + Vector((0, 0, 0.92))], 0.09, 4, "MAT_Steel")
-        g.tube([a + rh * hw + Vector((0, 0, 0.92)), b + rh * hw + Vector((0, 0, 0.92))], 0.09, 4, "MAT_Steel")
-    # Graceful modern coastal pavilion canopy (octagonal flared turquoise-accented roof)
+        g.quad(a - rh * hw, b - rh * hw, b - rh * hw + Vector((0, 0, -0.52)), a - rh * hw + Vector((0, 0, -0.52)), "MAT_BronzeMetal")
+        g.quad(b + rh * hw, a + rh * hw, a + rh * hw + Vector((0, 0, -0.52)), b + rh * hw + Vector((0, 0, -0.52)), "MAT_BronzeMetal")
+        # Glass balustrade panels + warm teak top rail
+        gh0, gh1 = Vector((0, 0, 0.12)), Vector((0, 0, 0.92))
+        g.quad(a - rh * hw + gh0, b - rh * hw + gh0, b - rh * hw + gh1, a - rh * hw + gh1, "MAT_SkyGlass")
+        g.quad(b + rh * hw + gh0, a + rh * hw + gh0, a + rh * hw + gh1, b + rh * hw + gh1, "MAT_SkyGlass")
+        g.tube([a - rh * hw + Vector((0, 0, 0.96)), b - rh * hw + Vector((0, 0, 0.96))], 0.065, 4, "MAT_Wood")
+        g.tube([a + rh * hw + Vector((0, 0, 0.96)), b + rh * hw + Vector((0, 0, 0.96))], 0.065, 4, "MAT_Wood")
+
+    # Recessed octagonal luxury glass-and-limestone tea-house core + bronze colonnade & wood louver screens!
+    g.revolve_z([(4.85, 0.54), (4.85, 4.65)], 8, "MAT_RetailPodium", center=(px, py, bz), cap_top=False, explicit_uv=True, u_repeat=4.0, v_repeat=1.0)
     for pi in range(8):
         pa = pi * (2.0 * math.pi / 8.0)
-        cb = Vector((px + math.cos(pa) * 5.2, py + math.sin(pa) * 5.2, bz + 0.4))
-        g.tube([cb, cb + Vector((0, 0, 4.6))], 0.22, 5, "MAT_Steel")
-    g.revolve_z([(7.8, 5.0), (5.0, 6.4), (1.8, 7.6), (0.3, 8.6)], 8, "MAT_Steel", center=(px, py, bz), cap_bottom=True)
-    g.revolve_z([(7.95, 4.92), (7.55, 5.18)], 8, "MAT_CyanAccent", center=(px, py, bz), cap_bottom=False)
-    g.sphere(Vector((px, py, bz + 8.85)), 0.45, 0.45, 0.45, "MAT_GoldAccent", segs=6, rings=4)
+        ca, sa = math.cos(pa), math.sin(pa)
+        # Outer freestanding colonnade columns supporting the wide lower shade eave
+        cb = Vector((px + ca * 6.05, py + sa * 6.05, bz + 0.52))
+        g.tube([cb, cb + Vector((0, 0, 4.35))], [0.22, 0.17], 5, "MAT_BronzeMetal")
+        # Inner glass-wall bronze mullion posts + subtle vertical architectural wood louver screen on alternating bays
+        cm = Vector((px + ca * 4.92, py + sa * 4.92, bz + 2.60))
+        _box(g, cm, (0.12, 0.12, 2.08), "MAT_BronzeMetal", rot_z=pa)
+        if pi % 2 == 0:
+            pa_mid = pa + math.pi / 8.0
+            for li in (-0.85, 0.0, 0.85):
+                lp = Vector((px + math.cos(pa_mid) * 5.08 - math.sin(pa_mid) * li, py + math.sin(pa_mid) * 5.08 + math.cos(pa_mid) * li, bz + 2.60))
+                _box(g, lp, (0.06, 0.18, 2.02), "MAT_Wood", rot_z=pa_mid)
+
+    # Tier 1: Broad cantilevered lower overhanging eave w/ visible warm-teak timber soffit & bronze fascia!
+    g.revolve_z([(8.55, 4.78), (4.45, 5.20)], 8, "MAT_Wood", center=(px, py, bz), cap_bottom=False, cap_top=False)
+    g.revolve_z([(8.65, 4.76), (8.65, 5.02), (8.35, 5.14)], 8, "MAT_BronzeMetal", center=(px, py, bz), cap_top=False)
+    g.revolve_z([(8.45, 5.12), (4.65, 6.22)], 8, "MAT_Anthracite", center=(px, py, bz), cap_top=True)
+
+    # Warm illuminated clerestory lantern tier framed by crisp bronze mullions!
+    g.revolve_z([(4.42, 6.15), (4.42, 7.25)], 8, "MAT_WarmLobby", center=(px, py, bz), cap_top=False)
+    for pi in range(16):
+        pa = pi * (2.0 * math.pi / 16.0)
+        _box(g, Vector((px + math.cos(pa) * 4.52, py + math.sin(pa) * 4.52, bz + 6.70)), (0.08, 0.10, 0.56), "MAT_BronzeMetal", rot_z=pa)
+
+    # Tier 2: Sleek flared upper cantilevered Lingnan hip roof w/ bronze ridge ribs & slender architectural finial!
+    g.revolve_z([(6.15, 7.22), (3.85, 7.45)], 8, "MAT_Wood", center=(px, py, bz), cap_bottom=False)
+    g.revolve_z([(6.22, 7.20), (6.22, 7.42)], 8, "MAT_BronzeMetal", center=(px, py, bz), cap_top=False)
+    g.revolve_z([(6.15, 7.40), (3.85, 8.45), (1.35, 9.35), (0.18, 9.85)], 8, "MAT_Anthracite", center=(px, py, bz), cap_top=True)
+    for pi in range(8):
+        pa = pi * (2.0 * math.pi / 8.0)
+        ca, sa = math.cos(pa), math.sin(pa)
+        g.tube([Vector((px + ca * 6.25, py + sa * 6.25, bz + 7.42)), Vector((px + ca * 0.18, py + sa * 0.18, bz + 9.90))], [0.11, 0.06], 4, "MAT_BronzeMetal")
+    g.tube([Vector((px, py, bz + 9.75)), Vector((px, py, bz + 10.95))], [0.14, 0.03], 5, "MAT_ChampagneMetal")
 
 
 def _add_shenzhen_bay_bridge(g: pk.PbrGeo) -> None:
     """Iconic sweeping curved Shenzhen Bay Highway Bridge arcing SSE across the open bay
-    toward Hong Kong: recessed concrete box girder, flared pier caps, boat-fender caissons,
-    highway lighting masts, twin tilted white A-frame pylons, and cruising sedans."""
+    toward Hong Kong: recessed concrete box girder, sleek chamfered hammerhead T-piers,
+    sculpted faceted tapering concrete A-frame cable-stayed pylons, dense 14-pair harp-fan
+    stay cables per pylon, highway lighting masts, and cruising EV sedans."""
     segs = 38
     hw = 9.5
-    hw_girder = hw - 1.45  # Recessed soffit casts crisp architectural overhang shadow!
+    hw_girder = hw - 1.45
 
     def _bridge_pt(t: float) -> Vector:
-        # Grounded cleanly on Nanshan Dongbin coastal embankment (-232,-246) -> arched span -> HK shore (615,-568)
         u = 1.0 - t
         p0 = Vector((-232.0, -246.0, 0.0))
         p1 = Vector((180.0, -346.0, 0.0))
@@ -1277,10 +1591,8 @@ def _add_shenzhen_bay_bridge(g: pk.PbrGeo) -> None:
         bl, br = b - rb * hw, b + rb * hw
         # Top asphalt carriageway (+Z CCW)
         g.quad(ar, br, bl, al, "MAT_Road", [(0, 0), (0.65, 0), (0.65, 1.4), (0, 1.4)])
-        # Crisp dashed highway center divider line
         if i % 2 == 0:
             g.quad(a + ra * 0.14 + Vector((0, 0, 0.05)), b + rb * 0.14 + Vector((0, 0, 0.05)), b - rb * 0.14 + Vector((0, 0, 0.05)), a - ra * 0.14 + Vector((0, 0, 0.05)), "MAT_LineWhite")
-        # Continuous sunlit prestressed-concrete overhang fascia + recessed box-girder soffit
         par_in_a, par_in_b = ra * 0.42, rb * 0.42
         g.quad(al + slab_drop, al + par_h, bl + par_h, bl + slab_drop, "MAT_BridgeConcrete")
         g.quad(al + par_in_a, bl + par_in_b, bl + par_in_b + par_h, al + par_in_a + par_h, "MAT_BridgeConcrete")
@@ -1295,86 +1607,71 @@ def _add_shenzhen_bay_bridge(g: pk.PbrGeo) -> None:
         g.quad(agr + girder_drop, bgr + girder_drop, br + slab_drop, ar + slab_drop, "MAT_BridgeConcrete")
         g.quad(agl + girder_drop, bgl + girder_drop, bgr + girder_drop, agr + girder_drop, "MAT_BridgeConcrete")
 
-        # Slender highway streetlamp poles along both parapets for crisp realistic scale
         if i % 3 == 1 and 2 <= i <= segs - 2:
             for side_pt, sgn in ((al, -1.0), (ar, 1.0)):
                 inward = -sgn * ra
                 g.tube([side_pt + par_h, side_pt + par_h + Vector((0, 0, 4.4)), side_pt + par_h + inward * 1.1 + Vector((0, 0, 4.8))], [0.09, 0.06, 0.04], 4, "MAT_Anthracite")
 
-        # Piers w/ flared concrete pier caps (盖梁) & boat-fender caissons; solid abutments at BOTH ends!
+        # Crisp chamfered concrete abutments & sleek tapered hammerhead T-piers (10x leaner & sharper!)
         if i == 0 or i == segs - 1:
             end_i = 0 if i == 0 else segs
             ep = pts_c[end_i]
             yaw_e = math.atan2(f_vecs[end_i].y, f_vecs[end_i].x)
             h_ab = max(2.8, ep.z - (SEA_LEVEL - 2.2))
-            g.beveled_box(
-                Vector((ep.x, ep.y, (SEA_LEVEL - 2.2) + h_ab * 0.5)),
-                (4.8, hw + 1.4, h_ab * 0.5),
-                "MAT_BridgeConcrete",
-                bevel=0.22,
-                rot_z=yaw_e,
-            )
-            # Wing-wall coastal ramp embankment connecting west abutment seamlessly into Nanshan ground
+            _add_chamfered_prism(g, Vector((ep.x, ep.y, (SEA_LEVEL - 2.2) + h_ab * 0.5)), 4.8, hw + 1.4, h_ab * 0.5, 0.65, "MAT_BridgeConcrete", rot_z=yaw_e)
             if i == 0:
                 back_pt = ep - f_vecs[0] * 14.0
-                g.beveled_box(
-                    Vector((back_pt.x, back_pt.y, SEA_LEVEL + 0.35)),
-                    (12.5, hw + 1.8, 2.35),
-                    "MAT_Concrete",
-                    bevel=0.28,
-                    rot_z=yaw_e,
-                )
+                _add_chamfered_prism(g, Vector((back_pt.x, back_pt.y, SEA_LEVEL + 0.35)), 12.5, hw + 1.8, 2.35, 0.75, "MAT_Concrete", rot_z=yaw_e)
         if i % 3 == 0 and 0 < i < segs:
             yaw_p = math.atan2(f_vecs[i].y, f_vecs[i].x)
             cap_z = a.z - 2.95
-            g.beveled_box(Vector((a.x, a.y, cap_z)), (1.15, hw_girder + 0.55, 0.72), "MAT_BridgeConcrete", bevel=0.18, rot_z=yaw_p)
+            _add_chamfered_prism(g, Vector((a.x, a.y, cap_z)), 1.20, hw_girder + 0.65, 0.72, 0.35, "MAT_BridgeConcrete", rot_z=yaw_p, taper_top=1.06)
             for sgn in (-0.54, 0.54):
                 pp = a + ra * (sgn * hw)
                 h_pier = cap_z - 0.5 - (SEA_LEVEL - 1.6)
-                g.beveled_box(
-                    Vector((pp.x, pp.y, (SEA_LEVEL - 1.6) + h_pier * 0.5)),
-                    (1.05, 1.45, h_pier * 0.5),
-                    "MAT_BridgeConcrete",
-                    bevel=0.16,
-                    rot_z=yaw_p,
-                )
-                # Water-level caisson fender plinth
-                g.beveled_box(
-                    Vector((pp.x, pp.y, SEA_LEVEL + 0.35)),
-                    (1.55, 1.95, 0.75),
-                    "MAT_BridgeConcrete",
-                    bevel=0.22,
-                    rot_z=yaw_p,
-                )
+                _add_chamfered_prism(g, Vector((pp.x, pp.y, (SEA_LEVEL - 1.6) + h_pier * 0.5)), 1.05, 1.48, h_pier * 0.5, 0.34, "MAT_BridgeConcrete", rot_z=yaw_p, taper_top=0.88)
+                _add_chamfered_prism(g, Vector((pp.x, pp.y, SEA_LEVEL + 0.35)), 1.68, 2.10, 0.75, 0.62, "MAT_BridgeConcrete", rot_z=yaw_p)
 
-    # Twin iconic tilted white A-frame cable-stayed pylons (every cable snaps EXACTLY onto pylon leg!)
+    # Twin sculpted faceted tapering concrete A-frame cable-stayed pylons + 14 pairs dense stay cables!
     for idx_frac, tilt_sign in ((0.34, -1.0), (0.62, 1.0)):
         idx = int(segs * idx_frac)
         base = pts_c[idx]
         fwd = f_vecs[idx]
         right = r_vecs[idx]
-        tower_h = 72.0
-        tilt_vec = fwd * (tilt_sign * 8.5)
+        yaw_pyl = math.atan2(fwd.y, fwd.x)
+        tower_h = 74.0
+        tilt_vec = fwd * (tilt_sign * 9.5)
         p_top = base + tilt_vec + Vector((0, 0, tower_h))
         for sgn in (-1.0, 1.0):
-            caisson = base + right * (sgn * (hw + 3.0)) + Vector((0, 0, SEA_LEVEL - base.z - 1.5))
-            waist = base + right * (sgn * (hw + 1.4)) + tilt_vec * 0.25 + Vector((0, 0, 18.0))
-            g.tube([caisson, waist, p_top], [3.0, 2.2, 1.35], 8, "MAT_Steel")
-            g.beveled_box(Vector((caisson.x, caisson.y, SEA_LEVEL + 0.7)), (3.8, 4.4, 1.4), "MAT_Concrete", bevel=0.35)
-        g.tube([base - right * (hw + 2.0) + Vector((0, 0, 18.0)), base + right * (hw + 2.0) + Vector((0, 0, 18.0))], 1.15, 6, "MAT_Steel")
-        g.sphere(p_top + Vector((0, 0, 0.7)), 1.4, 1.4, 1.6, "MAT_CyanAccent", segs=8, rings=5)
+            caisson = base + right * (sgn * (hw + 3.1)) + Vector((0, 0, SEA_LEVEL - base.z - 1.5))
+            lower_w = base + right * (sgn * (hw + 2.3)) + tilt_vec * 0.08 + Vector((0, 0, 2.0))
+            waist = base + right * (sgn * (hw + 1.45)) + tilt_vec * 0.28 + Vector((0, 0, 21.0))
+            upper_t = p_top + right * (sgn * 0.75) + Vector((0, 0, -4.0))
+            # Crisp 4-sided faceted architectural concrete pylon leg (not a skinny round pipe!)
+            g.tube([caisson, lower_w, waist, upper_t, p_top], [2.95, 2.65, 2.25, 1.55, 1.25], 4, "MAT_BridgeConcrete")
+            _add_chamfered_prism(g, Vector((caisson.x, caisson.y, SEA_LEVEL + 0.75)), 4.0, 4.6, 1.45, 1.15, "MAT_BridgeConcrete", rot_z=yaw_pyl)
+        # Dual architectural structural cross-beams (deck support strut + upper waist tie beam) + crown cap!
+        _add_chamfered_prism(g, base + tilt_vec * 0.08 + Vector((0, 0, -2.2)), 1.65, hw + 2.6, 1.15, 0.35, "MAT_BridgeConcrete", rot_z=yaw_pyl)
+        _add_chamfered_prism(g, base + tilt_vec * 0.28 + Vector((0, 0, 21.0)), 1.45, hw + 1.8, 1.25, 0.35, "MAT_Steel", rot_z=yaw_pyl)
+        _add_chamfered_prism(g, base + tilt_vec * 0.68 + Vector((0, 0, 49.0)), 1.15, (hw + 1.0) * 0.52, 0.95, 0.28, "MAT_Steel", rot_z=yaw_pyl)
+        _add_chamfered_prism(g, p_top + Vector((0, 0, 1.2)), 1.65, 1.85, 1.35, 0.45, "MAT_Steel", rot_z=yaw_pyl, taper_top=0.55)
+        g.tube([p_top + Vector((0, 0, 2.4)), p_top + Vector((0, 0, 8.2))], [0.22, 0.05], 4, "MAT_Steel")
 
-        for c_off in (-8, -6, -4, -2, 2, 4, 6, 8):
-            ci = max(0, min(segs, idx + c_off))
-            frac = abs(c_off) / 8.0
-            sgn = -1.0 if c_off < 0 else 1.0
-            waist = base + right * (sgn * (hw + 1.4)) + tilt_vec * 0.25 + Vector((0, 0, 18.0))
-            t_leg = 0.24 + 0.70 * frac
-            anchor_tower = waist.lerp(p_top, t_leg)
-            anchor_deck = pts_c[ci] + right * (sgn * (hw - 0.6)) + Vector((0, 0, 0.9))
-            g.tube([anchor_deck, anchor_tower], 0.22, 4, "MAT_Cable")
+        # Dense 14-pair (28 cables per pylon!) harp-fan stay cables anchored symmetrically along the upper pylon!
+        for k_c in range(1, 8):
+            frac = k_c / 7.0
+            for dir_sgn in (-1.0, 1.0):
+                t_deck = max(0.03, min(0.97, idx_frac + dir_sgn * (0.024 + frac * 0.195)))
+                deck_pt = _bridge_pt(t_deck)
+                i_near = min(segs, max(0, int(round(t_deck * segs))))
+                rh_d = r_vecs[i_near]
+                for side_sgn in (-1.0, 1.0):
+                    waist = base + right * (side_sgn * (hw + 1.45)) + tilt_vec * 0.28 + Vector((0, 0, 21.0))
+                    anchor_tower = waist.lerp(p_top, 0.26 + 0.68 * frac)
+                    anchor_deck = deck_pt + rh_d * (side_sgn * (hw - 0.55)) + Vector((0, 0, 0.95))
+                    g.tube([anchor_deck, anchor_tower], 0.15, 3, "MAT_Cable", cap_start=False, cap_end=False)
 
-    # Modern electric sedans cruising both bridge lanes for authentic architectural scale
+    # Modern electric sedans cruising both bridge lanes
     car_mats = ("MAT_CarWhite", "MAT_CarSilver", "MAT_CarSlate", "MAT_CarNavy")
     for ci, (t_pos, lane_sgn) in enumerate((
         (0.14, 1.0), (0.26, 1.0), (0.41, 1.0), (0.56, 1.0), (0.72, 1.0),
@@ -1452,7 +1749,8 @@ def _add_coastal_mountain_ridge(
 
 
 def _add_start_arch_szbay(g: pk.PbrGeo, st: dict) -> None:
-    """Sculpted aerodynamic coastal twin-wing race gantry (replaces plain white blocks)."""
+    """Flagship architectural Shenzhen Bay twin-wing motorsport race gantry with stepped
+    granite anchor plinths, steel truss cross-bracing, aero canopy & overhead floodlight pods."""
     hw = st["road_width"] * 0.5 + st["shoulder_width"] + 2.45
     rh = ft._flat_right(st)
     tf = ft._flat_tangent(st)
@@ -1460,27 +1758,33 @@ def _add_start_arch_szbay(g: pk.PbrGeo, st: dict) -> None:
     rz = ft._face_dir(tf.x, tf.y)
     for side in (-1.0, 1.0):
         base = p + rh * (side * hw)
-        # Sleek tapered A-frame curved steel wing pylons
-        foot_f = base + tf * 1.85 + Vector((0, 0, -0.5))
-        foot_b = base - tf * 1.85 + Vector((0, 0, -0.5))
+        foot_f = base + tf * 1.95 + Vector((0, 0, -0.4))
+        foot_b = base - tf * 1.95 + Vector((0, 0, -0.4))
+        mid_f = base + tf * 0.72 + Vector((0, 0, 5.2))
+        mid_b = base - tf * 0.72 + Vector((0, 0, 5.2))
         top_in = base - rh * (side * 0.55) + Vector((0, 0, 10.6))
-        g.tube([foot_f, base + tf * 0.65 + Vector((0, 0, 5.2)), top_in], [0.68, 0.52, 0.42], 7, "MAT_Steel")
-        g.tube([foot_b, base - tf * 0.65 + Vector((0, 0, 5.2)), top_in], [0.68, 0.52, 0.42], 7, "MAT_Steel")
-        # Concrete plinth collar & sweeping cyan speed blade
-        g.beveled_box(base + Vector((0, 0, 0.25)), (1.15, 2.35, 0.85), "MAT_Concrete", bevel=0.14, rot_z=rz)
-        g.tube([base - rh * (side * 0.5) + Vector((0, 0, 1.2)), top_in - rh * (side * 0.28) - Vector((0, 0, 0.6))], [0.22, 0.14], 6, "MAT_CyanAccent")
-        # Sleek flagpole finial
-        g.tube([top_in, top_in + Vector((0, 0, 3.2))], [0.14, 0.05], 6, "MAT_Steel")
-        g.sphere(top_in + Vector((0, 0, 3.45)), 0.28, 0.28, 0.28, "MAT_GoldAccent", segs=7, rings=5)
+        g.tube([foot_f, mid_f, top_in], [0.58, 0.44, 0.36], 6, "MAT_Steel")
+        g.tube([foot_b, mid_b, top_in], [0.58, 0.44, 0.36], 6, "MAT_Steel")
+        # Structural truss cross-bracing & gusset beams tying the A-frame legs
+        g.tube([foot_f + Vector((0, 0, 1.4)), mid_b], 0.12, 4, "MAT_Anthracite")
+        g.tube([foot_b + Vector((0, 0, 1.4)), mid_f], 0.12, 4, "MAT_Anthracite")
+        g.tube([mid_f, mid_b], 0.16, 4, "MAT_Anthracite")
+        # Stepped chamfered limestone + dark steel anchor pedestal plinth
+        _add_chamfered_prism(g, base + Vector((0, 0, 0.18)), 1.32, 2.55, 0.58, 0.25, "MAT_Limestone", rot_z=rz)
+        _add_chamfered_prism(g, base + Vector((0, 0, 0.86)), 1.05, 2.25, 0.16, 0.18, "MAT_Anthracite", rot_z=rz)
+        g.tube([base - rh * (side * 0.5) + Vector((0, 0, 1.2)), top_in - rh * (side * 0.28) - Vector((0, 0, 0.6))], [0.18, 0.12], 5, "MAT_CyanAccent")
+        # Sleek brushed-steel spire finial
+        g.tube([top_in, top_in + Vector((0, 0, 3.0))], [0.12, 0.04], 5, "MAT_ChampagneMetal")
 
-    # Overhead curved spoiler banner beam
+    # Overhead curved spoiler banner beam + brushed aluminum end-cap fins
     half_h = 2.05
     th = 0.52
     z_mid = 8.05
     L = p + rh * (-(hw - 0.35))
     R = p + rh * (hw - 0.35)
-    g.beveled_box(p + Vector((0, 0, z_mid)), (hw - 0.5, th * 0.82, half_h + 0.16), "MAT_Steel", bevel=0.12, rot_z=rz)
-    # Front (+tf) & Back (-tf) banner faces read left-to-right cleanly on BOTH sides
+    _box(g, p + Vector((0, 0, z_mid)), (hw - 0.45, th * 0.86, half_h + 0.18), "MAT_Anthracite", rot_z=rz)
+    for side in (-1.0, 1.0):
+        _box(g, p + rh * (side * (hw - 0.45)) + Vector((0, 0, z_mid)), (0.28, th * 1.35, half_h + 0.36), "MAT_Steel", rot_z=rz)
     g.quad(
         R + Vector((0, 0, z_mid - half_h)) + tf * th,
         L + Vector((0, 0, z_mid - half_h)) + tf * th,
@@ -1497,14 +1801,19 @@ def _add_start_arch_szbay(g: pk.PbrGeo, st: dict) -> None:
         "MAT_StartBanner",
         [(0, 0), (1, 0), (1, 1), (0, 1)],
     )
-    # Sculpted curved wing canopy sweeping above the gantry beam
+    # Sculpted curved wing canopy + 3 overhead motorsport LED floodlight pods + timing housing!
     arch_pts = []
     for k in range(13):
         u = -1.0 + 2.0 * k / 12.0
         arch_pts.append(p + rh * (u * (hw + 0.6)) + Vector((0, 0, z_mid + half_h + 0.55 + (1.0 - u * u) * 1.45)))
-    g.tube(arch_pts, 0.28, 7, "MAT_Steel")
-    g.tube([L + Vector((0, 0, z_mid + half_h + 0.24)), R + Vector((0, 0, z_mid + half_h + 0.24))], 0.18, 7, "MAT_GoldAccent")
-    g.tube([L + Vector((0, 0, z_mid - half_h - 0.22)), R + Vector((0, 0, z_mid - half_h - 0.22))], 0.18, 7, "MAT_CyanAccent")
+    g.tube(arch_pts, 0.28, 6, "MAT_Steel")
+    g.tube([L + Vector((0, 0, z_mid + half_h + 0.24)), R + Vector((0, 0, z_mid + half_h + 0.24))], 0.16, 6, "MAT_ChampagneMetal")
+    g.tube([L + Vector((0, 0, z_mid - half_h - 0.22)), R + Vector((0, 0, z_mid - half_h - 0.22))], 0.16, 6, "MAT_CyanAccent")
+    for u_pod in (-0.52, 0.0, 0.52):
+        pod_z = z_mid + half_h + 0.45 + (1.0 - u_pod * u_pod) * 1.30
+        pod_p = p + rh * (u_pod * (hw - 0.8)) + Vector((0, 0, pod_z))
+        _box(g, pod_p, (0.95 if u_pod == 0.0 else 0.58, 0.52, 0.24), "MAT_Anthracite", rot_z=rz)
+        _box(g, pod_p + Vector((0, 0, -0.26)), (0.78 if u_pod == 0.0 else 0.44, 0.36, 0.04), "MAT_WarmBulb", rot_z=rz)
 
     # Crisp checkered finish stripe painted flush on road
     for col_i in range(10):
@@ -1554,6 +1863,43 @@ def _add_billboard_panel(g: pk.PbrGeo, pos: Vector, yaw: float, scale: float = 1
     )
 
 
+def _add_rooftop_helipad_and_hvac(
+    g: pk.PbrGeo,
+    bcx: float,
+    bcy: float,
+    z_roof: float,
+    r_avg: float,
+    yaw: float,
+    *,
+    with_helipad: bool = False,
+) -> None:
+    """Crisp rooftop mechanical louver enclosures & optional circular helipad visible from drone/TV cams."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    ax = Vector((ca, sa, 0.0))
+    ay = Vector((-sa, ca, 0.0))
+    if with_helipad and r_avg >= 7.5:
+        hr = min(5.4, r_avg * 0.52)
+        g.revolve_z([(hr, 0.0), (hr, 0.32), (hr * 0.94, 0.34)], 16, "MAT_Concrete", center=(bcx, bcy, z_roof), cap_top=True, uv_scale=0.12)
+        # White circular helipad safety ring + crisp H marking
+        ring_pts = [
+            Vector((bcx + math.cos(2.0 * math.pi * k / 16) * (hr * 0.76), bcy + math.sin(2.0 * math.pi * k / 16) * (hr * 0.76), z_roof + 0.38))
+            for k in range(17)
+        ]
+        g.tube(ring_pts, 0.14, 3, "MAT_LineWhite")
+        bar_l = hr * 0.42
+        bar_w = hr * 0.26
+        _box(g, Vector((bcx, bcy, z_roof + 0.39)) + ax * (-bar_w), (0.18, bar_l, 0.03), "MAT_LineWhite", rot_z=yaw)
+        _box(g, Vector((bcx, bcy, z_roof + 0.39)) + ax * bar_w, (0.18, bar_l, 0.03), "MAT_LineWhite", rot_z=yaw)
+        _box(g, Vector((bcx, bcy, z_roof + 0.39)), (bar_w, 0.18, 0.03), "MAT_LineWhite", rot_z=yaw)
+    else:
+        # Twin rooftop HVAC chiller enclosures + louvered service screen
+        sz = min(2.6, max(1.3, r_avg * 0.22))
+        for sgn in (-0.85, 0.85):
+            c = Vector((bcx, bcy, z_roof + 0.85)) + ax * (sgn * sz * 1.1) + ay * (0.25 * sz)
+            _box(g, c, (sz * 0.85, sz * 0.58, 0.85), "MAT_DarkLouver", rot_z=yaw)
+            _box(g, c + Vector((0, 0, 0.88)), (sz * 0.90, sz * 0.62, 0.08), "MAT_Steel", rot_z=yaw)
+
+
 def _add_houhai_tower(
     g: pk.PbrGeo,
     fp: list[tuple[float, float]],
@@ -1562,57 +1908,432 @@ def _add_houhai_tower(
     kind: str,
     idx: int,
 ) -> None:
-    """Detailed OSM-footprint Houhai CBD skyscraper with lobby podium, crisp mullion UVs,
-    mechanical bands, and varied architectural roof crowns (zero naked boxes on grass!)."""
-    bcx, bcy = _centroid(fp)
+    """High-detail OSM-footprint Houhai CBD architecture with 6 distinct Shenzhen archetypes:
+    double-height MixC stone-and-glass colonnade podiums, cantilevered entrance marquees,
+    3D corner pilasters & exoskeleton fins, recessed dark-louver refuge floors (避难层),
+    stepped setbacks, residential balcony eyebrows, and sculpted slanted/louvered/portal crowns."""
+    poly = _clean_ccw_poly(fp)
+    if len(poly) < 3:
+        return
+    bcx, bcy = _centroid(poly)
+    n = len(poly)
+    r_avg = sum(math.hypot(p[0] - bcx, p[1] - bcy) for p in poly) / n
+
+    # Analyze polygon edges to locate front facade (longest edge) & major building axis
+    edges = []
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(dx, dy)
+        if ln > 0.5:
+            # CCW polygon -> outward normal is (dy/ln, -dx/ln)
+            edges.append((ln, i, a, b, dx / ln, dy / ln, dy / ln, -dx / ln))
+    if not edges:
+        return
+    edges_sorted = sorted(edges, key=lambda e: -e[0])
+    longest = edges_sorted[0]
+    major_yaw = math.atan2(longest[5], longest[4])
+
+    # Architectural palette & archetype assignment (zero cookie-cutter monotony!)
     if kind == "residential":
         side_mat = "MAT_Residential"
-        u_sc, v_sc = 0.046, 0.042
+        trim_mat = "MAT_Limestone"
+        accent_mat = "MAT_BronzeMetal"
+        u_sc, v_sc = 0.048, 0.044
     elif kind == "supertall":
-        side_mat = ("MAT_GlassSilver", "MAT_GlassBlue")[idx % 2]
-        u_sc, v_sc = 0.030, 0.025
+        side_mat = ("MAT_GlassChampagne", "MAT_GlassSilver", "MAT_GlassBlue", "MAT_GlassTeal")[idx % 4]
+        trim_mat = "MAT_ChampagneMetal" if side_mat == "MAT_GlassChampagne" else ("MAT_Steel", "MAT_ChampagneMetal", "MAT_Anthracite")[idx % 3]
+        accent_mat = "MAT_ChampagneMetal" if trim_mat == "MAT_Anthracite" else "MAT_Steel"
+        u_sc, v_sc = 0.032, 0.026
+    elif kind == "highrise":
+        side_mat = ("MAT_GlassBlue", "MAT_GlassChampagne", "MAT_GlassTeal", "MAT_GlassSilver")[idx % 4]
+        trim_mat = "MAT_ChampagneMetal" if side_mat == "MAT_GlassChampagne" else ("MAT_Steel", "MAT_Limestone", "MAT_Anthracite")[idx % 3]
+        accent_mat = "MAT_BronzeMetal" if trim_mat == "MAT_Limestone" else "MAT_ChampagneMetal"
+        u_sc, v_sc = 0.038, 0.031
     else:
-        side_mat = ("MAT_GlassTeal", "MAT_GlassBlue", "MAT_GlassSilver")[idx % 3]
-        u_sc, v_sc = 0.036, 0.030
+        side_mat = ("MAT_GlassChampagne", "MAT_GlassTeal", "MAT_GlassSilver", "MAT_GlassBlue")[idx % 4]
+        trim_mat = "MAT_Limestone" if idx % 2 == 0 else "MAT_ChampagneMetal"
+        accent_mat = "MAT_BronzeMetal"
+        u_sc, v_sc = 0.044, 0.036
 
-    # Ground-floor architectural lobby podium skirt w/ subtle warm lit glass band (grounds tower!)
-    pod_h = min(8.2, max(4.6, h_world * 0.14))
-    pod_fp = [(bcx + (p[0] - bcx) * 1.12, bcy + (p[1] - bcy) * 1.12) for p in fp]
-    _extrude_footprint(g, pod_fp, base_z - 0.5, base_z + pod_h, "MAT_Steel", "MAT_CityGround", u_scale=0.05, v_scale=0.08)
-    lobby_fp = [(bcx + (p[0] - bcx) * 1.132, bcy + (p[1] - bcy) * 1.132) for p in fp]
-    _extrude_footprint(g, lobby_fp, base_z + 0.35, base_z + pod_h * 0.62, "MAT_WarmLobby" if idx % 3 == 0 else "MAT_DarkGlass", "MAT_Concrete", u_scale=0.06, v_scale=0.08)
-    # Recessed lobby canopy trim
-    cap_fp = [(bcx + (p[0] - bcx) * 1.15, bcy + (p[1] - bcy) * 1.15) for p in fp]
-    _extrude_footprint(g, cap_fp, base_z + pod_h - 0.5, base_z + pod_h + 0.35, "MAT_Anthracite", "MAT_Concrete", u_scale=0.05, v_scale=0.08)
+    # 1. TRUE 3D ARCHITECTURAL PODIUM (MixC travertine colonnade + recessed retail glazing + canopy!)
+    pod_h = min(8.6, max(5.4, h_world * 0.145))
+    plinth_fp = _poly_scale(poly, 1.16, bcx, bcy)
+    _extrude_footprint(g, plinth_fp, base_z - 0.55, base_z + 0.42, "MAT_Concrete", "MAT_CityGround", u_scale=0.06, v_scale=0.12)
 
-    # Main glazed curtain-wall shaft with fine realistic floor rhythm
-    _extrude_footprint(g, fp, base_z + pod_h, base_z + h_world, side_mat, "MAT_Concrete", u_scale=u_sc, v_scale=v_sc)
+    # Recessed double-height luxury MixC storefront fitted cleanly 0..1 vertically!
+    store_fp = _poly_scale(poly, 1.07, bcx, bcy)
+    store_h = max(3.6, pod_h - 1.00)
+    _extrude_footprint(
+        g, store_fp, base_z + 0.40, base_z + 0.40 + store_h,
+        "MAT_RetailPodium", "MAT_Concrete",
+        u_scale=0.072, v_scale=1.0 / store_h,
+    )
 
-    # Cornice parapet & subtle varied architectural crowns
+    # Freestanding 3D perimeter colonnade piers standing proud around the glazed storefront
+    col_fp = _poly_scale(poly, 1.135, bcx, bcy)
+    col_mat = "MAT_Limestone" if (kind in ("residential", "midrise") or idx % 3 == 0) else trim_mat
+    col_step = max(1, (n + 5) // 6)
+    col_placed = 0
+    for ci in range(0, n, col_step):
+        if col_placed >= 6:
+            break
+        px, py = col_fp[ci]
+        _box(g, Vector((px, py, base_z + 0.40 + store_h * 0.5)), (0.46, 0.46, store_h * 0.52), col_mat, rot_z=major_yaw)
+        col_placed += 1
+    # Mid-span colonnade columns along the longest front facade
+    if longest[0] >= 15.0:
+        _, _, a_l, b_l, tx_l, ty_l, nx_l, ny_l = longest
+        mid_n = 2 if longest[0] >= 25.0 else 1
+        for mi in range(1, mid_n + 1):
+            t = mi / (mid_n + 1)
+            mx = a_l[0] + (b_l[0] - a_l[0]) * t
+            my = a_l[1] + (b_l[1] - a_l[1]) * t
+            px = bcx + (mx - bcx) * 1.135
+            py = bcy + (my - bcy) * 1.135
+            _box(g, Vector((px, py, base_z + 0.40 + store_h * 0.5)), (0.40, 0.40, store_h * 0.52), col_mat, rot_z=major_yaw)
+
+    # Bold podium cornice slab + metallic fascia trim + rooftop terrace green strip on wider podiums
+    cornice_fp = _poly_scale(poly, 1.158, bcx, bcy)
+    _extrude_footprint(g, cornice_fp, base_z + pod_h - 0.62, base_z + pod_h + 0.36, col_mat, "MAT_CityGround", u_scale=0.06, v_scale=0.14)
+    trim_fp = _poly_scale(poly, 1.168, bcx, bcy)
+    _extrude_footprint(g, trim_fp, base_z + pod_h + 0.10, base_z + pod_h + 0.42, accent_mat, "MAT_Concrete", u_scale=0.08, v_scale=0.18)
+    if r_avg >= 9.0:
+        garden_fp = _poly_scale(poly, 1.125, bcx, bcy)
+        _add_flat_polygon_fan(g, garden_fp, base_z + pod_h + 0.44, "MAT_Grass", uv_scale=0.06)
+
+    # Cantilevered glass-and-metal entrance drop-off marquee canopy on the primary facade!
+    ln_l, _, a_l, b_l, tx_l, ty_l, nx_l, ny_l = longest
+    can_w = min(ln_l * 0.36, 7.2)
+    can_d = 1.45
+    mid_x = (a_l[0] + b_l[0]) * 0.5
+    mid_y = (a_l[1] + b_l[1]) * 0.5
+    # Seat marquee cleanly outside the 1.135x colonnade line
+    edge_out = Vector((bcx + (mid_x - bcx) * 1.13, bcy + (mid_y - bcy) * 1.13, base_z + 4.25)) + Vector((nx_l, ny_l, 0.0)) * can_d
+    _box(g, edge_out, (can_w, can_d, 0.16), accent_mat, rot_z=major_yaw)
+    _box(g, edge_out + Vector((0, 0, 0.14)), (can_w * 0.92, can_d * 0.86, 0.04), "MAT_SkyGlass", rot_z=major_yaw)
+    _box(g, edge_out + Vector((0, 0, -0.17)), (can_w * 0.86, can_d * 0.72, 0.03), "MAT_WarmLobby", rot_z=major_yaw)
+
+    # 2. MAIN SHAFT WITH 3D RECESSED REFUGE FLOORS (避难层) & STEPPED SETBACKS!
+    shaft_z0 = base_z + pod_h + 0.36
+    has_setback = (h_world >= 52.0 and kind in ("supertall", "highrise") and idx % 2 == 0)
+    z_setback = base_z + h_world * 0.79 if has_setback else base_z + h_world
+    shaft_fp_top = _poly_scale(poly, 0.84, bcx, bcy) if has_setback else poly
+
+    def _extrude_shaft_with_refuges(cur_fp: list[tuple[float, float]], z_start: float, z_end: float, ref_fracs: tuple[float, ...]) -> None:
+        cur_z = z_start
+        span = z_end - z_start
+        for rf in ref_fracs:
+            rz0 = z_start + span * rf
+            rz1 = rz0 + 2.15
+            if rz0 <= cur_z + 4.0 or rz1 >= z_end - 4.0:
+                continue
+            _extrude_footprint(g, cur_fp, cur_z, rz0, side_mat, "MAT_Concrete", u_scale=u_sc, v_scale=v_sc)
+            # Lower & upper architectural aluminum spandrel eyebrows framing the recessed refuge floor
+            ledge_fp = _poly_scale(cur_fp, 1.022, bcx, bcy)
+            _extrude_footprint(g, ledge_fp, rz0 - 0.18, rz0 + 0.24, trim_mat, "MAT_Concrete", u_scale=0.06, v_scale=0.14)
+            inset_fp = _poly_scale(cur_fp, 0.955, bcx, bcy)
+            _extrude_footprint(g, inset_fp, rz0 + 0.20, rz1 - 0.20, "MAT_DarkLouver", "MAT_Concrete", u_scale=0.08, v_scale=0.16)
+            _extrude_footprint(g, ledge_fp, rz1 - 0.24, rz1 + 0.18, trim_mat, "MAT_Concrete", u_scale=0.06, v_scale=0.14)
+            cur_z = rz1 + 0.14
+        _extrude_footprint(g, cur_fp, cur_z, z_end, side_mat, "MAT_Concrete", u_scale=u_sc, v_scale=v_sc)
+
+    if h_world >= 72.0:
+        ref_bands = (0.36, 0.68) if not has_setback else (0.46,)
+    elif h_world >= 34.0:
+        ref_bands = (0.54,)
+    else:
+        ref_bands = ()
+    _extrude_shaft_with_refuges(poly, shaft_z0, z_setback, ref_bands)
+
+    # 3. 3D FACADE ARTICULATION (balcony eyebrows / vertical exoskeleton fins / corner pilasters!)
+    if kind == "residential":
+        # Protruding horizontal limestone balcony slab eyebrows every ~7.5m + bronze corner blades!
+        n_eyebrows = min(4, max(2, int((z_setback - shaft_z0) / 7.8)))
+        lip_fp = _poly_scale(poly, 1.034, bcx, bcy)
+        for bi in range(1, n_eyebrows + 1):
+            zb = shaft_z0 + (z_setback - shaft_z0) * (bi / (n_eyebrows + 0.5))
+            _extrude_footprint(g, lip_fp, zb, zb + 0.36, "MAT_Limestone", "MAT_Concrete", u_scale=0.06, v_scale=0.15)
+        c_step = max(1, (n + 3) // 4)
+        for ci in range(0, n, c_step):
+            px, py = poly[ci]
+            _box(g, Vector((px, py, (shaft_z0 + z_setback) * 0.5)), (0.34, 0.34, (z_setback - shaft_z0) * 0.5), "MAT_BronzeMetal", rot_z=major_yaw)
+    elif h_world >= 28.0 and idx % 3 == 0:
+        # Vertical-Fin Exoskeleton HQ: projecting 3D structural aluminum fins along the 2 longest facades!
+        fin_h = (z_setback - shaft_z0) * 0.5
+        fin_zc = (shaft_z0 + z_setback) * 0.5
+        fins_added = 0
+        for edge in edges_sorted[:2]:
+            ln_e, _, ae, be, txe, tye, nxe, nye = edge
+            if ln_e < 9.0:
+                continue
+            yaw_e = math.atan2(tye, txe)
+            n_f = min(4, max(2, int(ln_e / 5.5)))
+            for fi in range(n_f):
+                if fins_added >= 8:
+                    break
+                tf = (fi + 0.5) / n_f
+                fx = ae[0] + (be[0] - ae[0]) * tf + nxe * 0.24
+                fy = ae[1] + (be[1] - ae[1]) * tf + nye * 0.24
+                _box(g, Vector((fx, fy, fin_zc)), (0.14, 0.36, fin_h), trim_mat, rot_z=yaw_e)
+                fins_added += 1
+    else:
+        # Crisp 3D corner architectural pilasters framing major building edges
+        pil_h = (z_setback - shaft_z0) * 0.5
+        pil_zc = (shaft_z0 + z_setback) * 0.5
+        c_step = max(1, (n + 5) // 6)
+        placed = 0
+        for ci in range(0, n, c_step):
+            if placed >= 6:
+                break
+            px, py = poly[ci]
+            _box(g, Vector((px, py, pil_zc)), (0.42, 0.42, pil_h), trim_mat, rot_z=major_yaw)
+            placed += 1
+        if kind == "midrise" and (z_setback - shaft_z0) >= 8.0:
+            # Mid-level architectural sun-shading cornice belt on midrises
+            mid_lip = _poly_scale(poly, 1.03, bcx, bcy)
+            zm = (shaft_z0 + z_setback) * 0.5
+            _extrude_footprint(g, mid_lip, zm, zm + 0.38, trim_mat, "MAT_Concrete", u_scale=0.06, v_scale=0.14)
+
+    # Upper stepped setback tier + warm glowing sky-terrace transition collar!
+    if has_setback:
+        terr_par = _poly_scale(poly, 1.028, bcx, bcy)
+        _extrude_footprint(g, terr_par, z_setback - 0.25, z_setback + 1.05, trim_mat, "MAT_CityGround", u_scale=0.06, v_scale=0.15)
+        glow_collar = _poly_scale(shaft_fp_top, 1.02, bcx, bcy)
+        _extrude_footprint(g, glow_collar, z_setback + 0.25, z_setback + 1.35, "MAT_WarmLobby", "MAT_Concrete", u_scale=0.08, v_scale=0.18)
+        _extrude_footprint(g, shaft_fp_top, z_setback + 1.30, base_z + h_world, side_mat, "MAT_Concrete", u_scale=u_sc, v_scale=v_sc)
+
+    # 4. SCULPTED ARCHITECTURAL CROWNS (6 distinct profiles — ZERO blank white blocks!)
+    top_z = base_z + h_world
+    crown_fp_base = shaft_fp_top
     crown_style = idx % 4
-    if h_world >= 26.0:
-        parapet_fp = [(bcx + (p[0] - bcx) * 1.03, bcy + (p[1] - bcy) * 1.03) for p in fp]
-        _extrude_footprint(g, parapet_fp, base_z + h_world - 0.4, base_z + h_world + 1.1, "MAT_Steel", "MAT_Concrete", u_scale=0.05, v_scale=0.08)
-    if h_world >= 38.0:
-        crown_scale = 0.72 if crown_style in (0, 2) else 0.58
-        crown_fp = [(bcx + (p[0] - bcx) * crown_scale, bcy + (p[1] - bcy) * crown_scale) for p in fp]
-        crown_h = min(13.0, h_world * (0.14 if crown_style == 0 else 0.10))
-        crown_mat = "MAT_GlassSilver" if crown_style == 1 else ("MAT_Steel" if crown_style == 2 else side_mat)
-        _extrude_footprint(
-            g, crown_fp, base_z + h_world + 1.0, base_z + h_world + crown_h,
-            crown_mat, "MAT_CyanAccent" if kind == "supertall" else "MAT_Concrete",
-            u_scale=u_sc * 1.1, v_scale=v_sc * 1.1,
+
+    # Crisp perimeter parapet rim on every building
+    par_fp = _poly_scale(crown_fp_base, 1.025, bcx, bcy)
+    _extrude_footprint(g, par_fp, top_z - 0.25, top_z + 1.15, trim_mat, "MAT_Concrete", u_scale=0.06, v_scale=0.16)
+
+    if kind == "residential":
+        # Luxury rooftop sky-garden terrace + dark-bronze architectural pergola trellis!
+        _add_flat_polygon_fan(g, _poly_scale(crown_fp_base, 0.92, bcx, bcy), top_z + 1.18, "MAT_Grass", uv_scale=0.08)
+        pr = min(4.8, r_avg * 0.48)
+        ca, sa = math.cos(major_yaw), math.sin(major_yaw)
+        ax, ay = Vector((ca, sa, 0.0)), Vector((-sa, ca, 0.0))
+        for sx in (-1.0, 1.0):
+            for sy in (-0.7, 0.7):
+                p_post = Vector((bcx, bcy, top_z + 2.45)) + ax * (sx * pr) + ay * (sy * pr)
+                _box(g, p_post, (0.22, 0.22, 1.30), "MAT_BronzeMetal", rot_z=major_yaw)
+        for bi in range(-2, 3):
+            b_pos = Vector((bcx, bcy, top_z + 3.80)) + ax * (bi * pr * 0.48)
+            _box(g, b_pos, (0.16, pr * 0.85, 0.16), "MAT_BronzeMetal", rot_z=major_yaw)
+        _box(g, Vector((bcx, bcy, top_z + 3.94)), (pr * 1.08, pr * 0.76, 0.06), "MAT_SkyGlass", rot_z=major_yaw)
+        return
+
+    if h_world < 28.0:
+        # Midrise commercial rooftop garden + skylight lounge pavilion
+        _add_flat_polygon_fan(g, _poly_scale(crown_fp_base, 0.90, bcx, bcy), top_z + 1.18, "MAT_Grass", uv_scale=0.08)
+        sk_fp = _poly_scale(crown_fp_base, 0.46, bcx, bcy)
+        _extrude_footprint(g, sk_fp, top_z + 1.15, top_z + 3.4, "MAT_SkyGlass", trim_mat, u_scale=0.08, v_scale=0.14)
+        return
+
+    if crown_style == 0:
+        # Archetype A/D: SCULPTED SLOPED DIAGONAL GLASS CROWN (iconic Shenzhen Bay skyline!)
+        cr_fp = _poly_scale(crown_fp_base, 0.96, bcx, bcy)
+        cr_h_min = 2.6
+        cr_h_max = min(14.5, max(6.8, h_world * 0.15))
+        ca, sa = math.cos(major_yaw + 0.45), math.sin(major_yaw + 0.45)
+        projs = [(p[0] - bcx) * ca + (p[1] - bcy) * sa for p in cr_fp]
+        p_min, p_max = min(projs), max(projs)
+        p_span = max(1e-3, p_max - p_min)
+        z1s = [top_z + 1.0 + cr_h_min + ((pr - p_min) / p_span) * (cr_h_max - cr_h_min) for pr in projs]
+        _extrude_sloped_footprint(g, cr_fp, top_z + 1.0, z1s, "MAT_SkyGlass", "MAT_DarkLouver", u_scale=0.05, v_scale=0.05)
+        # Crisp diagonal metallic cornice rail hugging the slanted roof perimeter!
+        rim_pts = [Vector((cr_fp[i][0], cr_fp[i][1], z1s[i] + 0.25)) for i in range(len(cr_fp))]
+        rim_pts.append(rim_pts[0])
+        g.tube(rim_pts, 0.34, 4, trim_mat)
+        # Twin slender stainless steel pinnacle spires at the high corner
+        hi_i = projs.index(p_max)
+        hi_p = cr_fp[hi_i]
+        spire_h = 11.5 if kind == "supertall" else 6.5
+        g.tube([Vector((hi_p[0], hi_p[1], z1s[hi_i])), Vector((hi_p[0], hi_p[1], z1s[hi_i] + spire_h))], [0.28, 0.06], 5, "MAT_Steel")
+    elif crown_style == 1:
+        # Archetype B: OPEN LOUVERED VERTICAL-FIN CROWN CAGE (contemporary Shenzhen HQ signature!)
+        core_h = min(8.2, max(4.2, h_world * 0.095))
+        core_fp = _poly_scale(crown_fp_base, 0.68, bcx, bcy)
+        _extrude_footprint(g, core_fp, top_z + 1.0, top_z + 1.0 + core_h * 0.78, "MAT_DarkLouver", "MAT_Concrete", u_scale=0.08, v_scale=0.14)
+        # Perimeter screen of freestanding slender vertical crown fins + crisp top tie-ring!
+        cage_fp = _poly_scale(crown_fp_base, 0.99, bcx, bcy)
+        fin_top_z = top_z + 1.0 + core_h
+        blade_count = 0
+        for i in range(len(cage_fp)):
+            a, b = cage_fp[i], cage_fp[(i + 1) % len(cage_fp)]
+            ln_e = math.hypot(b[0] - a[0], b[1] - a[1])
+            yaw_e = math.atan2(b[1] - a[1], b[0] - a[0])
+            n_sub = max(1, min(3, int(ln_e / 4.5)))
+            for si in range(n_sub):
+                if blade_count >= 12:
+                    break
+                t = (si + 0.5) / n_sub
+                bx = a[0] + (b[0] - a[0]) * t
+                by = a[1] + (b[1] - a[1]) * t
+                _box(g, Vector((bx, by, top_z + 1.0 + core_h * 0.5)), (0.16, 0.52, core_h * 0.52), trim_mat, rot_z=yaw_e)
+                blade_count += 1
+        tie_pts = [Vector((p[0], p[1], fin_top_z)) for p in cage_fp] + [Vector((cage_fp[0][0], cage_fp[0][1], fin_top_z))]
+        g.tube(tie_pts, 0.28, 4, trim_mat)
+        _add_rooftop_helipad_and_hvac(g, bcx, bcy, top_z + 1.0 + core_h * 0.78, r_avg * 0.68, major_yaw, with_helipad=False)
+    elif crown_style == 2:
+        # Archetype C: TWIN-WING ARCHITECTURAL SKY-PORTAL FRAME (proportioned strictly to crown_fp_base!)
+        port_h = min(8.2, max(4.4, h_world * 0.095))
+        r_crown = sum(math.hypot(p[0] - bcx, p[1] - bcy) for p in crown_fp_base) / len(crown_fp_base)
+        lan_fp = _poly_scale(crown_fp_base, 0.64, bcx, bcy)
+        _extrude_footprint(g, lan_fp, top_z + 1.0, top_z + 1.0 + port_h * 0.72, "MAT_SkyGlass", "MAT_Concrete", u_scale=0.06, v_scale=0.10)
+        glow_fp = _poly_scale(crown_fp_base, 0.67, bcx, bcy)
+        _extrude_footprint(g, glow_fp, top_z + 1.0 + port_h * 0.56, top_z + 1.0 + port_h * 0.72, "MAT_WarmLobby", "MAT_Concrete", u_scale=0.08, v_scale=0.16)
+        # Sleek flush twin architectural portal wing walls & overhanging top sky-beam (zero mushroom overhang!)
+        ca, sa = math.cos(major_yaw), math.sin(major_yaw)
+        ax, ay = Vector((ca, sa, 0.0)), Vector((-sa, ca, 0.0))
+        span_x = max(3.2, r_crown * 0.64)
+        span_y = max(2.8, r_crown * 0.54)
+        portal_mat = "MAT_ChampagneMetal" if trim_mat == "MAT_Anthracite" else trim_mat
+        for sgn in (-1.0, 1.0):
+            wp = Vector((bcx, bcy, top_z + 1.0 + port_h * 0.5)) + ax * (sgn * span_x)
+            _box(g, wp, (0.38, span_y, port_h * 0.52), portal_mat, rot_z=major_yaw)
+        _box(g, Vector((bcx, bcy, top_z + 1.0 + port_h + 0.25)), (span_x + 0.45, span_y * 0.84, 0.42), portal_mat, rot_z=major_yaw)
+        _box(g, Vector((bcx, bcy, top_z + 1.0 + port_h - 0.20)), (span_x * 0.92, span_y * 0.50, 0.08), "MAT_WarmLobby", rot_z=major_yaw)
+    else:
+        # Archetype E/F: STEPPED TELESCOPING GLASS PENTHOUSE + HELIPAD / MECHANICAL DECK!
+        step_h = min(8.0, max(3.8, h_world * 0.09))
+        st_fp = _poly_scale(crown_fp_base, 0.76, bcx, bcy)
+        _extrude_footprint(g, st_fp, top_z + 1.0, top_z + 1.0 + step_h, side_mat, "MAT_Concrete", u_scale=u_sc * 1.1, v_scale=v_sc * 1.1)
+        ring_fp = _poly_scale(st_fp, 1.045, bcx, bcy)
+        _extrude_footprint(g, ring_fp, top_z + 0.85 + step_h, top_z + 1.55 + step_h, accent_mat, "MAT_Concrete", u_scale=0.08, v_scale=0.16)
+        _add_rooftop_helipad_and_hvac(
+            g, bcx, bcy, top_z + 1.55 + step_h, r_avg * 0.74, major_yaw,
+            with_helipad=(kind == "supertall" and h_world >= 58.0),
         )
-        if crown_style == 0 and kind in ("supertall", "highrise"):
-            # Twin rooftop architectural crown fins / mast
+        if kind == "supertall":
             g.tube(
-                [Vector((bcx, bcy, base_z + h_world + crown_h)), Vector((bcx, bcy, base_z + h_world + crown_h + (10.5 if kind == "supertall" else 6.0)))],
-                [0.42, 0.08], 5, "MAT_Steel",
+                [Vector((bcx + r_avg * 0.35, bcy, top_z + 1.5 + step_h)), Vector((bcx + r_avg * 0.35, bcy, top_z + 11.0 + step_h))],
+                [0.24, 0.05], 5, "MAT_Steel",
             )
-        elif crown_style == 3:
-            # Subtle glowing sky-deck beacon collar
-            ring_fp = [(bcx + (p[0] - bcx) * (crown_scale + 0.04), bcy + (p[1] - bcy) * (crown_scale + 0.04)) for p in fp]
-            _extrude_footprint(g, ring_fp, base_z + h_world + crown_h - 0.8, base_z + h_world + crown_h + 0.3, "MAT_CyanAccent", "MAT_Concrete")
+
+
+def _add_houhai_skybridge(
+    g: pk.PbrGeo,
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    z_deck: float,
+    width: float = 4.6,
+    height: float = 3.8,
+    frame_mat: str = "MAT_ChampagneMetal",
+) -> None:
+    """Sleek elevated glazed Vierendeel-truss pedestrian skybridge linking Houhai CBD towers."""
+    a = Vector((p0[0], p0[1], z_deck))
+    b = Vector((p1[0], p1[1], z_deck))
+    dv = b - a
+    ln = dv.length
+    if ln < 8.0:
+        return
+    fw = dv.normalized()
+    rh = Vector((fw.y, -fw.x, 0.0)).normalized()
+    yaw = math.atan2(fw.y, fw.x)
+    mid = (a + b) * 0.5
+    hw = width * 0.5
+    # Structural belly girder + top roof cap + recessed warm glowing floor strip
+    _box(g, mid + Vector((0, 0, -0.35)), (ln * 0.5, hw + 0.25, 0.42), "MAT_Anthracite", rot_z=yaw)
+    _box(g, mid + Vector((0, 0, height + 0.26)), (ln * 0.5, hw + 0.28, 0.30), frame_mat, rot_z=yaw)
+    _box(g, mid + Vector((0, 0, 0.14)), (ln * 0.49, hw * 0.72, 0.12), "MAT_WarmLobby", rot_z=yaw)
+    # Recessed reflective architectural glass walls on both sides
+    for sgn in (-1.0, 1.0):
+        c_wall = mid + rh * (sgn * (hw - 0.10)) + Vector((0, 0, height * 0.5))
+        _box(g, c_wall, (ln * 0.5, 0.08, height * 0.48), "MAT_SkyGlass", rot_z=yaw)
+    # Crisp rhythmic Vierendeel vertical steel mullions framing the glass span
+    n_bays = max(4, int(ln / 4.2))
+    for bi in range(n_bays + 1):
+        t = bi / n_bays
+        bp = a.lerp(b, t)
+        for sgn in (-1.0, 1.0):
+            _box(g, bp + rh * (sgn * (hw + 0.06)) + Vector((0, 0, height * 0.5)), (0.14, 0.18, height * 0.54), frame_mat, rot_z=yaw)
+
+
+def _add_mixc_podium_block(
+    g: pk.PbrGeo,
+    cx: float,
+    cy: float,
+    base_z: float,
+    sx: float,
+    sy: float,
+    yaw: float,
+    *,
+    stories: int = 3,
+) -> None:
+    """Luxury Shenzhen Bay MixC / Coastal City stepped limestone-and-glass retail podium complex
+    with overhanging roof wings, glass-balustrade green roof terraces, and warm entry marquees."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    ax, ay = Vector((ca, sa, 0.0)), Vector((-sa, ca, 0.0))
+
+    def _rect_poly(w_h: float, d_h: float, ox: float = 0.0, oy: float = 0.0) -> list[tuple[float, float]]:
+        pts = []
+        for lx, ly in ((-w_h, -d_h), (w_h, -d_h), (w_h, d_h), (-w_h, d_h)):
+            p = Vector((cx, cy, 0.0)) + ax * (ox + lx) + ay * (oy + ly)
+            pts.append((p.x, p.y))
+        return pts
+
+    # Wide granite plaza terrace base
+    p0 = _rect_poly(sx + 3.2, sy + 3.2)
+    _extrude_footprint(g, p0, base_z - 0.4, base_z + 0.45, "MAT_Concrete", "MAT_CityGround", u_scale=0.06, v_scale=0.12)
+
+    # Level 1-2: Grand double-height luxury MixC retail facade + perimeter limestone piers
+    h1 = 7.8
+    fp1 = _rect_poly(sx, sy)
+    _extrude_footprint(g, fp1, base_z + 0.45, base_z + 0.45 + h1, "MAT_RetailPodium", "MAT_CityGround", u_scale=0.065, v_scale=1.0 / h1)
+    # Sculpted overhanging champagne-rimmed cantilevered canopy slab
+    can1 = _rect_poly(sx + 1.8, sy + 1.8)
+    _extrude_footprint(g, can1, base_z + 0.45 + h1 - 0.45, base_z + 0.45 + h1 + 0.55, "MAT_Limestone", "MAT_CityGround", u_scale=0.06, v_scale=0.16)
+    _extrude_footprint(g, _rect_poly(sx + 1.95, sy + 1.95), base_z + 0.45 + h1 + 0.15, base_z + 0.45 + h1 + 0.48, "MAT_ChampagneMetal", "MAT_Concrete")
+    # Perimeter structural limestone columns around all 4 corners + long-side colonnade
+    for sx_s in (-1.0, -0.35, 0.35, 1.0):
+        for sy_s in (-1.0, 1.0):
+            cp = Vector((cx, cy, base_z + 0.45 + h1 * 0.5)) + ax * (sx_s * (sx + 0.75)) + ay * (sy_s * (sy + 0.75))
+            _box(g, cp, (0.48, 0.48, h1 * 0.52), "MAT_Limestone", rot_z=yaw)
+    # Cantilevered glass entry drop-off canopy on south/front face
+    ent_p = Vector((cx, cy, base_z + 4.35)) - ay * (sy + 2.4)
+    _box(g, ent_p, (min(sx * 0.45, 8.5), 1.85, 0.16), "MAT_BronzeMetal", rot_z=yaw)
+    _box(g, ent_p + Vector((0, 0, 0.15)), (min(sx * 0.42, 8.0), 1.65, 0.04), "MAT_SkyGlass", rot_z=yaw)
+    _box(g, ent_p + Vector((0, 0, -0.17)), (min(sx * 0.38, 7.2), 1.40, 0.03), "MAT_WarmLobby", rot_z=yaw)
+
+    # Rooftop landscaped terrace lawn + glass balustrade railing on Level 2 deck
+    z2 = base_z + 0.45 + h1 + 0.55
+    _add_flat_polygon_fan(g, _rect_poly(sx + 1.1, sy + 1.1), z2 + 0.04, "MAT_Grass", uv_scale=0.06)
+    for sy_s in (-1.0, 1.0):
+        _box(g, Vector((cx, cy, z2 + 0.62)) + ay * (sy_s * (sy + 1.55)), (sx + 1.55, 0.06, 0.55), "MAT_SkyGlass", rot_z=yaw)
+    for sx_s in (-1.0, 1.0):
+        _box(g, Vector((cx, cy, z2 + 0.62)) + ax * (sx_s * (sx + 1.55)), (0.06, sy + 1.55, 0.55), "MAT_SkyGlass", rot_z=yaw)
+
+    # Upper stepped luxury glass gallery pavilion (Level 3) + sweeping floating wing roof!
+    if stories >= 3:
+        h2 = 5.4
+        fp2 = _rect_poly(sx * 0.64, sy * 0.62, ox=-sx * 0.12, oy=sy * 0.08)
+        _extrude_footprint(g, fp2, z2, z2 + h2, "MAT_GlassChampagne", "MAT_CityGround", u_scale=0.055, v_scale=0.085)
+        wing_fp = _rect_poly(sx * 0.78, sy * 0.76, ox=-sx * 0.12, oy=sy * 0.08)
+        _extrude_footprint(g, wing_fp, z2 + h2 - 0.15, z2 + h2 + 0.65, "MAT_Steel", "MAT_Concrete", u_scale=0.06, v_scale=0.14)
+        _box(g, Vector((cx, cy, z2 + h2 - 0.25)) + ax * (-sx * 0.12) + ay * (sy * 0.08), (sx * 0.72, sy * 0.70, 0.08), "MAT_WarmLobby", rot_z=yaw)
+    # Lush rooftop terrace banyan accents framing the stepped podium deck
+    for ox, oy in ((sx * 0.68, -sy * 0.52), (sx * 0.68, sy * 0.52)):
+        tp = Vector((cx, cy, z2 + 0.05)) + ax * ox + ay * oy
+        _add_shade_tree(g, tp, scale=0.72, seed=int(abs(cx + cy + ox)))
+
+
+def _add_ne_coastal_tower(g: pk.PbrGeo, cx: float, cy: float, base_z: float, w: float, d: float, h: float, yaw: float, idx: int) -> None:
+    """Curated Shenzhen Bay Super HQ architectural tower filling the NE granite waterfront."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    hw, hd = w * 0.5, d * 0.5
+    ch = min(hw, hd) * 0.22
+    local = [
+        (hw - ch, -hd), (hw, -hd + ch), (hw, hd - ch), (hw - ch, hd),
+        (-hw + ch, hd), (-hw, hd - ch), (-hw, -hd + ch), (-hw + ch, -hd),
+    ]
+    fp = [(cx + lx * ca - ly * sa, cy + lx * sa + ly * ca) for lx, ly in local]
+    _add_houhai_tower(g, fp, base_z, h, "highrise" if h < 62.0 else "supertall", idx)
 
 
 # ---------------------------------------------------------------------------
@@ -1960,8 +2681,9 @@ def _build_track() -> dict:
     # Sweeping Shenzhen Bay Highway Bridge curving visibly across the south/east open bay!
     _add_shenzhen_bay_bridge(g)
 
-    # 7. Real OSM Houhai CBD skyline (103 filtered real footprints, podiums + varied crowns + street trees!)
+    # 7. Real OSM Houhai CBD skyline (103 filtered real footprints, 6 archetypes + MixC podiums + skybridges!)
     bldg_count = 0
+    placed_centers: dict[int, tuple[float, float, float]] = {}
     for idx, b in enumerate(osm["buildings"]):
         fp = [_to_world_xy(p) for p in b["footprint"]]
         bcx, bcy = _centroid(fp)
@@ -1979,18 +2701,58 @@ def _build_track() -> dict:
             continue
         if bcx > 130.0 and bcy < 170.0:
             continue
-        # Only place buildings seated solidly on the landside Houhai/Nanshan area
         h_world = _scale_height(b["height"])
         base_z = SEA_LEVEL + (1.54 if _point_in_poly(bcx, bcy, cbd_poly_west) else 1.44)
         _add_houhai_tower(g, fp, base_z, h_world, b["kind"], idx)
+        placed_centers[idx] = (bcx, bcy, base_z)
         bldg_count += 1
 
-        # Add street-level shade trees w/ granite tree pits flanking tower plazas so ZERO buildings look bare!
         if idx % 2 == 0:
             tx = bcx + (14.0 if idx % 4 == 0 else -14.0)
             ty = bcy + (-12.0 if idx % 3 == 0 else 12.0)
             if _dist_to_polyline(tx, ty, track_poly_xy, closed=True) > 19.0 and _point_in_poly(tx, ty, nanshan_poly):
                 _add_shade_tree(g, Vector((tx, ty, base_z)), scale=1.18 + (idx % 3) * 0.14, seed=idx, with_pit=True)
+
+    # Iconic Houhai CBD Elevated Glazed Skybridges connecting adjacent headquarters towers!
+    for ia, ib, dz, bw, bh, fmat in (
+        (20, 21, 11.5, 4.4, 3.6, "MAT_ChampagneMetal"),
+        (6,  7,  12.0, 5.0, 4.0, "MAT_Steel"),
+        (6,  7,  34.0, 5.2, 4.2, "MAT_ChampagneMetal"),  # Twin-deck Tencent-Binhai-style skybridge!
+        (50, 74, 10.5, 4.2, 3.5, "MAT_Steel"),
+        (14, 32, 11.0, 4.4, 3.6, "MAT_ChampagneMetal"),
+        (4,  27, 13.5, 4.8, 3.8, "MAT_Steel"),
+    ):
+        if ia in placed_centers and ib in placed_centers:
+            pa, pb = placed_centers[ia], placed_centers[ib]
+            _add_houhai_skybridge(g, (pa[0], pa[1]), (pb[0], pb[1]), max(pa[2], pb[2]) + dz, width=bw, height=bh, frame_mat=fmat)
+
+    # Shenzhen Bay MixC / Coastal Waterfront Luxury Commercial Podiums + NE Super HQ infill
+    # (eliminates bare gray granite stretches behind Spring Cocoon & around Spring Bamboo!)
+    for mx, my, msx, msy, myaw, mst in (
+        (118.0, 296.0, 24.0, 15.0, -0.32, 3),
+        (172.0, 342.0, 22.0, 14.0, -0.45, 3),
+        (-182.0, 148.0, 19.0, 13.0, 0.12, 3),
+        (-88.0, 212.0, 16.0, 11.5, 0.04, 2),
+    ):
+        _add_mixc_podium_block(g, mx, my, SEA_LEVEL + 1.52, msx, msy, myaw, stories=mst)
+
+    for nti, (ntx, nty, ntw, ntd, nth, ntyaw) in enumerate((
+        (150.0, 408.0, 22.0, 18.0, 66.0, -0.22),
+        (210.0, 402.0, 20.0, 17.0, 52.0, -0.36),
+        (258.0, 412.0, 18.0, 16.0, 42.0, -0.42),
+    )):
+        _add_ne_coastal_tower(g, ntx, nty, SEA_LEVEL + 1.50, ntw, ntd, nth, ntyaw, idx=200 + nti)
+
+    # Landscaped MixC green lawn pocket & tree-lined plaza boulevard framing the NE pavilions!
+    mixc_lawn = [(78.0, 250.0), (148.0, 272.0), (222.0, 326.0), (206.0, 344.0), (132.0, 290.0), (66.0, 268.0)]
+    _add_flat_polygon_fan(g, mixc_lawn, SEA_LEVEL + 1.56, "MAT_Grass", uv_scale=0.04)
+    for tx, ty, sc in (
+        (86.0, 264.0, 1.20), (112.0, 272.0, 1.15), (142.0, 286.0, 1.22), (168.0, 306.0, 1.18),
+        (196.0, 326.0, 1.24), (220.0, 346.0, 1.20), (96.0, 322.0, 1.18), (144.0, 354.0, 1.22),
+    ):
+        _add_shade_tree(g, Vector((tx, ty, SEA_LEVEL + 1.55)), scale=sc, seed=int(tx + ty), with_pit=True)
+    _add_bougainvillea_bed(g, Vector((106.0, 276.0, SEA_LEVEL + 1.56)), 14.0, 2.1, -0.32)
+    _add_bougainvillea_bed(g, Vector((160.0, 316.0, SEA_LEVEL + 1.56)), 14.0, 2.1, -0.45)
 
     # 8. Lush Layered 360° Coastal Mountain Ranges + Overlapping Foothill Sub-Ridges
     for hx, hy, rx, ry, hh, sd, is_coast in (
@@ -2083,7 +2845,7 @@ def _build_track() -> dict:
         yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (-math.pi * 0.5 if sd > 0 else math.pi * 0.5)
         _add_modern_grandstand(g, Vector((p.x, p.y, SEA_LEVEL + 1.62)), yaw)
 
-    for k in (7.8, 9.8, 11.2):
+    for k in (7.8, 8.8, 9.8):
         st = trk.at_ctrl(k)
         rh = ft._flat_right(st)
         p = st["pos_b"] + rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 7.6)

@@ -157,6 +157,18 @@ def _derive_curtain_maps(arr: np.ndarray, *, normal_strength: float = 2.8, glass
     return nrm, Image.fromarray((rough * 255.0).astype(np.uint8), mode="L")
 
 
+def _derive_stone_glaze_maps(arr: np.ndarray, *, normal_strength: float = 3.2, glass_rough: float = 0.08, stone_rough: float = 0.74) -> tuple[Image.Image, Image.Image]:
+    """Warm light limestone piers/balcony slabs proud & matte; darker glazed bays recessed & glossy."""
+    lum = arr[:, :, 0] * 0.299 + arr[:, :, 1] * 0.587 + arr[:, :, 2] * 0.114
+    warm = np.clip((arr[:, :, 0] - arr[:, :, 2]) * 2.4, 0.0, 1.0)
+    # Bright warm limestone has high luminance + warm R>B tint; shaded/reflective glass bays are darker or cooler
+    stone_mask = np.clip((lum - 0.54) * 3.8 + warm * 0.35, 0.0, 1.0)
+    height = stone_mask * 0.85 + lum * 0.15
+    nrm = _height_to_normal(height, strength=normal_strength)
+    rough = np.clip(glass_rough + stone_mask * (stone_rough - glass_rough), 0.05, 0.86)
+    return nrm, Image.fromarray((rough * 255.0).astype(np.uint8), mode="L")
+
+
 def _chroma_key_magenta(src: Path, out_path: Path, size: int) -> None:
     """Cleanly key pure #FF00FF magenta out of DSLR botanical photos with zero purple halo."""
     im = _load_rgb(src).resize((size, size), Image.LANCZOS)
@@ -297,19 +309,47 @@ def generate_set(out_dir: Path, size: int) -> None:
     teal = _save_photo_tile("szbay_glass_teal.jpg", out_dir / "szbay_glass_teal.png", size, level_strength=0.60, blend_frac=0.012)
     _save_photo_tile("szbay_glass_blue.jpg", out_dir / "szbay_glass_blue.png", size, level_strength=0.62, blend_frac=0.012)
     _save_photo_tile("szbay_glass_silver.jpg", out_dir / "szbay_glass_silver.png", size, level_strength=0.72, blend_frac=0.012)
+    champagne = _save_photo_tile("szbay_glass_champagne.jpg", out_dir / "szbay_glass_champagne.png", size, level_strength=0.58, blend_frac=0.010)
+    # Gentle warm sunlit lift so champagne-bronze towers read radiant on shaded faces too
+    champagne_lit = np.clip(champagne * np.array([1.18, 1.15, 1.10], dtype=np.float32)[None, None, :], 0.0, 1.0)
+    Image.fromarray((champagne_lit * 255.0).astype(np.uint8), mode="RGB").save(out_dir / "szbay_glass_champagne.png")
+    champagne = champagne_lit
     chunsun = _save_photo_tile("szbay_chunsun_diagrid.jpg", out_dir / "szbay_chunsun_diagrid.png", size, level_strength=0.75, blend_frac=0.0, auto_period=True)
     cocoon = _save_photo_tile("szbay_cocoon_shell.jpg", out_dir / "szbay_cocoon_shell.png", size, level_strength=0.65, blend_frac=0.0, auto_period=True)
-    _save_photo_tile("szbay_residential_facade.jpg", out_dir / "szbay_residential_facade.png", size, level_strength=0.55, blend_frac=0.010)
+    res_arr = _save_photo_tile("szbay_residential_facade.jpg", out_dir / "szbay_residential_facade.png", size, level_strength=0.55, blend_frac=0.010)
     _save_photo_tile("szbay_hill_forest.jpg", out_dir / "szbay_hill_forest.png", size, level_strength=0.28, blend_frac=0.0, organic_seamless=True)
 
+    # Luxury MixC stone-and-glass podium storefront (crop bottom 2.2% threshold sliver cleanly!)
+    pod_raw = _load_rgb(ART_DIR / "szbay_podium_retail.jpg")
+    pw, ph = pod_raw.size
+    pod_crop = pod_raw.crop((0, 0, pw, int(ph * 0.978))).resize((size, size), Image.LANCZOS)
+    pod_arr = _level_and_tile(np.asarray(pod_crop, dtype=np.float32) / 255.0, level_strength=0.35, blend_frac=0.008)
+    Image.fromarray(np.clip(pod_arr * 255.0, 0, 255).astype(np.uint8), mode="RGB").save(out_dir / "szbay_podium_retail.png")
+
     # Derived glossy architectural glass roughness + recessed mullion normal maps
+    nrm_sz = 512 if size <= 1024 else size
+
+    def _save_nrm(im: Image.Image, name: str) -> None:
+        if im.size != (nrm_sz, nrm_sz):
+            im = im.resize((nrm_sz, nrm_sz), Image.LANCZOS)
+        im.save(out_dir / name)
+
     glass_nrm, glass_rough = _derive_curtain_maps(teal, normal_strength=2.6, glass_rough=0.08, frame_rough=0.45)
-    glass_nrm.save(out_dir / "szbay_glass_normal.png")
+    _save_nrm(glass_nrm, "szbay_glass_normal.png")
     glass_rough.save(out_dir / "szbay_glass_rough.png")
+    champ_nrm, champ_rough = _derive_curtain_maps(champagne, normal_strength=2.9, glass_rough=0.08, frame_rough=0.36)
+    _save_nrm(champ_nrm, "szbay_glass_champagne_normal.png")
+    champ_rough.save(out_dir / "szbay_glass_champagne_rough.png")
     chunsun_nrm, _ = _derive_curtain_maps(chunsun, normal_strength=3.4, glass_rough=0.07, frame_rough=0.38)
-    chunsun_nrm.save(out_dir / "szbay_chunsun_normal.png")
+    _save_nrm(chunsun_nrm, "szbay_chunsun_normal.png")
     cocoon_nrm, _ = _derive_curtain_maps(cocoon, normal_strength=3.2, glass_rough=0.14, frame_rough=0.46)
-    cocoon_nrm.save(out_dir / "szbay_cocoon_normal.png")
+    _save_nrm(cocoon_nrm, "szbay_cocoon_normal.png")
+    pod_nrm, pod_rough = _derive_stone_glaze_maps(pod_arr, normal_strength=3.2, glass_rough=0.07, stone_rough=0.72)
+    _save_nrm(pod_nrm, "szbay_podium_retail_normal.png")
+    pod_rough.save(out_dir / "szbay_podium_retail_rough.png")
+    res_nrm, res_rough = _derive_stone_glaze_maps(res_arr, normal_strength=3.0, glass_rough=0.09, stone_rough=0.76)
+    _save_nrm(res_nrm, "szbay_residential_normal.png")
+    res_rough.save(out_dir / "szbay_residential_rough.png")
 
     # 2. Real Poly Haven CC0 photo PBR ground sets (granite CBD plaza + red permeable greenway + REAL natural grass!)
     _process_cc0_set("szbay_ph_granite", out_dir, size, albedo_name="szbay_city_ground", sat_mul=0.90, bright=1.02)
