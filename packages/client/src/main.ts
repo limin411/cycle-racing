@@ -490,6 +490,11 @@ async function main(): Promise<void> {
       };
       syncShowcase();
     },
+    onUseItemSlot: (slot) => {
+      if (phase !== 'racing' || role !== 'racer') return;
+      unlockAllAudio();
+      input.triggerItemUse(slot);
+    },
     onOpenTvMode: () => {
       // Leaving from the lobby drops the server-side seat immediately; clear the
       // local token so returning from /tv shows Join without an invalid_reconnect toast.
@@ -1048,7 +1053,10 @@ async function main(): Promise<void> {
           posture: predicted.posture as Posture,
           heldItem: predicted.heldItem,
           heldItemCharges: predicted.heldItemCharges,
+          heldItem2: predicted.heldItem2,
+          heldItem2Charges: predicted.heldItem2Charges,
           pendingItem: predicted.pendingItem,
+          pendingItemSlot: predicted.pendingItemSlot,
           itemRollEndsAtServerTime: predicted.itemRollEndsAt ?? null,
           superSprintTimer: predicted.superSprintTimer,
           drafting: predicted.drafting,
@@ -1069,7 +1077,10 @@ async function main(): Promise<void> {
           posture: localSnap.posture,
           heldItem: localSnap.heldItem,
           heldItemCharges: localSnap.heldItemCharges ?? 0,
+          heldItem2: localSnap.heldItem2 ?? null,
+          heldItem2Charges: localSnap.heldItem2Charges ?? 0,
           pendingItem: localSnap.pendingItem ?? null,
+          pendingItemSlot: localSnap.pendingItemSlot === 1 ? 1 : 0,
           itemRollEndsAtServerTime: localSnap.itemRollEndsAtServerTime ?? null,
           superSprintTimer: localSnap.superSprintTimer ?? 0,
           drafting: localSnap.drafting === true,
@@ -1095,7 +1106,10 @@ async function main(): Promise<void> {
       posture: target.posture,
       heldItem: target.heldItem,
       heldItemCharges: target.heldItemCharges ?? 0,
+      heldItem2: target.heldItem2 ?? null,
+      heldItem2Charges: target.heldItem2Charges ?? 0,
       pendingItem: target.pendingItem ?? null,
+      pendingItemSlot: target.pendingItemSlot === 1 ? 1 : 0,
       itemRollEndsAtServerTime: target.itemRollEndsAtServerTime ?? null,
       superSprintTimer: target.superSprintTimer ?? 0,
       drafting: target.drafting === true,

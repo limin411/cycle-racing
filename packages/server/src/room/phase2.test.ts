@@ -683,7 +683,7 @@ describe('Phase 2 hardening invariants', () => {
     expect(expire?.payload).toMatchObject({ itemId: 'traffic_cone', ownerId: wa.playerId });
   });
 
-  it('keeps a single pending/held item slot across repeated item boxes', () => {
+  it('keeps at most two held items and ignores extra boxes while rolling or full', () => {
     const h = createHarness();
     const a = h.client();
     const wa = h.join(a, 'Alice');
@@ -695,8 +695,10 @@ describe('Phase 2 hardening invariants', () => {
     h.room.tick();
     const pending = alice.pendingItem;
     expect(pending).not.toBeNull();
+    expect(alice.pendingItemSlot).toBe(0);
     expect(h.room.getItemBoxes().find((b) => b.id === itemBoxes[0].id)?.active).toBe(false);
 
+    // Extra box while slot 0 is still rolling must be ignored.
     alice.s = itemBoxes[1].s;
     alice.d = itemBoxes[1].d;
     h.setNow(go + 80);
@@ -704,17 +706,38 @@ describe('Phase 2 hardening invariants', () => {
     expect(alice.pendingItem).toBe(pending);
     expect(h.room.getItemBoxes().find((b) => b.id === itemBoxes[1].id)?.active).toBe(true);
 
+    // Move clear of box 2 while slot 0 completes, then drive onto box 2 for slot 1.
+    alice.s = itemBoxes[1].s + 20;
     h.setNow(go + 40 + ITEM_ROLL_DURATION_MS + 20);
     h.room.tick();
     expect(alice.pendingItem).toBeNull();
     expect(alice.heldItem).toBe(pending);
 
+    // Second slot accepts the next box after slot 0 finishes rolling.
     alice.s = itemBoxes[1].s;
     alice.d = itemBoxes[1].d;
     h.setNow(go + 40 + ITEM_ROLL_DURATION_MS + 60);
     h.room.tick();
     expect(alice.heldItem).toBe(pending);
-    expect(h.room.getItemBoxes().find((b) => b.id === itemBoxes[1].id)?.active).toBe(true);
+    expect(alice.pendingItem).not.toBeNull();
+    expect(alice.pendingItemSlot).toBe(1);
+    expect(h.room.getItemBoxes().find((b) => b.id === itemBoxes[1].id)?.active).toBe(false);
+
+    const pending2 = alice.pendingItem;
+    h.setNow(go + 40 + ITEM_ROLL_DURATION_MS * 2 + 80);
+    h.room.tick();
+    expect(alice.pendingItem).toBeNull();
+    expect(alice.heldItem2).toBe(pending2);
+
+    // Third box while both slots are full must be ignored.
+    if (itemBoxes[2]) {
+      alice.s = itemBoxes[2].s;
+      alice.d = itemBoxes[2].d;
+      h.setNow(go + 40 + ITEM_ROLL_DURATION_MS * 2 + 120);
+      h.room.tick();
+      expect(alice.pendingItem).toBeNull();
+      expect(h.room.getItemBoxes().find((b) => b.id === itemBoxes[2].id)?.active).toBe(true);
+    }
   });
 
   it('records itemUseSeq while empty/pending but consumes only newer seq when holding an item', () => {
@@ -926,5 +949,86 @@ describe('Phase 2 hardening invariants', () => {
     const master = result.awards.find((aw) => aw.id === 'item_master');
     expect(master?.playerId).toBe(ai.id);
     expect(master?.valueLabel).toBe('3 次');
+  });
+
+  it('holds up to 2 independent items and routes explicit itemUseSlot 0/1', () => {
+    const h = createHarness();
+    const a = h.client();
+    const wa = h.join(a, 'Alice');
+    configure(h, a, { itemsEnabled: true });
+    const go = startRace(h, a);
+    const boxes = meta.triggers.filter((t) => t.type === 'ITEM_BOX');
+    expect(boxes.length).toBeGreaterThanOrEqual(2);
+
+    // Pick up first item -> rolls into slot 0.
+    const box1 = boxes[0]!;
+    place(wa.playerId, h, box1.s, box1.d, 10);
+    let now = go + 40;
+    h.setNow(now);
+    h.room.tick();
+    const racer = h.room.getRacers()[0]!;
+    expect(racer.pendingItemSlot).toBe(0);
+    now += ITEM_ROLL_DURATION_MS;
+    h.setNow(now);
+    h.room.tick();
+    expect(racer.heldItem).not.toBeNull();
+    expect(racer.heldItem2).toBeNull();
+
+    // Pick up second item -> rolls into slot 1.
+    const box2 = boxes[1]!;
+    place(wa.playerId, h, box2.s, box2.d, 10);
+    now += 40;
+    h.setNow(now);
+    h.room.tick();
+    expect(racer.pendingItemSlot).toBe(1);
+    now += ITEM_ROLL_DURATION_MS;
+    h.setNow(now);
+    h.room.tick();
+    expect(racer.heldItem).not.toBeNull();
+    expect(racer.heldItem2).not.toBeNull();
+
+    // Cannot pick up a third item when both slots are full.
+    if (boxes[2]) {
+      place(wa.playerId, h, boxes[2].s, boxes[2].d, 10);
+      now += 40;
+      h.setNow(now);
+      h.room.tick();
+      expect(racer.pendingItem).toBeNull();
+    }
+
+    // Set known items and test explicit slot selection.
+    racer.heldItem = 'energy_drink';
+    racer.heldItem2 = 'aero_shield';
+    h.send(a, inputMsg(1, 1, { itemUseSlot: 1 }));
+    now += 40;
+    h.setNow(now);
+    h.room.tick();
+    expect(racer.heldItem).toBe('energy_drink');
+    expect(racer.heldItem2).toBeNull();
+    expect(racer.shieldTimer).toBeGreaterThan(0);
+
+    // Explicit slot 1 when empty must not consume slot 0.
+    h.send(a, inputMsg(2, 2, { itemUseSlot: 1 }));
+    now += 40;
+    h.setNow(now);
+    h.room.tick();
+    expect(racer.heldItem).toBe('energy_drink');
+
+    // Explicit slot 0 consumes energy_drink.
+    h.send(a, inputMsg(3, 3, { itemUseSlot: 0 }));
+    now += 40;
+    h.setNow(now);
+    h.room.tick();
+    expect(racer.heldItem).toBeNull();
+    expect(racer.superSprintTimer).toBeGreaterThan(0);
+
+    // Omitted itemUseSlot consumes slot 1 if slot 0 is empty.
+    racer.heldItem = null;
+    racer.heldItem2 = 'energy_drink';
+    h.send(a, inputMsg(4, 4));
+    now += 40;
+    h.setNow(now);
+    h.room.tick();
+    expect(racer.heldItem2).toBeNull();
   });
 });

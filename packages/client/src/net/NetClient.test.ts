@@ -110,6 +110,29 @@ describe('NetClient snapshot synchronization', () => {
     });
     expect(target.itemRollEndsAt).toBe(999);
   });
+
+  it('restores and merges heldItem2 and pendingItemSlot', () => {
+    const target = racerStateFromSnapshot(
+      { ...snapshot, heldItem: 'energy_drink', heldItem2: 'aero_shield', pendingItemSlot: 1 },
+      flatMeta(),
+    );
+    expect(target.heldItem2).toBe('aero_shield');
+    expect(target.pendingItemSlot).toBe(1);
+    const updated = racerStateFromSnapshot(
+      {
+        ...snapshot,
+        heldItem: null,
+        heldItem2: 'banana_peel',
+        heldItem2Charges: 2,
+        pendingItemSlot: 0,
+      },
+      flatMeta(),
+    );
+    mergeAuthoritativeNonPositional(target, updated);
+    expect(target.heldItem2).toBe('banana_peel');
+    expect(target.heldItem2Charges).toBe(2);
+    expect(target.pendingItemSlot).toBe(0);
+  });
 });
 
 describe('NetClient prediction options', () => {

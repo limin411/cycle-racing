@@ -50,6 +50,7 @@ export interface VehicleVisualState extends VehicleTransformInput {
   megaTimer?: number;
   ghostTimer?: number;
   heldItem?: AnyItemId | null;
+  heldItem2?: AnyItemId | null;
   empLockTimer?: number;
   transAmTimer?: number;
   ifieldTimer?: number;
@@ -255,7 +256,7 @@ export class VehicleView {
 
     this.bazookaAnchor = new THREE.Group();
     this.bazookaAnchor.name = 'GundamHyperBazookaAnchor';
-    this.bazookaAnchor.position.set(-0.39, 1.56, 0.08);
+    this.bazookaAnchor.position.set(-0.39, 1.77, 0.08);
     this.bazookaAnchor.visible = false;
     this.root.add(this.bazookaAnchor);
 
@@ -731,7 +732,8 @@ export class VehicleView {
 
     // Held Hyper Bazooka over Gundam's right shoulder + recoil / muzzle flash!
     if (this.isMecha) {
-      const holdingBazooka = state.heldItem === 'hyper_bazooka';
+      const holdingBazooka =
+        state.heldItem === 'hyper_bazooka' || state.heldItem2 === 'hyper_bazooka';
       if (holdingBazooka) this.ensureBazookaLoaded();
       if (this.bazookaFlashTimer > 0) {
         this.bazookaFlashTimer = Math.max(0, this.bazookaFlashTimer - safeDt);
@@ -746,7 +748,7 @@ export class VehicleView {
         this.bazookaBackblast.visible = false;
       }
       this.bazookaRecoil = Math.max(0, this.bazookaRecoil - safeDt * 1.8);
-      this.bazookaAnchor.position.set(-0.39, 1.56, 0.08 - this.bazookaRecoil);
+      this.bazookaAnchor.position.set(-0.39, 1.77, 0.08 - this.bazookaRecoil);
       this.bazookaAnchor.visible = holdingBazooka || this.bazookaFlashTimer > 0;
     }
 

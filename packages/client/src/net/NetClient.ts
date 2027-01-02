@@ -102,6 +102,8 @@ export interface NetRenderRacer {
   crownScore?: number;
   ghostTimer?: number;
   heldItem?: string | null;
+  heldItem2?: string | null;
+  pendingItemSlot?: 0 | 1;
   empLockTimer?: number;
   transAmTimer?: number;
   ifieldTimer?: number;
@@ -266,8 +268,11 @@ export function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta 
     stallTimer: finiteNumber(snapshot.stallTimer),
     startBurstTimer: finiteNumber(snapshot.startBurstTimer),
     heldItem: snapshot.heldItem ?? null,
-    pendingItem: snapshot.pendingItem ?? null,
     heldItemCharges: snapshot.heldItemCharges ?? 0,
+    heldItem2: snapshot.heldItem2 ?? null,
+    heldItem2Charges: snapshot.heldItem2Charges ?? 0,
+    pendingItem: snapshot.pendingItem ?? null,
+    pendingItemSlot: snapshot.pendingItemSlot === 1 ? 1 : 0,
     superSprintTimer: finiteNumber(snapshot.superSprintTimer),
     magnetTargetId: snapshot.magnetTargetId ?? null,
     magnetTimer: finiteNumber(snapshot.magnetTimer),
@@ -353,7 +358,10 @@ export function mergeAuthoritativeNonPositional(target: RacerState, source: Race
   target.startBurstTimer = source.startBurstTimer;
   target.heldItem = source.heldItem;
   target.heldItemCharges = source.heldItemCharges;
+  target.heldItem2 = source.heldItem2;
+  target.heldItem2Charges = source.heldItem2Charges;
   target.pendingItem = source.pendingItem;
+  target.pendingItemSlot = source.pendingItemSlot;
   target.itemRollEndsAt = source.itemRollEndsAt;
   target.superSprintTimer = source.superSprintTimer;
   target.magnetTargetId = source.magnetTargetId;
@@ -1408,6 +1416,7 @@ export class NetClient {
           superSprintTimer: predicted.superSprintTimer,
           drafting: predicted.drafting,
           pendingItem: predicted.pendingItem,
+          pendingItemSlot: predicted.pendingItemSlot,
           itemRollEndsAtServerTime: predicted.itemRollEndsAt ?? null,
           magnetTargetId: predicted.magnetTargetId,
           crosswindTimer: predicted.crosswindTimer,
@@ -1416,6 +1425,7 @@ export class NetClient {
           crownScore: predicted.crownScore,
           ghostTimer: predicted.ghostTimer,
           heldItem: predicted.heldItem,
+          heldItem2: predicted.heldItem2,
           empLockTimer: predicted.empLockTimer,
           transAmTimer: predicted.transAmTimer,
           ifieldTimer: predicted.ifieldTimer,
@@ -1451,6 +1461,7 @@ export class NetClient {
         superSprintTimer: nearest.superSprintTimer ?? 0,
         drafting: nearest.drafting === true,
         pendingItem: nearest.pendingItem ?? null,
+        pendingItemSlot: nearest.pendingItemSlot === 1 ? 1 : 0,
         itemRollEndsAtServerTime: nearest.itemRollEndsAtServerTime ?? null,
         magnetTargetId: nearest.magnetTargetId ?? null,
         crosswindTimer: nearest.crosswindTimer ?? 0,
@@ -1459,6 +1470,7 @@ export class NetClient {
         crownScore: nearest.crownScore ?? 0,
         ghostTimer: nearest.ghostTimer ?? 0,
         heldItem: nearest.heldItem ?? null,
+        heldItem2: nearest.heldItem2 ?? null,
         empLockTimer: nearest.empLockTimer ?? 0,
         transAmTimer: nearest.transAmTimer ?? 0,
         ifieldTimer: nearest.ifieldTimer ?? 0,

@@ -96,8 +96,14 @@ export interface RacerState {
   heldItem: AnyItemId | null;
   /** v0.3: remaining uses on multi-charge items (e.g. triple_drink = 3). */
   heldItemCharges: number;
+  /** Second held item slot (key 2; max 2 items held simultaneously). */
+  heldItem2: AnyItemId | null;
+  /** Remaining uses on the second held item slot. */
+  heldItem2Charges: number;
   /** Phase 2: item sealed in the 1.2s roulette roll (not usable yet). */
   pendingItem: AnyItemId | null;
+  /** Slot (0 or 1) receiving the currently rolling item. */
+  pendingItemSlot: 0 | 1;
   /** Server timestamp (ms) when the current roulette roll completes. */
   itemRollEndsAt?: number;
   /** Phase 2 timers / status. */
@@ -235,7 +241,10 @@ function createEmptyRacer(id: string): RacerState {
     startBurstTimer: 0,
     heldItem: null,
     heldItemCharges: 0,
+    heldItem2: null,
+    heldItem2Charges: 0,
     pendingItem: null,
+    pendingItemSlot: 0,
     superSprintTimer: 0,
     magnetTargetId: null,
     magnetTimer: 0,

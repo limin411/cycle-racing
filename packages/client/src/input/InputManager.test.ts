@@ -110,4 +110,68 @@ describe('InputManager (pure logic, no DOM)', () => {
       (globalThis as unknown as { window: unknown }).window = prevWindow;
     }
   });
+
+  it('binds Space to hop and Digit1/Digit2 to explicit item slots', () => {
+    const listeners = new Map<string, Array<(e: unknown) => void>>();
+    const fakeWindow = {
+      addEventListener: (type: string, fn: (e: unknown) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      removeEventListener: (type: string, fn: (e: unknown) => void) => {
+        listeners.set(
+          type,
+          (listeners.get(type) ?? []).filter((entry) => entry !== fn),
+        );
+      },
+    };
+    const prevWindow = globalThis.window;
+    (globalThis as unknown as { window: unknown }).window = fakeWindow;
+    const emitKey = (type: 'keydown' | 'keyup', code: string, target?: unknown) => {
+      for (const fn of listeners.get(type) ?? []) {
+        fn({ code, key: code, repeat: false, target, preventDefault: () => {} });
+      }
+    };
+    try {
+      const input = new InputManager();
+      emitKey('keydown', 'Space');
+      let snap = input.nextInput();
+      expect(snap.hop).toBe(1);
+      expect(snap.itemUseSeq).toBe(0);
+      emitKey('keyup', 'Space');
+      expect(input.nextInput().hop).toBe(0);
+
+      // Space on a focused button must not trigger hop.
+      emitKey('keydown', 'Space', { tagName: 'BUTTON' });
+      expect(input.nextInput().hop).toBe(0);
+
+      // Digit1 selects slot 0, Digit2 selects slot 1, KeyE uses smart fallback.
+      emitKey('keydown', 'Digit1');
+      snap = input.nextInput();
+      expect(snap.itemUseSeq).toBe(1);
+      expect(snap.itemUseSlot).toBe(0);
+      emitKey('keyup', 'Digit1');
+
+      emitKey('keydown', 'Digit2');
+      snap = input.nextInput();
+      expect(snap.itemUseSeq).toBe(2);
+      expect(snap.itemUseSlot).toBe(1);
+      emitKey('keyup', 'Digit2');
+
+      emitKey('keydown', 'KeyE');
+      snap = input.nextInput();
+      expect(snap.itemUseSeq).toBe(3);
+      expect(snap.itemUseSlot).toBeUndefined();
+      emitKey('keyup', 'KeyE');
+
+      input.triggerItemUse(1);
+      snap = input.nextInput();
+      expect(snap.itemUseSeq).toBe(4);
+      expect(snap.itemUseSlot).toBe(1);
+      input.dispose();
+    } finally {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
+  });
 });

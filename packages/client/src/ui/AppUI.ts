@@ -69,7 +69,12 @@ import {
 import { isFullscreenActive, isFullscreenSupported, onFullscreenChange, toggleFullscreen } from './fullscreen';
 import { CustomSelect, closeAnyOpenCustomSelect } from './CustomSelect';
 import { MiniMap, type MiniMapRacer } from './MiniMap';
-import { computeItemSlotState, computeRankDelta, formatRaceTimeMs } from './hudState';
+import {
+  computeItemSlotState,
+  computeRankDelta,
+  formatRaceTimeMs,
+  type ItemSlotState,
+} from './hudState';
 import { RecordsModal } from './RecordsModal';
 
 export interface UiLanInfo {
@@ -112,6 +117,7 @@ export interface AppUIHandlers {
   onRematch(): void;
   onReturnToLobby(): void;
   onCycleSpectator(): void;
+  onUseItemSlot?(slot: 0 | 1): void;
   onSendEmote?(emoteId: EmoteId, bell?: boolean): void;
   onCheer?(): void;
   onSetTeam?(team: TeamId, targetPlayerId?: string): void;
@@ -148,7 +154,10 @@ export interface HudFrameInfo {
     posture: Posture;
     heldItem: AnyItemId | null;
     heldItemCharges?: number;
+    heldItem2?: AnyItemId | null;
+    heldItem2Charges?: number;
     pendingItem?: AnyItemId | null;
+    pendingItemSlot?: 0 | 1;
     itemRollEndsAtServerTime?: number | null;
     superSprintTimer?: number;
     drafting?: boolean;
@@ -227,6 +236,9 @@ interface HudCache {
   itemId: string;
   itemRolling: boolean;
   itemRollPct: number;
+  item2Id: string;
+  item2Rolling: boolean;
+  item2RollPct: number;
   perf: string;
   rankDelta: string;
   status: string;
@@ -673,9 +685,9 @@ const SHELL_HTML = `
         <span class="pc-hint-sep" aria-hidden="true"></span>
         <span class="pc-hint-item is-accent-boost"><kbd>Shift</kbd><span data-i18n="hint.boostStart"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item"><kbd>X</kbd><span data-i18n="hint.hop"></span></span>
+        <span class="pc-hint-item"><kbd>Space</kbd><span data-i18n="hint.hop"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
-        <span class="pc-hint-item is-accent-item"><kbd>Space</kbd><span data-i18n="hint.item"></span></span>
+        <span class="pc-hint-item is-accent-item"><span class="kbd-pair"><kbd>1</kbd><kbd>2</kbd></span><span data-i18n="hint.item"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
         <span class="pc-hint-item"><kbd>C</kbd><span data-i18n="hint.rear"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
@@ -718,10 +730,17 @@ const SHELL_HTML = `
     </div>
 
     <div class="hud-top-right">
-      <div id="hud-item" class="hud-chip hud-item-chip is-empty" data-item-id="">
-        <span id="hud-item-icon" class="hud-item-icon" aria-hidden="true">🎁</span>
-        <span id="hud-item-label" class="hud-item-label"></span>
-        <kbd class="hud-kbd hud-kbd-item" aria-hidden="true">Space</kbd>
+      <div class="hud-items-group">
+        <div id="hud-item" class="hud-chip hud-item-chip is-empty" data-item-id="" data-item-slot="0">
+          <span id="hud-item-icon" class="hud-item-icon" aria-hidden="true">🎁</span>
+          <span id="hud-item-label" class="hud-item-label"></span>
+          <kbd class="hud-kbd hud-kbd-item" aria-hidden="true">1</kbd>
+        </div>
+        <div id="hud-item-2" class="hud-chip hud-item-chip is-empty" data-item-id="" data-item-slot="1">
+          <span id="hud-item-2-icon" class="hud-item-icon" aria-hidden="true">🎁</span>
+          <span id="hud-item-2-label" class="hud-item-label"></span>
+          <kbd class="hud-kbd hud-kbd-item" aria-hidden="true">2</kbd>
+        </div>
       </div>
       <div id="hud-timer" class="hud-timer" data-i18n-aria="hud.timerAria">00:00.00</div>
       <div id="hud-perf" class="hud-perf">0 FPS · 0 DC</div>
@@ -744,6 +763,8 @@ const SHELL_HTML = `
       <span class="pc-hint-sep" aria-hidden="true"></span>
       <span class="pc-hint-item"><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span><span data-i18n="hint.gasBrake"></span></span>
       <span class="pc-hint-sep" aria-hidden="true"></span>
+      <span class="pc-hint-item"><kbd>Space</kbd><span data-i18n="hint.hop"></span></span>
+      <span class="pc-hint-sep" aria-hidden="true"></span>
       <span class="pc-hint-item"><kbd>C</kbd><span data-i18n="hint.rear"></span></span>
       <span class="pc-hint-sep" aria-hidden="true"></span>
       <span id="pc-hint-cruise" class="pc-hint-item pc-hint-cruise"><kbd>T</kbd><span id="pc-hint-cruise-label"></span></span>
@@ -752,7 +773,12 @@ const SHELL_HTML = `
       <div id="pc-hint-item" class="pc-action-card pc-action-use">
         <span id="pc-hint-item-icon" class="pc-action-icon" aria-hidden="true">🎁</span>
         <span class="pc-action-text" data-i18n="hint.item"></span>
-        <kbd>Space</kbd>
+        <kbd>1</kbd>
+      </div>
+      <div id="pc-hint-item-2" class="pc-action-card pc-action-use">
+        <span id="pc-hint-item-2-icon" class="pc-action-icon" aria-hidden="true">🎁</span>
+        <span class="pc-action-text" data-i18n="hint.item"></span>
+        <kbd>2</kbd>
       </div>
       <div id="pc-hint-boost" class="pc-action-card pc-action-boost">
         <span class="pc-action-icon" aria-hidden="true">${BOLT_ICON_SVG}</span>
@@ -877,7 +903,8 @@ const SHELL_HTML = `
         <dt data-i18n="settings.keySteer"></dt><dd><span class="kbd-pair"><kbd>A</kbd><kbd>D</kbd></span><span class="pc-hint-or" data-i18n="hint.or"></span><span class="kbd-pair"><kbd>←</kbd><kbd>→</kbd></span></dd>
         <dt data-i18n="settings.keyGasBrake"></dt><dd><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span><span class="pc-hint-or" data-i18n="hint.or"></span><span class="kbd-pair"><kbd>↑</kbd><kbd>↓</kbd></span></dd>
         <dt data-i18n="settings.keyBoost"></dt><dd class="is-accent-boost"><kbd>Shift</kbd><kbd>J</kbd><kbd>K</kbd></dd>
-        <dt data-i18n="settings.keyItem"></dt><dd class="is-accent-item"><kbd>Space</kbd><kbd>E</kbd><kbd>Enter</kbd></dd>
+        <dt data-i18n="settings.keyHop"></dt><dd><kbd>Space</kbd><kbd>X</kbd><kbd>Z</kbd></dd>
+        <dt data-i18n="settings.keyItem"></dt><dd class="is-accent-item"><kbd>1</kbd><kbd>2</kbd><kbd>E</kbd></dd>
         <dt data-i18n="settings.keyRear"></dt><dd><kbd>C</kbd><kbd>B</kbd></dd>
         <dt data-i18n="settings.keyCruise"></dt><dd><kbd>T</kbd></dd>
         <dt data-i18n="settings.keyFullBgm"></dt><dd><kbd>F</kbd><kbd>M</kbd></dd>
@@ -963,6 +990,9 @@ export class AppUI {
     itemId: '__unset__',
     itemRolling: false,
     itemRollPct: -1,
+    item2Id: '__unset__',
+    item2Rolling: false,
+    item2RollPct: -1,
     perf: '',
     rankDelta: '',
     status: '',
@@ -1083,6 +1113,9 @@ export class AppUI {
   private hudItem!: HTMLElement;
   private hudItemIcon!: HTMLElement;
   private hudItemLabel!: HTMLElement;
+  private hudItem2!: HTMLElement;
+  private hudItem2Icon!: HTMLElement;
+  private hudItem2Label!: HTMLElement;
   private hudPerf!: HTMLElement;
   private hudStatus!: HTMLElement;
   private hudRankDelta!: HTMLElement;
@@ -1092,6 +1125,8 @@ export class AppUI {
   private pcHintBoostLabel!: HTMLElement;
   private pcHintItem!: HTMLElement;
   private pcHintItemIcon!: HTMLElement;
+  private pcHintItem2!: HTMLElement;
+  private pcHintItem2Icon!: HTMLElement;
   private pcHintCruise!: HTMLElement;
   private pcHintCruiseLabel!: HTMLElement;
   private settingsBtn!: HTMLButtonElement;
@@ -1465,15 +1500,11 @@ export class AppUI {
     this.hudCache.itemId = 'empty';
     this.hudCache.itemRolling = false;
     this.hudCache.itemRollPct = -1;
-    this.hudItem.classList.add('is-empty');
-    this.hudItem.classList.remove('has-item', 'is-rolling');
-    this.pcHintItem.classList.remove('is-ready', 'is-rolling');
-    this.pcHintItemIcon.textContent = '🎁';
-    this.hudItem.style.removeProperty('--roll-progress');
-    this.hudItem.dataset.itemId = '';
-    this.hudItemIcon.textContent = '🎁';
-    this.hudItemLabel.textContent = t('hud.noItem');
-    this.hudItem.setAttribute('aria-label', t('hud.noItemAria'));
+    this.hudCache.item2Id = 'empty';
+    this.hudCache.item2Rolling = false;
+    this.hudCache.item2RollPct = -1;
+    this.resetItemSlotUi(this.hudItem, this.hudItemIcon, this.hudItemLabel, this.pcHintItem, this.pcHintItemIcon);
+    this.resetItemSlotUi(this.hudItem2, this.hudItem2Icon, this.hudItem2Label, this.pcHintItem2, this.pcHintItem2Icon);
 
     const perfDefault = '0 FPS · 0 DC';
     this.hudCache.perf = perfDefault;
@@ -1729,6 +1760,9 @@ export class AppUI {
     this.hudItem = requireEl<HTMLElement>(this.root, '#hud-item');
     this.hudItemIcon = requireEl<HTMLElement>(this.root, '#hud-item-icon');
     this.hudItemLabel = requireEl<HTMLElement>(this.root, '#hud-item-label');
+    this.hudItem2 = requireEl<HTMLElement>(this.root, '#hud-item-2');
+    this.hudItem2Icon = requireEl<HTMLElement>(this.root, '#hud-item-2-icon');
+    this.hudItem2Label = requireEl<HTMLElement>(this.root, '#hud-item-2-label');
     this.hudPerf = requireEl<HTMLElement>(this.root, '#hud-perf');
     this.hudStatus = requireEl<HTMLElement>(this.root, '#hud-status');
     this.hudRankDelta = requireEl<HTMLElement>(this.root, '#hud-rank-delta');
@@ -1738,6 +1772,8 @@ export class AppUI {
     this.pcHintBoostLabel = requireEl<HTMLElement>(this.root, '#pc-hint-boost-label');
     this.pcHintItem = requireEl<HTMLElement>(this.root, '#pc-hint-item');
     this.pcHintItemIcon = requireEl<HTMLElement>(this.root, '#pc-hint-item-icon');
+    this.pcHintItem2 = requireEl<HTMLElement>(this.root, '#pc-hint-item-2');
+    this.pcHintItem2Icon = requireEl<HTMLElement>(this.root, '#pc-hint-item-2-icon');
     this.pcHintCruise = requireEl<HTMLElement>(this.root, '#pc-hint-cruise');
     this.pcHintCruiseLabel = requireEl<HTMLElement>(this.root, '#pc-hint-cruise-label');
     this.settingsBtn = requireEl<HTMLButtonElement>(this.root, '#settings-btn');
@@ -1864,12 +1900,15 @@ export class AppUI {
     this.renderResults();
     this.recordsModal?.refreshLocale();
     this.hudCache.itemId = '__unset__';
+    this.hudCache.item2Id = '__unset__';
     this.hudCache.status = '__unset__';
     if (this.lastSnapshot) {
       this.updateSnapshotHud(this.lastSnapshot, this.clockAnchor?.serverNow ?? 0);
     } else {
       this.hudItemLabel.textContent = t('hud.noItem');
       this.hudItem.setAttribute('aria-label', t('hud.noItemAria'));
+      this.hudItem2Label.textContent = t('hud.noItem');
+      this.hudItem2.setAttribute('aria-label', t('hud.noItemAria'));
     }
   }
 
@@ -2410,6 +2449,12 @@ export class AppUI {
     });
     this.cancelCountdownBtn.addEventListener('click', () => {
       this.handlers.onCancelCountdown?.();
+    });
+    this.hudItem.addEventListener('click', () => {
+      this.handlers.onUseItemSlot?.(0);
+    });
+    this.hudItem2.addEventListener('click', () => {
+      this.handlers.onUseItemSlot?.(1);
     });
     this.hudEmoteBtn.addEventListener('click', () => {
       this.hudEmotePopover.hidden = !this.hudEmotePopover.hidden;
@@ -3295,6 +3340,68 @@ export class AppUI {
     }
   }
 
+  private resetItemSlotUi(
+    chip: HTMLElement,
+    icon: HTMLElement,
+    label: HTMLElement,
+    hint: HTMLElement,
+    hintIcon: HTMLElement,
+  ): void {
+    chip.classList.add('is-empty');
+    chip.classList.remove('has-item', 'is-rolling');
+    hint.classList.remove('is-ready', 'is-rolling');
+    hintIcon.textContent = '🎁';
+    chip.style.removeProperty('--roll-progress');
+    chip.dataset.itemId = '';
+    icon.textContent = '🎁';
+    label.textContent = t('hud.noItem');
+    chip.setAttribute('aria-label', t('hud.noItemAria'));
+  }
+
+  private applyItemSlotUi(
+    itemSlot: ItemSlotState,
+    rollPct: number,
+    isMystery: boolean,
+    chip: HTMLElement,
+    icon: HTMLElement,
+    label: HTMLElement,
+    hint: HTMLElement,
+    hintIcon: HTMLElement,
+  ): void {
+    const activeItem = itemSlot.itemId;
+    const meta = getItemMeta(activeItem);
+    const hideDuringRoll = isMystery && itemSlot.mode === 'rolling';
+    if (itemSlot.mode === 'ready' && meta && activeItem) {
+      const displayLabel = itemSlot.charges > 1 ? `${meta.label} ×${itemSlot.charges}` : meta.label;
+      chip.classList.remove('is-empty', 'is-rolling');
+      chip.classList.add('has-item');
+      hint.classList.add('is-ready');
+      hint.classList.remove('is-rolling');
+      hintIcon.textContent = meta.icon;
+      chip.dataset.itemId = activeItem;
+      icon.textContent = meta.icon;
+      label.textContent = displayLabel;
+      chip.setAttribute('aria-label', t('hud.heldItemAria', { item: displayLabel }));
+      chip.style.removeProperty('--roll-progress');
+    } else if (itemSlot.mode === 'rolling' && meta && activeItem) {
+      chip.classList.remove('is-empty', 'has-item');
+      chip.classList.add('is-rolling');
+      hint.classList.remove('is-ready');
+      hint.classList.add('is-rolling');
+      hintIcon.textContent = hideDuringRoll ? '❓' : meta.icon;
+      chip.dataset.itemId = hideDuringRoll ? '' : activeItem;
+      icon.textContent = hideDuringRoll ? '❓' : meta.icon;
+      label.textContent = hideDuringRoll ? t('hud.mysteryRolling') : t('hud.rolling');
+      chip.setAttribute(
+        'aria-label',
+        hideDuringRoll ? t('hud.mysteryRolling') : t('hud.rollingAria', { item: meta.label }),
+      );
+      chip.style.setProperty('--roll-progress', `${rollPct}%`);
+    } else {
+      this.resetItemSlotUi(chip, icon, label, hint, hintIcon);
+    }
+  }
+
   private updateSnapshotHud(snapshot: LocalSnapshot, serverNow = 0): void {
     const totalRacers = this.getTotalRacers(snapshot.rank);
     const rankNum = Math.max(1, Math.min(totalRacers, Math.round(snapshot.rank || 1)));
@@ -3359,71 +3466,68 @@ export class AppUI {
     }
 
     const heldItem = snapshot.heldItem ?? null;
+    const heldItem2 = snapshot.heldItem2 ?? null;
     const pendingItem = snapshot.pendingItem ?? null;
-    const itemSlot = computeItemSlotState(
+    const pendingSlot: 0 | 1 = snapshot.pendingItemSlot === 1 ? 1 : 0;
+    const isMystery = (this.room?.config.mutators ?? []).includes('mystery_boxes');
+    const itemSlot1 = computeItemSlotState(
       heldItem,
-      pendingItem,
+      pendingSlot === 0 ? pendingItem : null,
       snapshot.itemRollEndsAtServerTime ?? null,
       serverNow,
       snapshot.heldItemCharges ?? 1,
     );
-    const rollPct = itemSlot.rolling ? Math.round(itemSlot.progress * 100) : 0;
-    const itemKey = itemSlot.key;
+    const itemSlot2 = computeItemSlotState(
+      heldItem2,
+      pendingSlot === 1 ? pendingItem : null,
+      snapshot.itemRollEndsAtServerTime ?? null,
+      serverNow,
+      snapshot.heldItem2Charges ?? 1,
+    );
+    const rollPct1 = itemSlot1.rolling ? Math.round(itemSlot1.progress * 100) : 0;
     if (
-      itemKey !== this.hudCache.itemId ||
-      itemSlot.rolling !== this.hudCache.itemRolling ||
-      (itemSlot.rolling && rollPct !== this.hudCache.itemRollPct)
+      itemSlot1.key !== this.hudCache.itemId ||
+      itemSlot1.rolling !== this.hudCache.itemRolling ||
+      (itemSlot1.rolling && rollPct1 !== this.hudCache.itemRollPct)
     ) {
-      this.hudCache.itemId = itemKey;
-      this.hudCache.itemRolling = itemSlot.rolling;
-      this.hudCache.itemRollPct = rollPct;
-      const activeItem = itemSlot.itemId;
-      const meta = getItemMeta(activeItem);
-      const isMystery = (this.room?.config.mutators ?? []).includes('mystery_boxes');
-      const hideDuringRoll = isMystery && itemSlot.mode === 'rolling';
-      if (itemSlot.mode === 'ready' && meta && activeItem) {
-        const displayLabel = itemSlot.charges > 1 ? `${meta.label} ×${itemSlot.charges}` : meta.label;
-        this.hudItem.classList.remove('is-empty', 'is-rolling');
-        this.hudItem.classList.add('has-item');
-        this.pcHintItem.classList.add('is-ready');
-        this.pcHintItem.classList.remove('is-rolling');
-        this.touchItemBtn.classList.add('has-item');
-        this.touchItemBtn.classList.remove('is-rolling');
-        this.pcHintItemIcon.textContent = meta.icon;
-        this.hudItem.dataset.itemId = activeItem;
-        this.hudItemIcon.textContent = meta.icon;
-        this.hudItemLabel.textContent = displayLabel;
-        this.hudItem.setAttribute('aria-label', t('hud.heldItemAria', { item: displayLabel }));
-        this.hudItem.style.removeProperty('--roll-progress');
-      } else if (itemSlot.mode === 'rolling' && meta && activeItem) {
-        this.hudItem.classList.remove('is-empty', 'has-item');
-        this.hudItem.classList.add('is-rolling');
-        this.pcHintItem.classList.remove('is-ready');
-        this.pcHintItem.classList.add('is-rolling');
-        this.touchItemBtn.classList.remove('has-item');
-        this.touchItemBtn.classList.add('is-rolling');
-        this.pcHintItemIcon.textContent = hideDuringRoll ? '❓' : meta.icon;
-        this.hudItem.dataset.itemId = hideDuringRoll ? '' : activeItem;
-        this.hudItemIcon.textContent = hideDuringRoll ? '❓' : meta.icon;
-        this.hudItemLabel.textContent = hideDuringRoll ? t('hud.mysteryRolling') : t('hud.rolling');
-        this.hudItem.setAttribute(
-          'aria-label',
-          hideDuringRoll ? t('hud.mysteryRolling') : t('hud.rollingAria', { item: meta.label }),
-        );
-        this.hudItem.style.setProperty('--roll-progress', `${rollPct}%`);
-      } else {
-        this.hudItem.classList.add('is-empty');
-        this.hudItem.classList.remove('has-item', 'is-rolling');
-        this.pcHintItem.classList.remove('is-ready', 'is-rolling');
-        this.touchItemBtn.classList.remove('has-item', 'is-rolling');
-        this.pcHintItemIcon.textContent = '🎁';
-        this.hudItem.dataset.itemId = '';
-        this.hudItemIcon.textContent = '🎁';
-        this.hudItemLabel.textContent = t('hud.noItem');
-        this.hudItem.setAttribute('aria-label', t('hud.noItemAria'));
-        this.hudItem.style.removeProperty('--roll-progress');
-      }
+      this.hudCache.itemId = itemSlot1.key;
+      this.hudCache.itemRolling = itemSlot1.rolling;
+      this.hudCache.itemRollPct = rollPct1;
+      this.applyItemSlotUi(
+        itemSlot1,
+        rollPct1,
+        isMystery,
+        this.hudItem,
+        this.hudItemIcon,
+        this.hudItemLabel,
+        this.pcHintItem,
+        this.pcHintItemIcon,
+      );
     }
+    const rollPct2 = itemSlot2.rolling ? Math.round(itemSlot2.progress * 100) : 0;
+    if (
+      itemSlot2.key !== this.hudCache.item2Id ||
+      itemSlot2.rolling !== this.hudCache.item2Rolling ||
+      (itemSlot2.rolling && rollPct2 !== this.hudCache.item2RollPct)
+    ) {
+      this.hudCache.item2Id = itemSlot2.key;
+      this.hudCache.item2Rolling = itemSlot2.rolling;
+      this.hudCache.item2RollPct = rollPct2;
+      this.applyItemSlotUi(
+        itemSlot2,
+        rollPct2,
+        isMystery,
+        this.hudItem2,
+        this.hudItem2Icon,
+        this.hudItem2Label,
+        this.pcHintItem2,
+        this.pcHintItem2Icon,
+      );
+    }
+    const anyReady = itemSlot1.mode === 'ready' || itemSlot2.mode === 'ready';
+    const anyRolling = !anyReady && (itemSlot1.mode === 'rolling' || itemSlot2.mode === 'rolling');
+    this.touchItemBtn.classList.toggle('has-item', anyReady);
+    this.touchItemBtn.classList.toggle('is-rolling', anyRolling);
 
     const posture = typeof snapshot.posture === 'string' ? snapshot.posture : '';
     if (posture !== this.hudCache.posture) {

@@ -121,6 +121,7 @@ export interface RacerRenderState {
   megaTimer?: number;
   ghostTimer?: number;
   heldItem?: string | null;
+  heldItem2?: string | null;
   empLockTimer?: number;
   transAmTimer?: number;
   ifieldTimer?: number;
@@ -128,6 +129,7 @@ export interface RacerRenderState {
   funnelCharges?: number;
   stealthTimer?: number;
   pendingItem?: string | null;
+  pendingItemSlot?: 0 | 1;
   itemRollEndsAtServerTime?: number | null;
 }
 
@@ -1636,6 +1638,7 @@ export class TrackScene {
       megaTimer: racer.megaTimer ?? 0,
       ghostTimer: racer.ghostTimer ?? 0,
       heldItem: (racer.heldItem ?? null) as VehicleVisualState['heldItem'],
+      heldItem2: (racer.heldItem2 ?? null) as VehicleVisualState['heldItem2'],
       empLockTimer: racer.empLockTimer ?? 0,
       transAmTimer: racer.transAmTimer ?? 0,
       ifieldTimer: racer.ifieldTimer ?? 0,
@@ -2627,6 +2630,7 @@ export class TrackScene {
         visual.megaTimer = target.megaTimer ?? 0;
         visual.ghostTimer = target.ghostTimer ?? 0;
         visual.heldItem = (target.heldItem ?? null) as VehicleVisualState['heldItem'];
+        visual.heldItem2 = (target.heldItem2 ?? null) as VehicleVisualState['heldItem2'];
         visual.empLockTimer = target.empLockTimer ?? 0;
         visual.transAmTimer = target.transAmTimer ?? 0;
         visual.ifieldTimer = target.ifieldTimer ?? 0;
@@ -2653,6 +2657,7 @@ export class TrackScene {
         visual.megaTimer = target.megaTimer ?? 0;
         visual.ghostTimer = target.ghostTimer ?? 0;
         visual.heldItem = (target.heldItem ?? null) as VehicleVisualState['heldItem'];
+        visual.heldItem2 = (target.heldItem2 ?? null) as VehicleVisualState['heldItem2'];
         visual.empLockTimer = target.empLockTimer ?? 0;
         visual.transAmTimer = target.transAmTimer ?? 0;
         visual.ifieldTimer = target.ifieldTimer ?? 0;
@@ -2661,6 +2666,28 @@ export class TrackScene {
         visual.stealthTimer = target.stealthTimer ?? 0;
       }
       view.update(visual, dt);
+    }
+  }
+
+  private getShowcaseAnchor(baseH: number): { x: number; y: number; z: number } {
+    switch (this.skyPreset) {
+      case 'space_orbit':
+        // Clear open orbital vista well away from Tunnel 1 and Space Station spire ring.
+        return { x: 22, y: baseH + 24.0, z: 110 };
+      case 'snow_dusk':
+        // Clear alpine vista well away from the chalet roof.
+        return { x: 36, y: baseH + 18.0, z: 36 };
+      case 'sky_candy':
+      case 'toy_workshop':
+        // Clear sky vista outside the giant frosting donut canopy & support pillars.
+        return { x: 36, y: baseH + 18.0, z: 24 };
+      case 'water_sunny':
+        // Clear splash vista outside the pink slide tube & canopy pillars.
+        return { x: 36, y: baseH + 18.0, z: 36 };
+      case 'neon_night':
+        return { x: 0, y: baseH + 14.5, z: 20 };
+      default:
+        return { x: -12, y: baseH + 13.5, z: 12 };
     }
   }
 
@@ -2690,9 +2717,7 @@ export class TrackScene {
     if (this.podiumActive && this.phase === 'results' && this.meta) {
       const st = this.meta.samples[0];
       const baseH = st ? st.pos[1] : 6;
-      const px = this.skyPreset === 'neon_night' ? 0 : -12;
-      const pz = this.skyPreset === 'neon_night' ? 20 : 12;
-      const py = baseH + (this.skyPreset === 'neon_night' ? 14.5 : 13.5);
+      const { x: px, y: py, z: pz } = this.getShowcaseAnchor(baseH);
       const portrait = this.camera.aspect < 0.85;
       this._podiumAnchor.set(px, py, pz);
       this.podiumAngle += dt * 0.25;
@@ -2913,12 +2938,9 @@ export class TrackScene {
       const st = this.meta.samples[0];
       const baseH = st ? st.pos[1] : 6;
       const portrait = this.camera.aspect < 0.85;
+      const { x: sx, y: sy, z: sz } = this.getShowcaseAnchor(baseH);
+      this._showcaseAnchor.set(sx, sy, sz);
       if (this.skyPreset === 'space_orbit') {
-        // Open orbital vista soaring cleanly above Tunnel 1 launch bay roof!
-        const sx = 34;
-        const sy = baseH + 22.8;
-        const sz = 148;
-        this._showcaseAnchor.set(sx, sy, sz);
         if (portrait) {
           this._showcaseCamPos.set(sx + 2.8, sy + 1.35, sz + 5.1);
           this._showcaseLook.set(sx, sy + 0.85, sz);
@@ -2927,19 +2949,13 @@ export class TrackScene {
           this._showcaseCamPos.set(sx + 3.4, sy + 1.28, sz + 4.35);
           this._showcaseLook.set(sx + 0.52, sy + 0.94, sz - 0.62);
         }
+      } else if (portrait) {
+        this._showcaseCamPos.set(sx, sy + 1.05, sz + 4.4);
+        this._showcaseLook.set(sx, sy + 0.45, sz);
       } else {
-        const sx = this.skyPreset === 'neon_night' ? 0 : -12;
-        const sz = this.skyPreset === 'neon_night' ? 20 : 12;
-        const sy = baseH + (this.skyPreset === 'neon_night' ? 14.5 : 13.5);
-        this._showcaseAnchor.set(sx, sy, sz);
-        if (portrait) {
-          this._showcaseCamPos.set(sx, sy + 1.05, sz + 4.4);
-          this._showcaseLook.set(sx, sy + 0.45, sz);
-        } else {
-          // Frame rider sharply in the open left viewport clear of the right-hand card!
-          this._showcaseCamPos.set(sx + 0.85, sy + 0.95, sz + 3.55);
-          this._showcaseLook.set(sx + 0.82, sy + 0.68, sz);
-        }
+        // Frame rider sharply in the open left viewport clear of the right-hand card!
+        this._showcaseCamPos.set(sx + 0.85, sy + 0.95, sz + 3.55);
+        this._showcaseLook.set(sx + 0.82, sy + 0.68, sz);
       }
       this.camera.position.lerp(this._showcaseCamPos, 1 - Math.exp(-6 * dt));
       this.camera.up.set(0, 1, 0);

@@ -127,7 +127,8 @@ export class AiDriver {
   /** Compute the next input; deterministic for a given seed and race history. */
   plan(racer: RacerState, ctx: AiPlanContext, dt: number): PlayerInput {
     this.seq += 1;
-    if (racer.heldItem) {
+    const hasHeldItem = racer.heldItem !== null || racer.heldItem2 !== null;
+    if (hasHeldItem) {
       if (!this.hasHeldItem) {
         this.hasHeldItem = true;
         this.itemUseTimer =
@@ -156,7 +157,7 @@ export class AiDriver {
     // 2. Seek a nearby active item box when eligible.
     const canPickItem =
       ctx.config.itemsEnabled &&
-      racer.heldItem === null &&
+      (racer.heldItem === null || racer.heldItem2 === null) &&
       racer.pendingItem === null &&
       racer.itemRollEndsAt === undefined &&
       !racer.finished;
@@ -205,7 +206,7 @@ export class AiDriver {
 
     // 6. Use held items after a short thinking delay.
     let itemUseNow = false;
-    if (racer.heldItem && this.itemUseTimer <= 0 && !racer.finished) {
+    if (hasHeldItem && this.itemUseTimer <= 0 && !racer.finished) {
       itemUseNow = true;
       this.itemUseSeq += 1;
       this.itemUseTimer =

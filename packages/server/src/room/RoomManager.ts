@@ -1480,6 +1480,7 @@ export class RoomManager {
     const boost = data.boost;
     const hop = data.hop;
     const itemUseSeq = data.itemUseSeq;
+    const itemUseSlot = data.itemUseSlot;
     const isBit = (v: unknown) => v === 0 || v === 1;
     if (
       typeof seq !== 'number' ||
@@ -1492,7 +1493,8 @@ export class RoomManager {
       (hop !== undefined && !isBit(hop)) ||
       typeof itemUseSeq !== 'number' ||
       !Number.isFinite(itemUseSeq) ||
-      itemUseSeq < 0
+      itemUseSeq < 0 ||
+      (itemUseSlot !== undefined && itemUseSlot !== 0 && itemUseSlot !== 1)
     ) {
       this.sendError(client, 'invalid_input', 'Invalid player input payload');
       return;
@@ -1505,6 +1507,7 @@ export class RoomManager {
       boost: boost as 0 | 1,
       ...(hop !== undefined ? { hop: hop as 0 | 1 } : {}),
       itemUseSeq,
+      ...(itemUseSlot !== undefined ? { itemUseSlot: itemUseSlot as 0 | 1 } : {}),
     };
     // Countdown boost-start window: latch the first boost press timestamp.
     if (this.phase === 'countdown' && normalized.boost === 1 && record.boostPressAt === null) {
@@ -1513,7 +1516,11 @@ export class RoomManager {
     // Stale or duplicate input sequence: keep the newest state, but never lose a newer itemUseSeq.
     if (record.lastInput.seq > 0 && normalized.seq <= record.lastInput.seq) {
       if (normalized.itemUseSeq > record.lastInput.itemUseSeq) {
-        record.lastInput = { ...record.lastInput, itemUseSeq: normalized.itemUseSeq };
+        record.lastInput = {
+          ...record.lastInput,
+          itemUseSeq: normalized.itemUseSeq,
+          itemUseSlot: normalized.itemUseSlot,
+        };
       }
       return;
     }
@@ -1721,14 +1728,36 @@ export class RoomManager {
         racer.itemRollEndsAt !== undefined &&
         stepServerTime >= racer.itemRollEndsAt
       ) {
-        racer.heldItem = racer.pendingItem;
-        racer.heldItemCharges = racer.heldItem === 'triple_drink' ? TRIPLE_DRINK_CHARGES : 1;
+        const preferredSlot: 0 | 1 = racer.pendingItemSlot ?? 0;
+        const targetSlot: 0 | 1 =
+          preferredSlot === 1
+            ? racer.heldItem2 === null
+              ? 1
+              : 0
+            : racer.heldItem === null
+              ? 0
+              : 1;
+        const rolledItem = racer.pendingItem;
+        const rolledCharges = rolledItem === 'triple_drink' ? TRIPLE_DRINK_CHARGES : 1;
+        if (targetSlot === 1) {
+          racer.heldItem2 = rolledItem;
+          racer.heldItem2Charges = rolledCharges;
+        } else {
+          racer.heldItem = rolledItem;
+          racer.heldItemCharges = rolledCharges;
+        }
         racer.pendingItem = null;
+        racer.pendingItemSlot = 0;
         racer.itemRollEndsAt = undefined;
         this.broadcast({
           type: 'event',
           kind: 'item_roll_ready',
-          payload: { playerId: racer.id, itemId: racer.heldItem, charges: racer.heldItemCharges },
+          payload: {
+            playerId: racer.id,
+            itemId: rolledItem,
+            charges: rolledCharges,
+            slot: targetSlot,
+          },
         });
       }
     }
@@ -1771,7 +1800,11 @@ export class RoomManager {
         // item presses fire immediately instead of waiting behind an older frame.
         input =
           record.lastInput.itemUseSeq > queued.itemUseSeq
-            ? { ...queued, itemUseSeq: record.lastInput.itemUseSeq }
+            ? {
+                ...queued,
+                itemUseSeq: record.lastInput.itemUseSeq,
+                itemUseSlot: record.lastInput.itemUseSlot,
+              }
             : queued;
       } else {
         input = record?.lastInput ?? defaultInput();
@@ -1781,7 +1814,22 @@ export class RoomManager {
       // Buffer presses during the final 250 ms of the item roulette so eager
       // players fire right when the roll completes instead of getting dropped.
       if (input.itemUseSeq > racer.lastConsumedItemSeq) {
-        if (racer.heldItem && !racer.finished) {
+        const reqSlot = input.itemUseSlot;
+        const targetSlot: 0 | 1 | null =
+          reqSlot === 0
+            ? racer.heldItem
+              ? 0
+              : null
+            : reqSlot === 1
+              ? racer.heldItem2
+                ? 1
+                : null
+              : racer.heldItem
+                ? 0
+                : racer.heldItem2
+                  ? 1
+                  : null;
+        if (targetSlot !== null && !racer.finished) {
           if ((racer.empLockTimer ?? 0) > 0 && (racer.transAmTimer ?? 0) <= 0) {
             racer.lastConsumedItemSeq = input.itemUseSeq;
             this.broadcast({
@@ -1791,12 +1839,13 @@ export class RoomManager {
             });
           } else {
             racer.lastConsumedItemSeq = input.itemUseSeq;
-            this.useHeldItem(racer, stepServerTime, meta);
+            this.useHeldItem(racer, stepServerTime, meta, targetSlot);
           }
         } else if (
           racer.pendingItem &&
           racer.itemRollEndsAt !== undefined &&
           racer.itemRollEndsAt - stepServerTime <= 250 &&
+          (reqSlot === undefined || reqSlot === (racer.pendingItemSlot ?? 0)) &&
           !racer.finished
         ) {
           // Hold itemUseSeq unconsumed until the roll completes.
@@ -1867,7 +1916,8 @@ export class RoomManager {
 
       // Item box pickup (disabled in time_trial; halved respawn & chaos weights in party_chaos).
       const itemsActive = this.config.itemsEnabled && this.config.mode !== 'time_trial';
-      if (itemsActive && !racer.finished && racer.heldItem === null && racer.pendingItem === null) {
+      const hasEmptySlot = racer.heldItem === null || racer.heldItem2 === null;
+      if (itemsActive && !racer.finished && racer.pendingItem === null && hasEmptySlot) {
         for (const box of this.itemBoxes) {
           if (!box.active) continue;
           const trig = meta.triggers.find((t) => t.type === 'ITEM_BOX' && t.id === box.id);
@@ -1896,12 +1946,14 @@ export class RoomManager {
                   this.racers.length,
                   this.rng,
                 );
+          const targetSlot: 0 | 1 = racer.heldItem === null ? 0 : 1;
           racer.pendingItem = item;
+          racer.pendingItemSlot = targetSlot;
           racer.itemRollEndsAt = stepServerTime + ITEM_ROLL_DURATION_MS;
           this.broadcast({
             type: 'event',
             kind: 'item_pickup',
-            payload: { playerId: racer.id, boxId: box.id },
+            payload: { playerId: racer.id, boxId: box.id, slot: targetSlot },
           });
           this.broadcast({
             type: 'event',
@@ -1910,6 +1962,7 @@ export class RoomManager {
               playerId: racer.id,
               boxId: box.id,
               itemId: item,
+              slot: targetSlot,
               endsAtServerTime: racer.itemRollEndsAt,
             },
           });
@@ -2138,17 +2191,33 @@ export class RoomManager {
     }
   }
 
-  private useHeldItem(racer: RacerState, stepServerTime: number, meta: TrackMeta): void {
-    const item = racer.heldItem;
+  private useHeldItem(
+    racer: RacerState,
+    stepServerTime: number,
+    meta: TrackMeta,
+    slot: 0 | 1 = 0,
+  ): void {
+    const item = slot === 1 ? racer.heldItem2 : racer.heldItem;
     if (!item) return;
+    const currentCharges = slot === 1 ? racer.heldItem2Charges : racer.heldItemCharges;
     if (item === 'triple_drink') {
-      const remaining = Math.max(1, racer.heldItemCharges || 1) - 1;
-      if (remaining > 0) {
+      const remaining = Math.max(1, currentCharges || 1) - 1;
+      if (slot === 1) {
+        if (remaining > 0) {
+          racer.heldItem2Charges = remaining;
+        } else {
+          racer.heldItem2 = null;
+          racer.heldItem2Charges = 0;
+        }
+      } else if (remaining > 0) {
         racer.heldItemCharges = remaining;
       } else {
         racer.heldItem = null;
         racer.heldItemCharges = 0;
       }
+    } else if (slot === 1) {
+      racer.heldItem2 = null;
+      racer.heldItem2Charges = 0;
     } else {
       racer.heldItem = null;
       racer.heldItemCharges = 0;
@@ -2160,6 +2229,7 @@ export class RoomManager {
       payload: {
         playerId: racer.id,
         itemId: item,
+        slot,
         s: Number(racer.s.toFixed(2)),
         d: Number(racer.d.toFixed(2)),
       },
@@ -2334,23 +2404,37 @@ export class RoomManager {
       }
       case 'item_swap': {
         const candidates = this.racers.filter(
-          (cand) => cand.id !== racer.id && !cand.finished && cand.heldItem !== null,
+          (cand) =>
+            cand.id !== racer.id &&
+            !cand.finished &&
+            (cand.heldItem !== null || cand.heldItem2 !== null),
         );
         if (candidates.length === 0) {
           racer.superSprintTimer = Math.max(racer.superSprintTimer, 1.4);
           break;
         }
         const target = candidates[Math.floor(this.rng() * candidates.length)]!;
-        const theirItem = target.heldItem;
-        const theirCharges = target.heldItemCharges;
-        target.heldItem = 'banana_peel';
-        target.heldItemCharges = 1;
-        racer.heldItem = theirItem;
-        racer.heldItemCharges = Math.max(1, theirCharges || 1);
+        const victimSlot: 0 | 1 = target.heldItem !== null ? 0 : 1;
+        const theirItem = victimSlot === 1 ? target.heldItem2 : target.heldItem;
+        const theirCharges = victimSlot === 1 ? target.heldItem2Charges : target.heldItemCharges;
+        if (victimSlot === 1) {
+          target.heldItem2 = 'banana_peel';
+          target.heldItem2Charges = 1;
+        } else {
+          target.heldItem = 'banana_peel';
+          target.heldItemCharges = 1;
+        }
+        if (slot === 1) {
+          racer.heldItem2 = theirItem;
+          racer.heldItem2Charges = Math.max(1, theirCharges || 1);
+        } else {
+          racer.heldItem = theirItem;
+          racer.heldItemCharges = Math.max(1, theirCharges || 1);
+        }
         this.broadcast({
           type: 'event',
           kind: 'item_roll_ready',
-          payload: { playerId: racer.id, itemId: theirItem },
+          payload: { playerId: racer.id, itemId: theirItem, slot },
         });
         break;
       }
@@ -3647,7 +3731,10 @@ export class RoomManager {
         startBurstTimer: Number(racer.startBurstTimer.toFixed(3)),
         heldItem: racer.heldItem,
         heldItemCharges: racer.heldItemCharges,
+        heldItem2: racer.heldItem2,
+        heldItem2Charges: racer.heldItem2Charges,
         pendingItem: racer.pendingItem,
+        pendingItemSlot: racer.pendingItemSlot,
         itemRollEndsAtServerTime: racer.itemRollEndsAt ?? null,
         superSprintTimer: Number(racer.superSprintTimer.toFixed(3)),
         drafting: racer.drafting,

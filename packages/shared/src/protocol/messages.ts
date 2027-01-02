@@ -196,6 +196,8 @@ export interface PlayerInput {
   hop?: 0 | 1;
   /** Monotonic item-use sequence; the server consumes each value idempotently. */
   itemUseSeq: number;
+  /** Optional explicit item slot (0 = key 1, 1 = key 2); omitted = first held slot. */
+  itemUseSlot?: 0 | 1;
 }
 
 export interface RoomConfig {
@@ -305,8 +307,14 @@ export interface RacerSnapshot {
   heldItem: AnyItemId | null;
   /** v0.3: remaining charges on multi-use items (e.g. triple_drink = 3). */
   heldItemCharges?: number;
+  /** Second held item slot (key 2; players can hold up to 2 items). */
+  heldItem2?: AnyItemId | null;
+  /** Remaining charges on the second held item slot. */
+  heldItem2Charges?: number;
   /** Phase 2: item sealed during the 1.2s roulette roll (not yet usable). */
   pendingItem?: AnyItemId | null;
+  /** Target slot (0 or 1) receiving the currently rolling item. */
+  pendingItemSlot?: 0 | 1;
   /** Phase 2: server timestamp when the roulette roll completes. */
   itemRollEndsAtServerTime?: number | null;
   /** Phase 2: remaining seconds of energy-drink super sprint. */

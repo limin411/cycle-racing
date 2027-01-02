@@ -18,7 +18,7 @@ export interface InputManagerOptions {
   container?: HTMLElement | null;
 }
 
-type KeyGroup = 'left' | 'right' | 'throttle' | 'brake' | 'boost' | 'hop' | 'lookback' | 'item';
+type KeyGroup = 'left' | 'right' | 'throttle' | 'brake' | 'boost' | 'hop' | 'lookback' | 'item1' | 'item2';
 
 type TouchAction = 'steer-left' | 'steer-right' | 'brake' | 'item' | 'boost' | 'hop';
 type TouchPointerKind = TouchAction | 'joystick';
@@ -35,9 +35,10 @@ const KEY_GROUPS: Record<KeyGroup, readonly string[]> = {
   throttle: ['KeyW', 'ArrowUp'],
   brake: ['KeyS', 'ArrowDown'],
   boost: ['ShiftLeft', 'ShiftRight', 'Shift', 'KeyJ', 'KeyK'],
-  hop: ['KeyX', 'KeyZ', 'KeyL'],
+  hop: ['Space', 'KeyX', 'KeyZ', 'KeyL'],
   lookback: ['KeyC', 'KeyB'],
-  item: ['Space', 'KeyE', 'Enter', 'NumpadEnter'],
+  item1: ['Digit1', 'Numpad1', 'KeyE', 'Enter', 'NumpadEnter'],
+  item2: ['Digit2', 'Numpad2'],
 };
 
 const TOGGLE_AUTO_KEY = 'KeyT';
@@ -50,7 +51,8 @@ const GAME_KEYS: ReadonlySet<string> = new Set<string>([
   ...KEY_GROUPS.boost,
   ...KEY_GROUPS.hop,
   ...KEY_GROUPS.lookback,
-  ...KEY_GROUPS.item,
+  ...KEY_GROUPS.item1,
+  ...KEY_GROUPS.item2,
   TOGGLE_AUTO_KEY,
 ]);
 
@@ -170,6 +172,7 @@ export class InputManager {
   private autoCruise = true;
   private seq = 0;
   private itemUseSeq = 0;
+  private itemUseSlot: 0 | 1 | undefined = undefined;
   private steer = 0;
   private targetSteer = 0;
   private steerEngaged = false;
@@ -237,6 +240,13 @@ export class InputManager {
 
   setAutoCruise(v: boolean): void {
     this.autoCruise = Boolean(v);
+  }
+
+  /** Trigger an item use from UI click/tap (`slot` undefined = first held slot). */
+  triggerItemUse(slot?: 0 | 1): void {
+    if (this.disposed) return;
+    this.itemUseSeq += 1;
+    this.itemUseSlot = slot;
   }
 
   getMobileSteerMode(): MobileSteerMode {
@@ -369,8 +379,13 @@ export class InputManager {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const code = canonicalKey(event);
     if (!GAME_KEYS.has(code)) return;
-    // Let Space/Enter activate a focused UI button/link instead of triggering an item.
-    if (isUiActivationTarget(event.target) && KEY_GROUPS.item.includes(code)) return;
+    // Let Space/Enter activate a focused UI button/link instead of hopping or triggering an item.
+    if (
+      isUiActivationTarget(event.target) &&
+      (code === 'Space' || code === 'Enter' || code === 'NumpadEnter')
+    ) {
+      return;
+    }
     event.preventDefault();
 
     const wasDown = this.pressedKeys.has(code);
@@ -384,9 +399,17 @@ export class InputManager {
       if (!event.repeat && !wasDown) this.autoCruise = !this.autoCruise;
       return;
     }
-    if (KEY_GROUPS.item.includes(code)) {
+    if (KEY_GROUPS.item1.includes(code)) {
       // Edge-triggered: ignore OS key-repeat and duplicate downs while held.
-      if (!event.repeat && !wasDown) this.itemUseSeq += 1;
+      if (!event.repeat && !wasDown) {
+        this.itemUseSeq += 1;
+        this.itemUseSlot = code === 'Digit1' || code === 'Numpad1' ? 0 : undefined;
+      }
+    } else if (KEY_GROUPS.item2.includes(code)) {
+      if (!event.repeat && !wasDown) {
+        this.itemUseSeq += 1;
+        this.itemUseSlot = 1;
+      }
     }
   };
 
@@ -473,9 +496,12 @@ export class InputManager {
     this.gamepadBrake = pressed(1) || pressed(6);
     this.gamepadHop = pressed(3) || pressed(5);
 
-    // X / LB => item use, rising edge only (no repeat while held).
+    // X / LB => item use (smart: slot 1 if held, else slot 2), rising edge only.
     const itemPressed = pressed(2) || pressed(4);
-    if (itemPressed && !this.gamepadItemPressed) this.itemUseSeq += 1;
+    if (itemPressed && !this.gamepadItemPressed) {
+      this.itemUseSeq += 1;
+      this.itemUseSlot = undefined;
+    }
     this.gamepadItemPressed = itemPressed;
   }
 
@@ -667,6 +693,7 @@ export class InputManager {
       // Item use is a one-shot edge on pointerdown; the pointer is still tracked
       // until release so a second finger cannot re-trigger this same pointer.
       this.itemUseSeq += 1;
+      this.itemUseSlot = undefined;
       actionInside.classList.add('is-pressed');
       if (this.itemPulseTimer !== null) clearTimeout(this.itemPulseTimer);
       this.itemPulseTimer = setTimeout(() => {
@@ -827,6 +854,7 @@ export class InputManager {
       boost,
       hop,
       itemUseSeq: this.itemUseSeq,
+      ...(this.itemUseSlot !== undefined ? { itemUseSlot: this.itemUseSlot } : {}),
     };
   }
 }
