@@ -285,6 +285,7 @@ export class ColyseusClient {
         vz: a.vz + (b.vz - a.vz) * t,
         speed: a.speed + (b.speed - a.speed) * t,
         steer: a.steer + (b.steer - a.steer) * t,
+        suspensionComp: a.suspensionComp + (b.suspensionComp - a.suspensionComp) * t,
       });
     }
     return out;

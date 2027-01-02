@@ -11,10 +11,14 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   getCatalog,
+  getRapierEquilibriumRideHeight,
+  getRapierMaxRayDist,
+  getRapierVehicleTuning,
   getTrackMeta,
   isMechaVehicle,
   MAX_FORK_ANGLE,
   MECHA_HIDDEN_NODE_NAMES,
+  resolveRapierTrackGravity,
 } from '@cycle-racing/shared';
 import { AssetManager } from './AssetManager';
 import { resolveCameraFov, resolveCameraRig } from './cameraRig';
@@ -74,6 +78,9 @@ interface RacerVisual {
   forkHandlebar?: THREE.Object3D | null;
   wheelRadius?: number;
   leanAngle: number;
+  /** Current body-origin-to-tire-contact distance along body `-up` (m). */
+  rideOffset: number;
+  rideOffsetInit: boolean;
 }
 
 const STEER_TURN_RATE_PER_SEC = 12;
@@ -196,6 +203,7 @@ export class V2GameEngine {
   private prevFocusSpinning = false;
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpLeanQuat = new THREE.Quaternion();
+  private readonly tmpUp = new THREE.Vector3();
   private readonly tmpZAxis = new THREE.Vector3(0, 0, 1);
   private estimatedDrawCalls = 0;
   private itemBoxMeshes = new Map<string, THREE.Mesh>();
@@ -663,6 +671,7 @@ export class V2GameEngine {
       this.fallbackBoxGeo,
       new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4, metalness: 0.2 }),
     );
+    fallback.position.y = 0.5;
     fallback.castShadow = true;
     group.add(fallback);
 
@@ -673,6 +682,8 @@ export class V2GameEngine {
       targetPos: new THREE.Vector3(),
       targetQuat: new THREE.Quaternion(),
       leanAngle: 0,
+      rideOffset: 0.93,
+      rideOffsetInit: false,
     };
     this.racerVisuals.set(id, visual);
     this.scene.add(group);
@@ -975,6 +986,7 @@ export class V2GameEngine {
       focusPose = [...poses].sort((a, b) => a.rank - b.rank)[0] ?? focusPose;
     }
 
+    const trackGravity = resolveRapierTrackGravity(snap.trackId, snap.mutators);
     for (const pose of poses) {
       activeIds.add(pose.id);
       const player = snap.players.find((p) => p.id === pose.id);
@@ -984,8 +996,28 @@ export class V2GameEngine {
       }
       const vis = this.racerVisuals.get(pose.id);
       if (vis) {
-        // Offset visually so tires sit cleanly flush atop asphalt with zero Z-clipping
-        vis.group.position.set(pose.x, pose.y - 0.48 - pose.suspensionComp * 0.1, pose.z);
+        // Place Bike_Root exactly at the tire/foot ground contact point directly below the
+        // Rapier body origin using the shared suspension ray geometry (zero floating/sinking
+        // across all 9 vehicles, fairStats, gravities, slopes, ramps, and countdown).
+        const tuning = getRapierVehicleTuning(pose.vehicleId, snap.fairStats);
+        const maxRayDist = getRapierMaxRayDist(tuning);
+        const nominalRide = getRapierEquilibriumRideHeight(tuning, trackGravity);
+        const hasContact = pose.grounded && pose.suspensionComp > 0.001;
+        const targetRide = hasContact ? maxRayDist * (1 - pose.suspensionComp) : nominalRide;
+        if (!vis.rideOffsetInit) {
+          vis.rideOffset = targetRide;
+          vis.rideOffsetInit = true;
+        } else {
+          const blend = hasContact ? Math.min(1, dt * 24) : Math.min(1, dt * 8);
+          vis.rideOffset += (targetRide - vis.rideOffset) * blend;
+        }
+        this.tmpQuat.set(pose.qx, pose.qy, pose.qz, pose.qw);
+        this.tmpUp.set(0, 1, 0).applyQuaternion(this.tmpQuat);
+        vis.group.position.set(
+          pose.x - this.tmpUp.x * vis.rideOffset,
+          pose.y - this.tmpUp.y * vis.rideOffset,
+          pose.z - this.tmpUp.z * vis.rideOffset,
+        );
         // Instant frame-0 visual feedback: local bike leans and turns its fork immediately on keypress.
         const steerForVis = pose.id === myId ? this.visualSteer : pose.steer;
         const speedFactor = Math.min(1.2, Math.max(0, pose.speed / 16));
@@ -994,7 +1026,6 @@ export class V2GameEngine {
           : Math.max(-LEAN_MAX_RAD, Math.min(LEAN_MAX_RAD, steerForVis * speedFactor * LEAN_BASE_RAD)) *
             (pose.grounded ? 1 : 0.45);
         vis.leanAngle += (leanTarget - vis.leanAngle) * Math.min(1, dt * 18);
-        this.tmpQuat.set(pose.qx, pose.qy, pose.qz, pose.qw);
         this.tmpLeanQuat.setFromAxisAngle(this.tmpZAxis, vis.leanAngle);
         vis.group.quaternion.copy(this.tmpQuat).multiply(this.tmpLeanQuat);
         if (vis.forkHandlebar) {
@@ -1095,9 +1126,16 @@ export class V2GameEngine {
       const rear = this.keys.has('KeyC') || this.keys.has('KeyB') ? -1 : 1;
       const steerCam = focusPose.id === myId ? this.visualSteer : focusPose.steer;
 
+      const focusVis = this.racerVisuals.get(focusPose.id);
+      const focusNominalRide = getRapierEquilibriumRideHeight(
+        getRapierVehicleTuning(focusPose.vehicleId, snap.fairStats),
+        trackGravity,
+      );
+      const focusGroundY = focusPose.y - (focusVis?.rideOffset ?? focusNominalRide);
+
       if (focusChanged) {
         this.camLateral = tf?.d ?? 0;
-        this.camHeight = focusPose.y;
+        this.camHeight = focusGroundY;
         this.camBoostOffset = focusPose.boosting ? 0.52 : 0;
         this.camRoll = 0;
         this.camLookBias = 0;
@@ -1129,7 +1167,7 @@ export class V2GameEngine {
             Math.min(tf.d + MAX_CAM_LAT_LAG, this.camLateral),
           );
         }
-        this.camHeight += (focusPose.y - this.camHeight) * (1 - Math.exp(-10 * camDt));
+        this.camHeight += (focusGroundY - this.camHeight) * (1 - Math.exp(-10 * camDt));
         this.camBoostOffset += ((focusPose.boosting ? 0.52 : 0) - this.camBoostOffset) * (1 - Math.exp(-6 * dt));
         const speedFactor = Math.min(1.15, Math.max(0, focusPose.speed / 16));
         const targetRoll = rear > 0 ? steerCam * speedFactor * 0.032 : 0;
@@ -1168,7 +1206,7 @@ export class V2GameEngine {
       } else {
         const desired = new THREE.Vector3(
           focusPose.x - fwd.x * backDist * rear,
-          focusPose.y + upDist,
+          focusGroundY + upDist,
           focusPose.z - fwd.z * backDist * rear,
         );
         if (focusChanged) this.camera.position.copy(desired);
@@ -1176,7 +1214,7 @@ export class V2GameEngine {
         this.camera.up.set(0, 1, 0);
         this.camera.lookAt(
           focusPose.x + fwd.x * (rear > 0 ? rig.lookAhead : rig.lookBackTargetBack) * rear,
-          focusPose.y + (rear > 0 ? rig.lookUp : rig.lookBackTargetUp),
+          focusGroundY + (rear > 0 ? rig.lookUp : rig.lookBackTargetUp),
           focusPose.z + fwd.z * (rear > 0 ? rig.lookAhead : rig.lookBackTargetBack) * rear,
         );
       }
@@ -1267,8 +1305,9 @@ export class V2GameEngine {
         this.hazardMeshes.set(h.id, mesh);
         this.scene.add(mesh);
       }
-      mesh.position.set(h.x, h.y + 0.5, h.z);
-      mesh.scale.setScalar(Math.max(0.7, h.radius));
+      const hzScale = Math.max(0.7, h.radius);
+      mesh.position.set(h.x, h.y + 0.575 * hzScale, h.z);
+      mesh.scale.setScalar(hzScale);
     }
     for (const [id, mesh] of this.hazardMeshes) {
       if (!seenHz.has(id)) {

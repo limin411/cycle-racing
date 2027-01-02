@@ -230,3 +230,26 @@ export function getRapierVehicleTuning(vehicleId: string, fairStats: boolean): R
   if (fairStats) return RAPIER_FAIR_VEHICLE_TUNING;
   return RAPIER_VEHICLE_TUNINGS[vehicleId] ?? RAPIER_FAIR_VEHICLE_TUNING;
 }
+
+/** Max length of each 4-point suspension ray measured from the rigid-body origin (m). */
+export function getRapierMaxRayDist(tuning: RapierVehicleTuning): number {
+  return tuning.suspensionRestLen + tuning.halfExtents[1] + 0.18;
+}
+
+/** Static equilibrium distance from the rigid-body origin down to the ground along `-up` (m). */
+export function getRapierEquilibriumRideHeight(
+  tuning: RapierVehicleTuning,
+  gravityY: number = RAPIER_DEFAULT_GRAVITY,
+): number {
+  const maxRayDist = getRapierMaxRayDist(tuning);
+  const weightPerMass = Math.abs(gravityY) * tuning.gravityScale;
+  const eqComp = Math.min(0.75, Math.max(0.05, weightPerMass / tuning.suspensionStiffness));
+  return maxRayDist * (1 - eqComp);
+}
+
+/** Track/mutator world gravity (m/s^2, negative Y-down). Shared by server and client. */
+export function resolveRapierTrackGravity(trackId: string, mutators: readonly string[]): number {
+  if (mutators.includes('low_gravity')) return RAPIER_DEFAULT_GRAVITY * 0.55;
+  if (trackId === 'space_colony') return RAPIER_DEFAULT_GRAVITY * 0.85;
+  return RAPIER_DEFAULT_GRAVITY;
+}

@@ -18,6 +18,8 @@ import {
   GROUPS_RACER_GHOST,
   GROUPS_RACER_NORMAL,
   GROUPS_WORLD_STATIC,
+  getRapierEquilibriumRideHeight,
+  getRapierMaxRayDist,
   getRapierVehicleTuning,
   getTrackMeta,
   LANE_AIR_RESPONSE_MULT,
@@ -40,9 +42,9 @@ import {
   type LayoutVariant,
   type MutatorId,
   RAMP_LAUNCH_VY,
-  RAPIER_DEFAULT_GRAVITY,
   RAPIER_FIXED_DT,
   RAPIER_LAUNCH_GRACE_SEC,
+  resolveRapierTrackGravity,
   rollItem,
   rollItemForTrack,
   rollMechaItem,
@@ -281,6 +283,7 @@ export class RapierTrackWorld {
   private readonly rubberBandEnabled: boolean;
   private readonly layoutVariant: LayoutVariant;
   private readonly mutators: Set<MutatorId>;
+  private readonly gravityY: number;
   private readonly killY: number;
   private nextHazardSeq = 1;
   private elapsedMs = 0;
@@ -298,12 +301,8 @@ export class RapierTrackWorld {
     this.killY = this.colliderPack?.killY ?? -30;
     this.checkpoints = this.colliderPack?.checkpoints ?? [];
 
-    const gravityY = this.mutators.has('low_gravity')
-      ? RAPIER_DEFAULT_GRAVITY * 0.55
-      : this.trackId === 'space_colony'
-        ? RAPIER_DEFAULT_GRAVITY * 0.85
-        : RAPIER_DEFAULT_GRAVITY;
-    this.world = new RAPIER.World({ x: 0, y: gravityY, z: 0 });
+    this.gravityY = resolveRapierTrackGravity(this.trackId, options.mutators);
+    this.world = new RAPIER.World({ x: 0, y: this.gravityY, z: 0 });
     this.world.timestep = RAPIER_FIXED_DT;
 
     this.buildStaticWorld();
@@ -387,11 +386,13 @@ export class RapierTrackWorld {
     const smp = samples[idx] as unknown as Record<string, any>;
     const rawPos = (smp.pos ?? smp.position ?? [0, 0, 0]) as [number, number, number];
     const rawFwd = (smp.tangent ?? smp.forward ?? [0, 0, 1]) as [number, number, number];
-    const rawRight = (smp.right ?? [1, 0, 0]) as [number, number, number];
     const mirror = this.layoutVariant === 'mirror' ? -1 : 1;
     const rev = this.layoutVariant === 'reverse' ? -1 : 1;
     const fwd: Vec3 = { x: rawFwd[0] * mirror * rev, y: rawFwd[1] * rev, z: rawFwd[2] * rev };
-    const right: Vec3 = { x: rawRight[0] * mirror * rev, y: rawRight[1], z: rawRight[2] * rev };
+    const fwdHorizLen = Math.hypot(fwd.x, fwd.z) || 1;
+    // Derive screen-right directly from mirrored/reversed travel tangent (fwd x up = (-fz, 0, fx))
+    // so mirror tracks keep item boxes and grid slots properly aligned with the road.
+    const right: Vec3 = { x: -fwd.z / fwdHorizLen, y: 0, z: fwd.x / fwdHorizLen };
     return {
       pos: { x: rawPos[0] * mirror, y: rawPos[1], z: rawPos[2] },
       fwd,
@@ -448,9 +449,10 @@ export class RapierTrackWorld {
     const lat = (col - 1.5) * 2.1;
     const startS = Math.max(0, this.meta.totalLength - 4 - row * 3.0);
     const frame = this.sampleAtS(startS);
+    const eqHeight = getRapierEquilibriumRideHeight(tuning, this.gravityY);
     const spawnPos: Vec3 = {
       x: frame.pos.x + frame.right.x * lat,
-      y: frame.pos.y + tuning.suspensionRestLen + tuning.halfExtents[1] + 0.35,
+      y: frame.pos.y + eqHeight + 0.06,
       z: frame.pos.z + frame.right.z * lat,
     };
 
@@ -616,24 +618,33 @@ export class RapierTrackWorld {
       case 'mud_slick':
       case 'decoy_box':
       case 'space_mine':
-      case 'gravity_well':
-        this.spawnHazard(itemId, r.id, p.x - fwd.x * 2.6, p.y - 0.1, p.z - fwd.z * 2.6, 0, 0, 0, 18);
+      case 'gravity_well': {
+        const hx = p.x - fwd.x * 2.6;
+        const hz = p.z - fwd.z * 2.6;
+        const hy = this.groundYAt(hx, p.y, hz, r.collider);
+        this.spawnHazard(itemId, r.id, hx, hy, hz, 0, 0, 0, 18);
         break;
+      }
       case 'traffic_cone':
       case 'hyper_bazooka':
-      case 'funnel_barrage':
+      case 'funnel_barrage': {
+        const hx = p.x + fwd.x * 2.8;
+        const hz = p.z + fwd.z * 2.8;
+        const groundY = this.groundYAt(hx, p.y, hz, r.collider);
+        const hy = itemId === 'traffic_cone' ? groundY : groundY + 0.85;
         this.spawnHazard(
           itemId,
           r.id,
-          p.x + fwd.x * 2.8,
-          p.y + 0.5,
-          p.z + fwd.z * 2.8,
+          hx,
+          hy,
+          hz,
           fwd.x * (itemId === 'hyper_bazooka' ? 42 : 28),
           itemId === 'hyper_bazooka' ? 1.5 : 0,
           fwd.z * (itemId === 'hyper_bazooka' ? 42 : 28),
           itemId === 'hyper_bazooka' ? 4.5 : 6.0,
         );
         break;
+      }
       case 'mega_bump':
       case 'crosswind_gust':
       case 'peloton_bell':
@@ -671,6 +682,18 @@ export class RapierTrackWorld {
       default:
         break;
     }
+  }
+
+  private groundYAt(x: number, refY: number, z: number, excludeCollider?: RAPIER.Collider): number {
+    const hit = this.world.castRayAndGetNormal(
+      new RAPIER.Ray({ x, y: refY + 1.5, z }, { x: 0, y: -1, z: 0 }),
+      8,
+      true,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      GROUPS_RACER_NORMAL,
+      excludeCollider,
+    );
+    return hit ? refY + 1.5 - hit.timeOfImpact : refY;
   }
 
   private spawnHazard(
@@ -776,7 +799,7 @@ export class RapierTrackWorld {
       { x: -tuning.halfExtents[0] * 0.75, z: -tuning.halfExtents[2] * 0.78 },
       { x: tuning.halfExtents[0] * 0.75, z: -tuning.halfExtents[2] * 0.78 },
     ];
-    const maxRayDist = tuning.suspensionRestLen + tuning.halfExtents[1] + 0.18;
+    const maxRayDist = getRapierMaxRayDist(tuning);
     let hits = 0;
     let sumComp = 0;
     let groundNormal: Vec3 = { x: 0, y: 1, z: 0 };
@@ -931,8 +954,10 @@ export class RapierTrackWorld {
     }
 
     if (!racing) {
-      // Hold racers cleanly on the start grid during lobby/countdown
-      r.body.setLinvel({ x: 0, y: linVel.y, z: 0 }, true);
+      // Hold racers cleanly on the start grid during lobby/countdown while preserving
+      // the live vertical velocity produced by this step's suspension impulses.
+      const liveVel = r.body.linvel();
+      r.body.setLinvel({ x: 0, y: liveVel.y, z: 0 }, true);
       r.posture = 'sit';
       return;
     }
