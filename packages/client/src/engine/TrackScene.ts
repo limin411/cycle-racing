@@ -192,6 +192,67 @@ void main() {
 }
 `;
 
+/** High-resolution equirectangular sky dome with inverse-ACES lift, animated cirrus wisps & sun corona. */
+const EQUIRECT_SKY_FRAGMENT_SHADER = /* glsl */ `
+uniform sampler2D uSkyTex;
+uniform vec3 uSunDirection;
+uniform vec3 uSunColor;
+uniform vec3 uFogColor;
+uniform float uTime;
+uniform float uSkyGain;
+varying vec3 vSkyDirection;
+
+const float PI = 3.14159265359;
+
+float cHash(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 41.3);
+  return fract(p.x * p.y);
+}
+
+float cNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(cHash(i), cHash(i + vec2(1.0, 0.0)), f.x),
+    mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+void main() {
+  vec3 dir = normalize(vSkyDirection);
+  float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
+  float v = asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5;
+  // Decode sRGB texture (already linearly converted by WebGL SRGBColorSpace) & apply gentle
+  // inverse-ACES lift so OutputPass renders crisp white cumulus clouds & sapphire blue zenith!
+  vec3 lin = max(texture2D(uSkyTex, vec2(u, v)).rgb, vec3(0.0));
+  vec3 inv = lin / max(vec3(0.16), vec3(1.0) - lin * 0.70);
+  float lum = dot(inv, vec3(0.2126, 0.7152, 0.0722));
+  inv = mix(vec3(lum), inv, 1.18) * uSkyGain;
+
+  // Delicate animated high-altitude cirrus wisps gliding smoothly across upper blue sky
+  if (dir.y > 0.06) {
+    vec2 cloudUv = dir.xz / (dir.y + 0.24) * 1.45;
+    float w1 = cNoise(cloudUv * 1.3 + vec2(uTime * 0.0085, -uTime * 0.003));
+    float w2 = cNoise(cloudUv * 3.1 - vec2(uTime * 0.012, uTime * 0.005));
+    float cirrus = smoothstep(0.62, 0.90, w1 * 0.65 + w2 * 0.35) * smoothstep(0.06, 0.26, dir.y) * 0.14;
+    inv = mix(inv, vec3(1.35, 1.40, 1.48), cirrus);
+  }
+
+  // Soft Mie horizon scattering blending seamlessly into far Shenzhen Bay ocean haze
+  float hBand = pow(1.0 - max(dir.y, 0.0), 7.0);
+  vec3 toSun = normalize(uSunDirection);
+  float sunCos = max(dot(dir, toSun), 0.0);
+  inv = mix(inv, uFogColor * 1.16, hBand * 0.42);
+  // Subtle crisp sun corona (kept gentle to stay below bloom blowout)
+  inv += uSunColor * (pow(sunCos, 64.0) * 0.18 + pow(sunCos, 1024.0) * 0.95);
+
+  gl_FragColor = vec4(inv, 1.0);
+}
+`;
+
 /** Linear-HDR sky variant baked into the PMREM environment map (no tone mapping). */
 const ENV_SKY_FRAGMENT_SHADER = /* glsl */ `
 uniform vec3 topColor;
@@ -306,6 +367,8 @@ export class TrackScene {
   private readonly sky: THREE.Mesh;
   private readonly skyGeometry: THREE.SphereGeometry;
   private readonly skyMaterial: THREE.ShaderMaterial;
+  private readonly equirectSky: THREE.Mesh;
+  private readonly equirectSkyMaterial: THREE.ShaderMaterial;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly dirLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
@@ -314,7 +377,9 @@ export class TrackScene {
   private envPreset: string | null = null;
   private envHdrUrlActive: string | null = null;
   private readonly hdrCache = new Map<string, THREE.DataTexture>();
+  private readonly skyTexCache = new Map<string, THREE.Texture>();
   private hdrLoadGen = 0;
+  private skyTexLoadGen = 0;
   private pmremGenerator: THREE.PMREMGenerator | null = null;
   private pixelRatioCap = 1.5;
   private adaptiveTimer = 0;
@@ -434,6 +499,27 @@ export class TrackScene {
     this.sky.name = 'SkyDome';
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
+
+    this.equirectSkyMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uSkyTex: { value: null },
+        uSunDirection: { value: new THREE.Vector3(0.465, 0.818, 0.338) },
+        uSunColor: { value: new THREE.Color(0xfff5e0) },
+        uFogColor: { value: new THREE.Color(0xcbe3f8) },
+        uTime: { value: 0 },
+        uSkyGain: { value: 1.05 },
+      },
+      vertexShader: SKY_VERTEX_SHADER,
+      fragmentShader: EQUIRECT_SKY_FRAGMENT_SHADER,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    });
+    this.equirectSky = new THREE.Mesh(this.skyGeometry, this.equirectSkyMaterial);
+    this.equirectSky.name = 'EquirectSkyDome';
+    this.equirectSky.frustumCulled = false;
+    this.equirectSky.visible = false;
+    this.scene.add(this.equirectSky);
 
     this.hemiLight = new THREE.HemisphereLight(0xe6f5ff, 0x5c7a4c, 0.55);
     this.scene.add(this.hemiLight);
@@ -574,12 +660,52 @@ export class TrackScene {
     }
   }
 
+  private bindOceanSkyMap(skyTex: THREE.Texture | null, skyGain: number): void {
+    for (const oceanMat of this.oceanMaterials) {
+      if (oceanMat.uniforms?.uSkyMap && oceanMat.uniforms?.uHasSkyMap) {
+        oceanMat.uniforms.uSkyMap.value = skyTex;
+        oceanMat.uniforms.uHasSkyMap.value = skyTex ? 1.0 : 0.0;
+        if (oceanMat.uniforms.uSkyGain) oceanMat.uniforms.uSkyGain.value = skyGain;
+      }
+    }
+  }
+
+  private applyEquirectSky(config: SkyPresetConfig, skyTex: THREE.Texture): void {
+    skyTex.mapping = THREE.EquirectangularReflectionMapping;
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+    skyTex.wrapS = THREE.RepeatWrapping;
+    skyTex.wrapT = THREE.ClampToEdgeWrapping;
+    skyTex.minFilter = THREE.LinearMipmapLinearFilter;
+    skyTex.magFilter = THREE.LinearFilter;
+    skyTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    skyTex.needsUpdate = true;
+
+    const u = this.equirectSkyMaterial.uniforms;
+    u.uSkyTex.value = skyTex;
+    u.uSunDirection.value
+      .set(config.sunDirection[0], config.sunDirection[1], config.sunDirection[2])
+      .normalize();
+    u.uSunColor.value.setHex(config.sunColor);
+    u.uFogColor.value.setHex(config.fogColor ?? config.skyHorizon);
+    const gain = config.backgroundIntensity ?? 1.05;
+    u.uSkyGain.value = gain;
+
+    this.scene.background = null;
+    this.sky.visible = false;
+    this.equirectSky.visible = true;
+    this.bindOceanSkyMap(skyTex, gain);
+  }
+
   private applyHdrEnvironment(config: SkyPresetConfig, hdrTex: THREE.DataTexture): void {
     hdrTex.mapping = THREE.EquirectangularReflectionMapping;
     hdrTex.colorSpace = THREE.LinearSRGBColorSpace;
-    this.scene.background = hdrTex;
-    this.scene.backgroundIntensity = config.backgroundIntensity ?? 1.0;
-    this.sky.visible = false;
+    // Use crisp 4K equirectangular sky dome when configured; only fall back to HDR background otherwise.
+    if (!config.bgEquirectUrl) {
+      this.scene.background = hdrTex;
+      this.scene.backgroundIntensity = config.backgroundIntensity ?? 1.0;
+      this.sky.visible = false;
+      this.equirectSky.visible = false;
+    }
     try {
       if (!this.pmremGenerator) {
         this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -601,6 +727,35 @@ export class TrackScene {
   /** Bake the current sky gradient (or local equirectangular HDRI) into PMREM reflections/IBL. */
   private rebuildEnvironment(config: SkyPresetConfig): void {
     this.scene.environmentIntensity = config.envIntensity;
+    const desiredSkyBg = config.bgEquirectUrl ?? null;
+    if (desiredSkyBg) {
+      const cachedSky = this.skyTexCache.get(desiredSkyBg);
+      if (cachedSky) {
+        this.applyEquirectSky(config, cachedSky);
+      } else {
+        const sGen = ++this.skyTexLoadGen;
+        new THREE.TextureLoader()
+          .loadAsync(desiredSkyBg)
+          .then((skyTex) => {
+            if (this.disposed) {
+              skyTex.dispose();
+              return;
+            }
+            this.skyTexCache.set(desiredSkyBg, skyTex);
+            if (sGen === this.skyTexLoadGen && this.skyPreset === config.key) {
+              this.applyEquirectSky(config, skyTex);
+            }
+          })
+          .catch((error) => {
+            console.warn(`[TrackScene] sky texture "${desiredSkyBg}" unavailable`, error);
+          });
+      }
+    } else {
+      this.skyTexLoadGen += 1;
+      this.equirectSky.visible = false;
+      this.bindOceanSkyMap(null, 1.0);
+    }
+
     const desiredHdr = config.envHdrUrl ?? null;
     if (desiredHdr) {
       const cached = this.hdrCache.get(desiredHdr);
@@ -628,7 +783,7 @@ export class TrackScene {
     } else {
       this.hdrLoadGen += 1;
       this.scene.background = null;
-      this.sky.visible = true;
+      this.sky.visible = !desiredSkyBg;
       this.envHdrUrlActive = null;
       this.bindOceanEnvironment(null);
     }
@@ -718,12 +873,19 @@ export class TrackScene {
           this.oceanMaterials.push(ocean);
           return ocean;
         }
-        if (mname.includes('MAT_Water_ShenzhenBay')) {
-          const ocean = createOceanMaterial({ ...presetConfig, coastalMode: 'bay' });
+        if (mname.includes('MAT_Water_ShenzhenBay') || mname.includes('MAT_Water_TalentLake')) {
+          const isLake = mname.includes('MAT_Water_TalentLake');
+          const ocean = createOceanMaterial({ ...presetConfig, coastalMode: isLake ? 'lake' : 'bay' });
           const cachedHdr = presetConfig.envHdrUrl ? this.hdrCache.get(presetConfig.envHdrUrl) : null;
           if (cachedHdr) {
             ocean.uniforms.uEnvMap.value = cachedHdr;
             ocean.uniforms.uHasEnvMap.value = 1.0;
+          }
+          const cachedSky = presetConfig.bgEquirectUrl ? this.skyTexCache.get(presetConfig.bgEquirectUrl) : null;
+          if (cachedSky) {
+            ocean.uniforms.uSkyMap.value = cachedSky;
+            ocean.uniforms.uHasSkyMap.value = 1.0;
+            ocean.uniforms.uSkyGain.value = presetConfig.backgroundIntensity ?? 1.05;
           }
           this.oceanMaterials.push(ocean);
           return ocean;
@@ -1989,8 +2151,10 @@ export class TrackScene {
       this.lastCameraTargetId = null;
     }
 
-    // Keep the sky dome centred on the camera so the gradient never parallaxes.
+    // Keep the sky domes centred on the camera so clouds & gradient never parallax.
     this.sky.position.copy(this.camera.position);
+    this.equirectSky.position.copy(this.camera.position);
+    this.equirectSkyMaterial.uniforms.uTime.value = this.elapsed;
   }
 
   /** Advance one frame: animation, camera, render and debug telemetry. */
@@ -2136,8 +2300,10 @@ export class TrackScene {
     this.magnetLineMaterial = null;
     this.clearTrack();
     this.sky.removeFromParent();
+    this.equirectSky.removeFromParent();
     this.skyGeometry.dispose();
     this.skyMaterial.dispose();
+    this.equirectSkyMaterial.dispose();
     this.hemiLight.removeFromParent();
     this.dirLight.removeFromParent();
     this.dirLight.target.removeFromParent();
@@ -2156,12 +2322,15 @@ export class TrackScene {
     this.composer = null;
     this.bloomPass = null;
     this.hdrLoadGen += 1;
+    this.skyTexLoadGen += 1;
     this.scene.background = null;
     this.scene.environment = null;
     this.envTarget?.dispose();
     this.envTarget = null;
     for (const tex of this.hdrCache.values()) tex.dispose();
     this.hdrCache.clear();
+    for (const tex of this.skyTexCache.values()) tex.dispose();
+    this.skyTexCache.clear();
     this.pmremGenerator?.dispose();
     this.pmremGenerator = null;
     this.renderer.dispose();

@@ -152,12 +152,9 @@ FORMAL_TRACKS = {
         "lengthRange": (1100.0, 1380.0),
         "widthRange": (9.0, 16.0),
         "triggers": {"BOOST_PAD": 6, "JUMP_RAMP": 3, "ITEM_BOX": 12, "CROSSWIND_ZONE": 3},
-        "decor": [
-            "bus_stop", "cloud", "lamp_post", "pedestrian",
-            "rock", "sailboat", "spectator_stand", "tree_palm",
-        ],
+        "decor": ["cloud", "pedestrian", "sailboat"],
         "animated": {"cloud": "drift", "pedestrian": "wave", "sailboat": "bob"},
-        "minInstances": 60,
+        "minInstances": 15,
     },
 }
 

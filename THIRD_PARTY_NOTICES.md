@@ -21,7 +21,8 @@ The following 9 base material sets (`albedo`, `normal`, and `rough` maps — 27 
 
 ### 1b. CC0 Environment HDRI (`packages/client/public/assets/env/`)
 
-- `shenzhen_day_1k.hdr` — **Poly Haven** `kloofendal_48d_partly_cloudy_puresky` (1K equirectangular HDR, **CC0 1.0 Universal**) used offline for real skybox and IBL/water reflections on the `shenzhen_bay` track.
+- `shenzhen_day_1k.hdr` — **Poly Haven** `kloofendal_48d_partly_cloudy_puresky` (1K equirectangular HDR, **CC0 1.0 Universal**) used offline for real PMREM IBL reflections on the `shenzhen_bay` track.
+- `shenzhen_sky_4k.webp` — **Poly Haven** `kloofendal_48d_partly_cloudy_puresky` (tonemapped equirectangular resized to 4K WebP, **CC0 1.0 Universal**) used offline for the crisp sky dome and water cloud reflections on the `shenzhen_bay` track.
 
 ### 2. Original Illustrations & Procedural Assets
 

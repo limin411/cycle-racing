@@ -130,7 +130,7 @@ def _szbay_materials() -> dict:
             albedo="asphalt_albedo.png",
             normal="asphalt_normal.png",
             roughness_map="asphalt_rough.png",
-            normal_strength=0.62,
+            normal_strength=0.34,
         ),
         "MAT_Promenade": pk.make_pbr_mat(
             "MAT_Promenade_SzBay",
@@ -273,11 +273,42 @@ def _szbay_materials() -> dict:
         ),
         "MAT_Steel": pk.make_pbr_mat(
             "MAT_Steel_White",
-            color=(0.86, 0.88, 0.90),
-            roughness=0.26,
-            metallic=0.62,
+            color=(0.84, 0.86, 0.89),
+            roughness=0.28,
+            metallic=0.68,
             coat=0.45,
         ),
+        "MAT_Anthracite": pk.make_pbr_mat(
+            "MAT_Anthracite_SzBay",
+            color=(0.17, 0.19, 0.22),
+            roughness=0.36,
+            metallic=0.58,
+            coat=0.35,
+        ),
+        "MAT_DarkGlass": pk.make_pbr_mat(
+            "MAT_DarkGlass_SzBay",
+            color=(0.07, 0.11, 0.16),
+            roughness=0.06,
+            metallic=0.82,
+            coat=0.95,
+            coat_roughness=0.04,
+        ),
+        "MAT_WarmLobby": pk.make_pbr_mat(
+            "MAT_WarmLobby_SzBay",
+            color=(0.94, 0.86, 0.68),
+            emission=(1.0, 0.86, 0.60),
+            emission_strength=0.42,
+            roughness=0.18,
+            metallic=0.20,
+            coat=0.80,
+        ),
+        "MAT_Crownshaft": pk.make_pbr_mat("MAT_Crownshaft_SzBay", color=(0.18, 0.28, 0.14), roughness=0.68),
+        "MAT_BridgeConcrete": pk.make_pbr_mat("MAT_BridgeConcrete_SzBay", color=(0.79, 0.81, 0.83), roughness=0.68),
+        "MAT_Mulch": pk.make_pbr_mat("MAT_Mulch_SzBay", color=(0.21, 0.17, 0.13), roughness=0.94),
+        "MAT_CarWhite": pk.make_pbr_mat("MAT_CarWhite_SzBay", color=(0.90, 0.91, 0.93), roughness=0.20, metallic=0.30, coat=0.92, coat_roughness=0.05),
+        "MAT_CarSilver": pk.make_pbr_mat("MAT_CarSilver_SzBay", color=(0.66, 0.69, 0.73), roughness=0.22, metallic=0.72, coat=0.92, coat_roughness=0.05),
+        "MAT_CarNavy": pk.make_pbr_mat("MAT_CarNavy_SzBay", color=(0.12, 0.22, 0.36), roughness=0.22, metallic=0.62, coat=0.92, coat_roughness=0.05),
+        "MAT_CarSlate": pk.make_pbr_mat("MAT_CarSlate_SzBay", color=(0.24, 0.27, 0.30), roughness=0.24, metallic=0.65, coat=0.90, coat_roughness=0.06),
         "MAT_Cable": pk.make_pbr_mat("MAT_BridgeCable_SzBay", color=(0.90, 0.92, 0.95), roughness=0.28, metallic=0.48),
         "MAT_CyanAccent": pk.make_pbr_mat("MAT_CyanAccent_SzBay", color=(0.14, 0.56, 0.72), roughness=0.26, metallic=0.45, coat=0.55),
         "MAT_GoldAccent": pk.make_pbr_mat("MAT_GoldAccent_SzBay", color=(0.88, 0.68, 0.24), roughness=0.28, metallic=0.55, coat=0.45),
@@ -299,6 +330,15 @@ def _szbay_materials() -> dict:
             specular=0.48,
             alpha_cutout=True,
             alpha_threshold=0.42,
+            double_sided=True,
+        ),
+        "MAT_Bougainvillea": pk.make_pbr_mat(
+            "MAT_Bougainvillea_SzBay",
+            albedo="szbay_bougainvillea_rgba.png",
+            roughness=0.56,
+            specular=0.42,
+            alpha_cutout=True,
+            alpha_threshold=0.40,
             double_sided=True,
         ),
         "MAT_Foam": pk.make_pbr_mat("MAT_Foam_SzBay", color=(0.90, 0.94, 0.96), roughness=0.65),
@@ -646,68 +686,236 @@ def _add_foliage_card(
     g.quad(center - right - up, center + right - up, center + right + up, center - right + up, mat, [(0, 0), (1, 0), (1, 1), (0, 1)])
 
 
-def _add_shade_tree(g: pk.PbrGeo, pos: Vector, scale: float = 1.0, seed: int = 0) -> None:
-    """Photorealistic South-China banyan/ficus tree: branching bark trunk + layered alpha-cutout leaf cards."""
-    trunk_h = 3.1 * scale
-    lean_x = math.sin(seed * 1.7) * 0.25 * scale
-    lean_y = math.cos(seed * 1.3) * 0.22 * scale
+def _add_shade_tree(g: pk.PbrGeo, pos: Vector, scale: float = 1.0, seed: int = 0, *, with_pit: bool = False) -> None:
+    """Photorealistic South-China banyan/ficus tree: root-flared curved bark trunk,
+    4 diverging limbs, dense layered alpha-cutout canopy, and optional granite tree pit."""
+    if with_pit:
+        g.revolve_z([(1.55 * scale, -0.05), (1.55 * scale, 0.18), (1.32 * scale, 0.18)], 8, "MAT_Concrete", center=(pos.x, pos.y, pos.z), cap_top=False, uv_scale=0.35)
+        g.revolve_z([(1.32 * scale, 0.12), (0.15 * scale, 0.14)], 8, "MAT_Mulch", center=(pos.x, pos.y, pos.z), cap_top=True, uv_scale=0.4)
+    trunk_h = 3.4 * scale
+    lean_x = math.sin(seed * 1.7) * 0.28 * scale
+    lean_y = math.cos(seed * 1.3) * 0.24 * scale
     fork = pos + Vector((lean_x, lean_y, trunk_h * 0.72))
-    g.tube([pos + Vector((0, 0, -0.45)), pos + Vector((lean_x * 0.5, lean_y * 0.5, trunk_h * 0.36)), fork], [0.44 * scale, 0.32 * scale, 0.26 * scale], 6, "MAT_Bark", uv_scale=0.35)
-    # 3 organic diverging woody limbs supporting broad banyan canopy
-    for li in range(3):
-        ang = seed * 0.8 + li * (2.0 * math.pi / 3.0)
-        tip = fork + Vector((math.cos(ang) * 1.55 * scale, math.sin(ang) * 1.55 * scale, 1.35 * scale))
-        g.tube([fork, tip], [0.18 * scale, 0.09 * scale], 4, "MAT_Bark", uv_scale=0.4)
-        # Crown cards clustered around each branch tip (crossed & tilted for rich 3D volume!)
+    g.tube(
+        [pos + Vector((0, 0, -0.45)), pos + Vector((lean_x * 0.45, lean_y * 0.45, trunk_h * 0.34)), fork],
+        [0.54 * scale, 0.36 * scale, 0.28 * scale],
+        6,
+        "MAT_Bark",
+        uv_scale=0.35,
+    )
+    # 4 organic diverging woody limbs supporting lush wide-spreading banyan canopy
+    for li in range(4):
+        ang = seed * 0.75 + li * (0.5 * math.pi)
+        reach = (1.75 + 0.25 * (li % 2)) * scale
+        tip = fork + Vector((math.cos(ang) * reach, math.sin(ang) * reach, (1.28 + 0.18 * (li % 2)) * scale))
+        g.tube([fork, tip], [0.20 * scale, 0.09 * scale], 4, "MAT_Bark", uv_scale=0.4)
         for ci in range(3):
-            yaw = ang + ci * 1.04 + (seed % 5) * 0.3
-            pitch = 0.28 + (ci % 2) * 0.35
-            _add_foliage_card(g, tip + Vector((0, 0, 0.35 * scale)), 3.6 * scale, 3.2 * scale, yaw, pitch, "MAT_BanyanLeaf")
-    # Upper sunlit cap cards angled softly skyward
-    cap = fork + Vector((0, 0, 2.25 * scale))
+            yaw = ang + ci * 1.05 + (seed % 5) * 0.28
+            pitch = 0.24 + (ci % 2) * 0.36
+            _add_foliage_card(g, tip + Vector((0, 0, 0.42 * scale)), 4.25 * scale, 3.65 * scale, yaw, pitch, "MAT_BanyanLeaf")
+    # Lush upper sunlit crown cap angled softly skyward
+    cap = fork + Vector((0, 0, 2.38 * scale))
     for ci in range(3):
-        _add_foliage_card(g, cap, 3.9 * scale, 3.5 * scale, seed + ci * 1.05, 0.92, "MAT_BanyanLeaf")
+        _add_foliage_card(g, cap, 4.65 * scale, 4.05 * scale, seed + ci * 1.047, 0.96, "MAT_BanyanLeaf")
 
 
 def _add_photoreal_palm(g: pk.PbrGeo, pos: Vector, scale: float = 1.0, seed: int = 0) -> None:
-    """Photorealistic curved coastal coconut/queen palm with alpha-cutout feathered fronds."""
-    h = 7.6 * scale
-    bend = 0.65 * scale + (seed % 3) * 0.18 * scale
+    """Photorealistic curved Shenzhen Royal Palm (大王椰子): ringed trunk, green crownshaft,
+    and 18 arching V-folded alpha-cutout fronds across 3 tiers (visible from all angles!)."""
+    h = 8.4 * scale
+    bend = 0.62 * scale + (seed % 3) * 0.18 * scale
     ba = seed * 1.13
     dx, dy = math.cos(ba) * bend, math.sin(ba) * bend
     trunk_pts = [
-        pos + Vector((0, 0, -0.4)),
-        pos + Vector((dx * 0.35, dy * 0.35, h * 0.35)),
-        pos + Vector((dx * 0.78, dy * 0.78, h * 0.72)),
-        pos + Vector((dx, dy, h)),
+        pos + Vector((0, 0, -0.45)),
+        pos + Vector((dx * 0.34, dy * 0.34, h * 0.30)),
+        pos + Vector((dx * 0.72, dy * 0.72, h * 0.64)),
+        pos + Vector((dx * 0.94, dy * 0.94, h * 0.87)),
     ]
-    g.tube(trunk_pts, [0.34 * scale, 0.26 * scale, 0.21 * scale, 0.18 * scale], 6, "MAT_Bark", uv_scale=0.45)
-    crown = trunk_pts[-1]
-    n_fronds = 9
-    for fi in range(n_fronds):
-        ang = ba + fi * (2.0 * math.pi / n_fronds) + (seed % 4) * 0.15
-        tier_droop = 0.52 if fi % 2 == 0 else 0.22
-        frond_len = (4.1 if fi % 2 == 0 else 3.6) * scale
-        frond_w = 1.95 * scale
-        ca, sa = math.cos(ang), math.sin(ang)
-        fwd = Vector((ca, sa, 0.0))
-        side = Vector((-sa, ca, 0.0))
-        p0 = crown
-        p1 = crown + fwd * (frond_len * 0.48) + Vector((0, 0, frond_len * (0.28 - tier_droop * 0.35)))
-        p2 = crown + fwd * frond_len + Vector((0, 0, frond_len * (0.04 - tier_droop * 0.55)))
-        hw = frond_w * 0.5
-        # Slight V-crease arching frond (realistic botanical silhouette from ground & air!)
-        g.quad(p0 - side * (hw * 0.28), p0 + side * (hw * 0.28), p1 + side * hw, p1 - side * hw, "MAT_PalmFrond", [(0.3, 0.0), (0.7, 0.0), (1.0, 0.52), (0.0, 0.52)])
-        g.quad(p1 - side * hw, p1 + side * hw, p2 + side * (hw * 0.35), p2 - side * (hw * 0.35), "MAT_PalmFrond", [(0.0, 0.52), (1.0, 0.52), (0.7, 1.0), (0.3, 1.0)])
+    g.tube(trunk_pts, [0.42 * scale, 0.30 * scale, 0.24 * scale, 0.21 * scale], 6, "MAT_Bark", uv_scale=0.45)
+    # Sleek olive-green palm crownshaft collar right beneath the fronds
+    crown = pos + Vector((dx, dy, h))
+    g.tube([trunk_pts[-1], crown], [0.22 * scale, 0.19 * scale], 6, "MAT_Crownshaft")
+
+    tiers = (
+        (6, 0.0,   0.46, -0.18, 4.2, 2.15),  # Upper arching sunlit fronds
+        (6, 0.52,  0.16,  0.34, 4.8, 2.38),  # Mid sweeping crown fronds
+        (6, 0.26, -0.10,  0.72, 4.4, 2.20),  # Lower gracefully drooping skirt fronds
+    )
+    for n_f, phase, lift_mid, droop_tip, f_len_base, f_w_base in tiers:
+        for fi in range(n_f):
+            ang = ba + phase + fi * (2.0 * math.pi / n_f) + (seed % 4) * 0.12
+            f_len = f_len_base * scale * (0.94 + 0.10 * ((fi + seed) % 2))
+            hw = f_w_base * scale * 0.5
+            ca, sa = math.cos(ang), math.sin(ang)
+            fwd = Vector((ca, sa, 0.0))
+            side = Vector((-sa, ca, 0.0))
+            # Center spine arches gracefully with longitudinal V-fold peak so fronds stay bold from chase cam!
+            ridge_h = 0.34 * hw
+            p0 = crown
+            p1 = crown + fwd * (f_len * 0.48) + Vector((0, 0, f_len * lift_mid))
+            p2 = crown + fwd * f_len + Vector((0, 0, f_len * (lift_mid * 0.25 - droop_tip * 0.52)))
+            p0l = p0 - side * (hw * 0.22)
+            p0r = p0 + side * (hw * 0.22)
+            p1m = p1 + Vector((0, 0, ridge_h))
+            p1l = p1 - side * hw
+            p1r = p1 + side * hw
+            p2m = p2 + Vector((0, 0, ridge_h * 0.35))
+            p2l = p2 - side * (hw * 0.34)
+            p2r = p2 + side * (hw * 0.34)
+            # Two angled half-blades sharing central spine ridge (4 crisp quads per frond!)
+            g.quad(p0l, p0, p1m, p1l, "MAT_PalmFrond", [(0.30, 0.0), (0.50, 0.0), (0.50, 0.52), (0.0, 0.52)])
+            g.quad(p0, p0r, p1r, p1m, "MAT_PalmFrond", [(0.50, 0.0), (0.70, 0.0), (1.0, 0.52), (0.50, 0.52)])
+            g.quad(p1l, p1m, p2m, p2l, "MAT_PalmFrond", [(0.0, 0.52), (0.50, 0.52), (0.50, 1.0), (0.30, 1.0)])
+            g.quad(p1m, p1r, p2r, p2m, "MAT_PalmFrond", [(0.50, 0.52), (1.0, 0.52), (0.70, 1.0), (0.50, 1.0)])
 
 
 def _add_mangrove_cluster(g: pk.PbrGeo, pos: Vector, scale: float = 1.0, with_flowers: bool = False) -> None:
     """Low dense subtropical coastal mangrove/shrub clump using real alpha-cutout foliage cards."""
+    mat_flower = "MAT_Bougainvillea" if with_flowers else "MAT_BanyanLeaf"
     for ci in range(6):
         ang = ci * (math.pi / 3.0) + (0.25 if with_flowers else 0.0)
-        off = Vector((math.cos(ang) * 1.15 * scale, math.sin(ang) * 1.15 * scale, 1.15 * scale))
-        _add_foliage_card(g, pos + off, 3.1 * scale, 2.3 * scale, ang + 0.5, 0.36 + (ci % 2) * 0.38, "MAT_BanyanLeaf")
-    _add_foliage_card(g, pos + Vector((0, 0, 1.45 * scale)), 3.2 * scale, 2.6 * scale, 0.4, 0.85, "MAT_BanyanLeaf")
+        off = Vector((math.cos(ang) * 1.15 * scale, math.sin(ang) * 1.15 * scale, 1.12 * scale))
+        use_mat = mat_flower if (with_flowers and ci % 2 == 0) else "MAT_BanyanLeaf"
+        _add_foliage_card(g, pos + off, 3.2 * scale, 2.35 * scale, ang + 0.5, 0.36 + (ci % 2) * 0.38, use_mat)
+    _add_foliage_card(g, pos + Vector((0, 0, 1.45 * scale)), 3.3 * scale, 2.6 * scale, 0.4, 0.85, mat_flower)
+
+
+def _add_bougainvillea_bed(g: pk.PbrGeo, center: Vector, length: float, width: float, yaw: float, *, with_curb: bool = True) -> None:
+    """Architectural granite planter bed brimming with lush banyan foliage & Shenzhen bougainvillea."""
+    if with_curb:
+        _box(g, center + Vector((0, 0, 0.16)), (length * 0.5, width * 0.5, 0.22), "MAT_Concrete", rot_z=yaw)
+        _box(g, center + Vector((0, 0, 0.36)), (length * 0.46, width * 0.40, 0.04), "MAT_Mulch", rot_z=yaw)
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    axis = Vector((ca, sa, 0.0))
+    n_clumps = max(2, int(round(length / 2.75)))
+    for i in range(n_clumps):
+        t = ((i + 0.5) / n_clumps - 0.5) * (length * 0.88)
+        cp = center + axis * t + Vector((0, 0, 0.90 if with_curb else 0.72))
+        mat = "MAT_Bougainvillea" if i % 2 == 0 else "MAT_BanyanLeaf"
+        _add_foliage_card(g, cp, 3.05, 1.95, yaw + (i % 3) * 0.65, 0.34, mat)
+        _add_foliage_card(g, cp + Vector((0, 0, 0.18)), 2.85, 1.85, yaw + 1.15 + i * 0.4, 0.72, "MAT_Bougainvillea" if i % 3 == 1 else "MAT_BanyanLeaf")
+        # Horizontal-tilted top canopy cards so overhead TV drone views show lush overflowing shrubs!
+        _add_foliage_card(g, cp + Vector((0, 0, 0.24)), 3.25, 2.35, yaw + i * 0.95, 1.32, "MAT_Bougainvillea" if i % 2 == 0 else "MAT_BanyanLeaf")
+        _add_foliage_card(g, cp + Vector((0, 0, 0.36)), 2.95, 2.15, yaw + 0.85 + i * 1.1, 1.46, "MAT_BanyanLeaf" if i % 2 == 0 else "MAT_Bougainvillea")
+
+
+def _box(
+    g: pk.PbrGeo,
+    center: Vector,
+    half: tuple[float, float, float],
+    mat: str,
+    rot_z: float = 0.0,
+) -> None:
+    """Crisp 6-quad (12-tri) architectural box for thin posts, rails, lenses & trim."""
+    hx, hy, hz = half
+    ca, sa = math.cos(rot_z), math.sin(rot_z)
+    rx = Vector((ca, sa, 0.0)) * hx
+    ry = Vector((-sa, ca, 0.0)) * hy
+    rz = Vector((0.0, 0.0, hz))
+    c = center
+    p000 = c - rx - ry - rz
+    p100 = c + rx - ry - rz
+    p110 = c + rx + ry - rz
+    p010 = c - rx + ry - rz
+    p001 = c - rx - ry + rz
+    p101 = c + rx - ry + rz
+    p111 = c + rx + ry + rz
+    p011 = c - rx + ry + rz
+    g.quad(p000, p100, p101, p001, mat)
+    g.quad(p100, p110, p111, p101, mat)
+    g.quad(p110, p010, p011, p111, mat)
+    g.quad(p010, p000, p001, p011, mat)
+    g.quad(p001, p101, p111, p011, mat)
+    g.quad(p010, p110, p100, p000, mat)
+
+
+def _add_modern_lamp_mast(g: pk.PbrGeo, pos: Vector, inward_dir: Vector, height: float = 7.4) -> None:
+    """Sleek contemporary Shenzhen Bay dark-anthracite streetlamp mast w/ curved LED cantilever arm."""
+    d = inward_dir.normalized()
+    p0 = pos + Vector((0, 0, -0.25))
+    p1 = pos + Vector((0, 0, height * 0.80))
+    p2 = pos + d * 0.55 + Vector((0, 0, height * 0.96))
+    p3 = pos + d * 1.48 + Vector((0, 0, height))
+    g.tube([p0, p1, p2, p3], [0.13, 0.085, 0.065, 0.05], 5, "MAT_Anthracite")
+    yaw = math.atan2(d.y, d.x)
+    _box(g, p3 + d * 0.14 + Vector((0, 0, -0.02)), (0.36, 0.16, 0.06), "MAT_Anthracite", rot_z=yaw)
+    _box(g, p3 + d * 0.14 + Vector((0, 0, -0.09)), (0.28, 0.11, 0.02), "MAT_WarmBulb", rot_z=yaw)
+
+
+def _add_coastal_bench(g: pk.PbrGeo, pos: Vector, yaw: float) -> None:
+    """Minimalist warm-teak & dark-slate cantilevered coastal promenade bench."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    fw = Vector((-sa, ca, 0.0))
+    rh = Vector((ca, sa, 0.0))
+    _box(g, pos + Vector((0, 0, 0.44)), (1.12, 0.27, 0.055), "MAT_Wood", rot_z=yaw)
+    _box(g, pos - fw * 0.22 + Vector((0, 0, 0.72)), (1.12, 0.045, 0.20), "MAT_Wood", rot_z=yaw)
+    for sgn in (-0.78, 0.78):
+        _box(g, pos + rh * sgn + Vector((0, 0, 0.22)), (0.06, 0.24, 0.22), "MAT_Anthracite", rot_z=yaw)
+
+
+def _add_modern_bus_shelter(g: pk.PbrGeo, pos: Vector, yaw: float) -> None:
+    """Sleek dark-slate steel & glass-canopy Shenzhen urban bus shelter (zero logos)."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    fw = Vector((-sa, ca, 0.0))
+    rh = Vector((ca, sa, 0.0))
+    _box(g, pos + Vector((0, 0, 0.08)), (3.4, 1.35, 0.12), "MAT_CityGround", rot_z=yaw)
+    for sgn in (-2.6, 0.0, 2.6):
+        _box(g, pos + rh * sgn - fw * 0.72 + Vector((0, 0, 1.48)), (0.09, 0.11, 1.42), "MAT_Anthracite", rot_z=yaw)
+    # Cantilevered floating roof canopy + back glass windshield + teak bench
+    _box(g, pos + fw * 0.10 + Vector((0, 0, 2.94)), (3.25, 1.25, 0.10), "MAT_Anthracite", rot_z=yaw)
+    _box(g, pos + fw * 0.10 + Vector((0, 0, 2.84)), (3.0, 1.05, 0.025), "MAT_DarkGlass", rot_z=yaw)
+    _box(g, pos - fw * 0.68 + Vector((0, 0, 1.42)), (2.55, 0.04, 1.08), "MAT_DarkGlass", rot_z=yaw)
+    _box(g, pos + rh * 2.55 - fw * 0.05 + Vector((0, 0, 1.38)), (0.08, 0.62, 1.12), "MAT_WarmLobby", rot_z=yaw)
+    _add_coastal_bench(g, pos - fw * 0.12 + Vector((0, 0, 0.14)), yaw)
+
+
+def _add_modern_grandstand(g: pk.PbrGeo, pos: Vector, yaw: float) -> None:
+    """Architectural white-steel membrane shade pavilion & tiered teak spectator deck."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    fw = Vector((-sa, ca, 0.0))
+    rh = Vector((ca, sa, 0.0))
+    # Concrete base + 3 tiered teak viewing steps facing +fw
+    _box(g, pos + Vector((0, 0, 0.20)), (6.6, 2.4, 0.30), "MAT_Concrete", rot_z=yaw)
+    for ti in range(3):
+        off_y = -0.35 - ti * 0.68
+        z_t = 0.56 + ti * 0.48
+        _box(g, pos + fw * off_y + Vector((0, 0, z_t)), (6.3, 0.38, 0.12), "MAT_Wood", rot_z=yaw)
+        _box(g, pos + fw * off_y + Vector((0, 0, z_t - 0.24)), (6.3, 0.36, 0.18), "MAT_Concrete", rot_z=yaw)
+    # Minimalist steel columns & cantilevered floating wing canopy
+    for sgn in (-5.6, 0.0, 5.6):
+        g.tube([pos + rh * sgn - fw * 1.95 + Vector((0, 0, 0.2)), pos + rh * sgn - fw * 1.45 + Vector((0, 0, 4.35))], [0.16, 0.12], 5, "MAT_Anthracite")
+    _box(g, pos + fw * 0.25 + Vector((0, 0, 4.48)), (6.9, 2.85, 0.14), "MAT_Steel", rot_z=yaw)
+    _box(g, pos + fw * 2.95 + Vector((0, 0, 4.46)), (6.9, 0.12, 0.08), "MAT_CyanAccent", rot_z=yaw)
+
+
+def _add_modern_car(g: pk.PbrGeo, pos: Vector, yaw: float, body_mat: str) -> None:
+    """Crisp low-tri photorealistic modern electric sedan silhouette for avenues & bridge."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    fw = Vector((ca, sa, 0.0))
+    rh = Vector((-sa, ca, 0.0))
+    g.beveled_box(pos + Vector((0, 0, 0.62)), (2.25, 0.94, 0.36), body_mat, bevel=0.14, rot_z=yaw)
+    _box(g, pos - fw * 0.18 + Vector((0, 0, 1.12)), (1.18, 0.78, 0.24), "MAT_DarkGlass", rot_z=yaw)
+    _box(g, pos - fw * 0.20 + Vector((0, 0, 1.38)), (0.86, 0.72, 0.05), body_mat, rot_z=yaw)
+    _box(g, pos + fw * 2.24 + Vector((0, 0, 0.68)), (0.04, 0.72, 0.06), "MAT_WarmBulb", rot_z=yaw)
+    for sx in (-1.35, 1.35):
+        for sy in (-0.86, 0.86):
+            _box(g, pos + fw * sx + rh * sy + Vector((0, 0, 0.34)), (0.34, 0.16, 0.34), "MAT_Anthracite", rot_z=yaw)
+
+
+def _add_park_footpath(g: pk.PbrGeo, pts: list[tuple[float, float]], width: float, z: float, mat: str) -> None:
+    """Winding light-granite park jogging/strolling footpath with true +Z winding."""
+    hw = width * 0.5
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(dx, dy)
+        if ln < 0.8:
+            continue
+        rx, ry = dy / ln, -dx / ln  # true right
+        al, ar = Vector((a[0] - rx * hw, a[1] - ry * hw, z)), Vector((a[0] + rx * hw, a[1] + ry * hw, z))
+        bl, br = Vector((b[0] - rx * hw, b[1] - ry * hw, z)), Vector((b[0] + rx * hw, b[1] + ry * hw, z))
+        g.quad(ar, br, bl, al, mat, [(0, 0), (ln * 0.16, 0), (ln * 0.16, 0.8), (0, 0.8)])
 
 
 def _add_coastal_boulder(g: pk.PbrGeo, pos: Vector, sx: float, sy: float, sz: float, seed: float) -> None:
@@ -873,8 +1081,10 @@ def _add_spring_cocoon(g: pk.PbrGeo, cx: float, cy: float, base_z: float, pool_c
         "MAT_Lake",
     )
 
-    # Subtle concrete podium apron & tucked interior stadium bowl (strictly inside shell!)
+    # Subtle concrete podium apron & recessed glazed concourse wall (eliminates dark ground seam!)
     g.revolve_z([(46.5, 0.9), (45.2, 2.0)], 28, "MAT_Concrete", center=(cx, cy, base_z), sx=1.00, sy=0.52, cap_top=True, uv_scale=0.06)
+    g.revolve_z([(44.6, 1.4), (44.6, 3.0)], 28, "MAT_GlassBlue", center=(cx, cy, base_z), sx=1.00, sy=0.52, cap_top=False, explicit_uv=True, v_repeat=0.22)
+    g.revolve_z([(44.4, 1.5), (44.4, 2.2)], 24, "MAT_WarmLobby", center=(cx, cy, base_z), sx=0.99, sy=0.51, cap_top=False)
     g.revolve_z([(19.0, 2.05), (18.5, 2.10)], 20, "MAT_Grass", center=(cx, cy, base_z), cap_top=True, uv_scale=0.04)
     g.revolve_z(
         [(19.5, 2.10), (23.0, 4.4), (24.5, 6.4), (23.5, 6.6)],
@@ -1031,59 +1241,118 @@ def _add_talent_pavilion_on_peninsula(g: pk.PbrGeo, bank_xy: tuple[float, float]
 
 def _add_shenzhen_bay_bridge(g: pk.PbrGeo) -> None:
     """Iconic sweeping curved Shenzhen Bay Highway Bridge arcing SSE across the open bay
-    toward Hong Kong so it frames the south overlook, start east view, and SW curve!"""
+    toward Hong Kong: recessed concrete box girder, flared pier caps, boat-fender caissons,
+    highway lighting masts, twin tilted white A-frame pylons, and cruising sedans."""
     segs = 38
     hw = 9.5
+    hw_girder = hw - 1.45  # Recessed soffit casts crisp architectural overhang shadow!
 
     def _bridge_pt(t: float) -> Vector:
-        # Smooth curve starting inland on Dongbin approach (-95,-268) -> mid-bay -> HK shore (615,-568)
+        # Grounded cleanly on Nanshan Dongbin coastal embankment (-232,-246) -> arched span -> HK shore (615,-568)
         u = 1.0 - t
-        p0 = Vector((-95.0, -268.0, 0.0))
-        p1 = Vector((220.0, -346.0, 0.0))
+        p0 = Vector((-232.0, -246.0, 0.0))
+        p1 = Vector((180.0, -346.0, 0.0))
         p2 = Vector((615.0, -568.0, 0.0))
         xy = p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)
-        arch_z = SEA_LEVEL + 9.5 + math.sin(t * math.pi) * 11.5
+        ramp = min(1.0, t / 0.18)
+        ramp_s = ramp * ramp * (3.0 - 2.0 * ramp)
+        arch_z = SEA_LEVEL + 2.1 + ramp_s * 7.8 + math.sin(t * math.pi) * 11.2
         return Vector((xy.x, xy.y, arch_z))
 
     pts_c = [_bridge_pt(i / segs) for i in range(segs + 1)]
+    r_vecs = []
+    f_vecs = []
+    for i in range(segs + 1):
+        fwd = (pts_c[min(segs, i + 1)] - pts_c[max(0, i - 1)]).normalized()
+        f_vecs.append(fwd)
+        r_vecs.append(Vector((fwd.y, -fwd.x, 0.0)).normalized())
+
+    par_h = Vector((0.0, 0.0, 1.15))
+    slab_drop = Vector((0.0, 0.0, -0.55))
+    girder_drop = Vector((0.0, 0.0, -2.55))
     for i in range(segs):
         a, b = pts_c[i], pts_c[i + 1]
-        fwd = (b - a).normalized()
-        right = Vector((fwd.y, -fwd.x, 0.0)).normalized()
-        al, ar = a - right * hw, a + right * hw
-        bl, br = b - right * hw, b + right * hw
-        # Top deck CCW viewed from +Z: ar -> br -> bl -> al
-        g.quad(ar, br, bl, al, "MAT_Road", [(0, 0), (0.45, 0), (0.45, 1.0), (0, 1.0)])
-        # Continuous sleek curved parapet walls strictly following the 3D deck arch (outward CCW!)
-        par_h = Vector((0.0, 0.0, 1.15))
-        par_in = right * 0.45
-        g.quad(al, al + par_h, bl + par_h, bl, "MAT_Steel")
-        g.quad(al + par_in, bl + par_in, bl + par_in + par_h, al + par_in + par_h, "MAT_Steel")
-        g.quad(al + par_in + par_h, al + par_h, bl + par_h, bl + par_in + par_h, "MAT_Steel")
-        g.quad(ar, br, br + par_h, ar + par_h, "MAT_Steel")
-        g.quad(ar - par_in, ar - par_in + par_h, br - par_in + par_h, br - par_in, "MAT_Steel")
-        g.quad(ar + par_h, ar - par_in + par_h, br - par_in + par_h, br + par_h, "MAT_Steel")
-        drop = Vector((0, 0, -2.0))
-        g.quad(al + drop, al, bl, bl + drop, "MAT_Steel")
-        g.quad(br + drop, br, ar, ar + drop, "MAT_Steel")
-        g.quad(al + drop, bl + drop, br + drop, ar + drop, "MAT_Concrete")
-        if i % 3 == 0 and 0 < i < segs:
-            for sgn in (-0.56, 0.56):
-                pp = a + right * (sgn * hw)
-                h_pier = pp.z - 1.8 - (SEA_LEVEL - 1.8)
+        ra, rb = r_vecs[i], r_vecs[i + 1]
+        al, ar = a - ra * hw, a + ra * hw
+        bl, br = b - rb * hw, b + rb * hw
+        # Top asphalt carriageway (+Z CCW)
+        g.quad(ar, br, bl, al, "MAT_Road", [(0, 0), (0.65, 0), (0.65, 1.4), (0, 1.4)])
+        # Crisp dashed highway center divider line
+        if i % 2 == 0:
+            g.quad(a + ra * 0.14 + Vector((0, 0, 0.05)), b + rb * 0.14 + Vector((0, 0, 0.05)), b - rb * 0.14 + Vector((0, 0, 0.05)), a - ra * 0.14 + Vector((0, 0, 0.05)), "MAT_LineWhite")
+        # Continuous sunlit prestressed-concrete overhang fascia + recessed box-girder soffit
+        par_in_a, par_in_b = ra * 0.42, rb * 0.42
+        g.quad(al + slab_drop, al + par_h, bl + par_h, bl + slab_drop, "MAT_BridgeConcrete")
+        g.quad(al + par_in_a, bl + par_in_b, bl + par_in_b + par_h, al + par_in_a + par_h, "MAT_BridgeConcrete")
+        g.quad(al + par_in_a + par_h, al + par_h, bl + par_h, bl + par_in_b + par_h, "MAT_Steel")
+        g.quad(ar + slab_drop, br + slab_drop, br + par_h, ar + par_h, "MAT_BridgeConcrete")
+        g.quad(ar - par_in_a, ar - par_in_a + par_h, br - par_in_b + par_h, br - par_in_b, "MAT_BridgeConcrete")
+        g.quad(ar + par_h, ar - par_in_a + par_h, br - par_in_b + par_h, br + par_h, "MAT_Steel")
+
+        agl, agr = a - ra * hw_girder, a + ra * hw_girder
+        bgl, bgr = b - rb * hw_girder, b + rb * hw_girder
+        g.quad(al + slab_drop, bl + slab_drop, bgl + girder_drop, agl + girder_drop, "MAT_BridgeConcrete")
+        g.quad(agr + girder_drop, bgr + girder_drop, br + slab_drop, ar + slab_drop, "MAT_BridgeConcrete")
+        g.quad(agl + girder_drop, bgl + girder_drop, bgr + girder_drop, agr + girder_drop, "MAT_BridgeConcrete")
+
+        # Slender highway streetlamp poles along both parapets for crisp realistic scale
+        if i % 3 == 1 and 2 <= i <= segs - 2:
+            for side_pt, sgn in ((al, -1.0), (ar, 1.0)):
+                inward = -sgn * ra
+                g.tube([side_pt + par_h, side_pt + par_h + Vector((0, 0, 4.4)), side_pt + par_h + inward * 1.1 + Vector((0, 0, 4.8))], [0.09, 0.06, 0.04], 4, "MAT_Anthracite")
+
+        # Piers w/ flared concrete pier caps (盖梁) & boat-fender caissons; solid abutments at BOTH ends!
+        if i == 0 or i == segs - 1:
+            end_i = 0 if i == 0 else segs
+            ep = pts_c[end_i]
+            yaw_e = math.atan2(f_vecs[end_i].y, f_vecs[end_i].x)
+            h_ab = max(2.8, ep.z - (SEA_LEVEL - 2.2))
+            g.beveled_box(
+                Vector((ep.x, ep.y, (SEA_LEVEL - 2.2) + h_ab * 0.5)),
+                (4.8, hw + 1.4, h_ab * 0.5),
+                "MAT_BridgeConcrete",
+                bevel=0.22,
+                rot_z=yaw_e,
+            )
+            # Wing-wall coastal ramp embankment connecting west abutment seamlessly into Nanshan ground
+            if i == 0:
+                back_pt = ep - f_vecs[0] * 14.0
                 g.beveled_box(
-                    Vector((pp.x, pp.y, (SEA_LEVEL - 1.8) + h_pier * 0.5)),
-                    (1.35, 1.75, h_pier * 0.5),
-                    "MAT_Steel",
+                    Vector((back_pt.x, back_pt.y, SEA_LEVEL + 0.35)),
+                    (12.5, hw + 1.8, 2.35),
+                    "MAT_Concrete",
+                    bevel=0.28,
+                    rot_z=yaw_e,
+                )
+        if i % 3 == 0 and 0 < i < segs:
+            yaw_p = math.atan2(f_vecs[i].y, f_vecs[i].x)
+            cap_z = a.z - 2.95
+            g.beveled_box(Vector((a.x, a.y, cap_z)), (1.15, hw_girder + 0.55, 0.72), "MAT_BridgeConcrete", bevel=0.18, rot_z=yaw_p)
+            for sgn in (-0.54, 0.54):
+                pp = a + ra * (sgn * hw)
+                h_pier = cap_z - 0.5 - (SEA_LEVEL - 1.6)
+                g.beveled_box(
+                    Vector((pp.x, pp.y, (SEA_LEVEL - 1.6) + h_pier * 0.5)),
+                    (1.05, 1.45, h_pier * 0.5),
+                    "MAT_BridgeConcrete",
                     bevel=0.16,
+                    rot_z=yaw_p,
+                )
+                # Water-level caisson fender plinth
+                g.beveled_box(
+                    Vector((pp.x, pp.y, SEA_LEVEL + 0.35)),
+                    (1.55, 1.95, 0.75),
+                    "MAT_BridgeConcrete",
+                    bevel=0.22,
+                    rot_z=yaw_p,
                 )
 
     # Twin iconic tilted white A-frame cable-stayed pylons (every cable snaps EXACTLY onto pylon leg!)
     for idx_frac, tilt_sign in ((0.34, -1.0), (0.62, 1.0)):
         idx = int(segs * idx_frac)
         base = pts_c[idx]
-        fwd = (pts_c[min(segs, idx + 1)] - pts_c[max(0, idx - 1)]).normalized()
-        right = Vector((fwd.y, -fwd.x, 0.0)).normalized()
+        fwd = f_vecs[idx]
+        right = r_vecs[idx]
         tower_h = 72.0
         tilt_vec = fwd * (tilt_sign * 8.5)
         p_top = base + tilt_vec + Vector((0, 0, tower_h))
@@ -1091,19 +1360,33 @@ def _add_shenzhen_bay_bridge(g: pk.PbrGeo) -> None:
             caisson = base + right * (sgn * (hw + 3.0)) + Vector((0, 0, SEA_LEVEL - base.z - 1.5))
             waist = base + right * (sgn * (hw + 1.4)) + tilt_vec * 0.25 + Vector((0, 0, 18.0))
             g.tube([caisson, waist, p_top], [3.0, 2.2, 1.35], 8, "MAT_Steel")
+            g.beveled_box(Vector((caisson.x, caisson.y, SEA_LEVEL + 0.7)), (3.8, 4.4, 1.4), "MAT_Concrete", bevel=0.35)
         g.tube([base - right * (hw + 2.0) + Vector((0, 0, 18.0)), base + right * (hw + 2.0) + Vector((0, 0, 18.0))], 1.15, 6, "MAT_Steel")
         g.sphere(p_top + Vector((0, 0, 0.7)), 1.4, 1.4, 1.6, "MAT_CyanAccent", segs=8, rings=5)
 
         for c_off in (-8, -6, -4, -2, 2, 4, 6, 8):
             ci = max(0, min(segs, idx + c_off))
             frac = abs(c_off) / 8.0
-            # Lerp strictly from waist to p_top along the exact pylon leg centerline!
             sgn = -1.0 if c_off < 0 else 1.0
             waist = base + right * (sgn * (hw + 1.4)) + tilt_vec * 0.25 + Vector((0, 0, 18.0))
             t_leg = 0.24 + 0.70 * frac
             anchor_tower = waist.lerp(p_top, t_leg)
             anchor_deck = pts_c[ci] + right * (sgn * (hw - 0.6)) + Vector((0, 0, 0.9))
-            g.tube([anchor_deck, anchor_tower], 0.24, 4, "MAT_Cable")
+            g.tube([anchor_deck, anchor_tower], 0.22, 4, "MAT_Cable")
+
+    # Modern electric sedans cruising both bridge lanes for authentic architectural scale
+    car_mats = ("MAT_CarWhite", "MAT_CarSilver", "MAT_CarSlate", "MAT_CarNavy")
+    for ci, (t_pos, lane_sgn) in enumerate((
+        (0.14, 1.0), (0.26, 1.0), (0.41, 1.0), (0.56, 1.0), (0.72, 1.0),
+        (0.20, -1.0), (0.37, -1.0), (0.51, -1.0), (0.68, -1.0),
+    )):
+        idx_f = t_pos * segs
+        i0 = min(segs - 1, int(idx_f))
+        frac = idx_f - i0
+        cp = pts_c[i0].lerp(pts_c[i0 + 1], frac)
+        rh = r_vecs[i0]
+        fv = f_vecs[i0] * (1.0 if lane_sgn > 0 else -1.0)
+        _add_modern_car(g, cp + rh * (lane_sgn * 3.85), math.atan2(fv.y, fv.x), car_mats[ci % len(car_mats)])
 
 
 def _add_coastal_mountain_ridge(
@@ -1116,14 +1399,14 @@ def _add_coastal_mountain_ridge(
     seed: float,
     *,
     is_coastal: bool = True,
-    segs: int = 24,
+    segs: int = 28,
 ) -> None:
-    """Textured multi-peaked subtropical coastal mountain range with rock cliffs & forest slopes."""
+    """Asymmetric multi-peaked subtropical coastal mountain ridge (replaces round gumdrops!)."""
     if is_coastal:
         f_in, f_out = [], []
         for s in range(segs):
             a = 2.0 * math.pi * s / segs
-            wob = 1.0 + 0.22 * math.sin(a * 3.0 + seed) + 0.14 * math.cos(a * 5.0 - seed * 1.3)
+            wob = 1.0 + 0.24 * math.sin(a * 3.0 + seed) + 0.14 * math.cos(a * 5.0 - seed * 1.3) + 0.08 * math.sin(a * 2.0 + seed * 0.6)
             f_in.append((cx + math.cos(a) * rx * 1.02 * wob, cy + math.sin(a) * ry * 1.02 * wob, SEA_LEVEL + 0.12))
             f_out.append((cx + math.cos(a) * rx * 1.15 * wob, cy + math.sin(a) * ry * 1.15 * wob, SEA_LEVEL + 0.04))
         for s in range(segs):
@@ -1131,31 +1414,41 @@ def _add_coastal_mountain_ridge(
             g.quad(f_in[s], f_out[s], f_out[s2], f_in[s2], "MAT_Foam")
 
     rings = []
-    # Multi-band coastal ridge profile: sandy toe -> cliff band -> lush forested mountain slopes!
+    # Offset ridge crest subtly off-center for dramatic asymmetric mountain silhouettes
+    crest_ox = math.cos(seed * 1.7) * rx * 0.14
+    crest_oy = math.sin(seed * 1.3) * ry * 0.12
     profile = (
-        (1.10, -2.0),
+        (1.12, -2.0),
         (1.00, SEA_LEVEL + 0.35),
-        (0.88, h * 0.24),
-        (0.72, h * 0.44),
-        (0.50, h * 0.72),
-        (0.28, h * 0.94),
-        (0.08, h * 1.04),
+        (0.86, h * 0.22),
+        (0.68, h * 0.45),
+        (0.46, h * 0.71),
+        (0.24, h * 0.92),
+        (0.07, h * 1.03),
     )
     for li, (sc, z) in enumerate(profile):
+        blend_c = max(0.0, 1.0 - sc)
         row = []
         for s in range(segs):
             a = 2.0 * math.pi * s / segs
-            wob = 1.0 + 0.22 * math.sin(a * 3.0 + seed) + 0.14 * math.cos(a * 5.0 - seed * 1.3)
-            # Gentle multi-peak silhouette fading smoothly near apex (zero volcano dimple!)
-            ridge = 1.0 - (0.16 * (0.5 - 0.5 * math.sin(a * 2.0 + seed)) + 0.10 * (0.5 - 0.5 * math.cos(a * 4.0 - seed * 0.7))) * (1.0 if 1 <= li <= 4 else 0.35)
-            row.append((cx + math.cos(a) * rx * sc * wob, cy + math.sin(a) * ry * sc * wob, z * ridge if li > 0 else z))
+            wob = 1.0 + 0.24 * math.sin(a * 3.0 + seed) + 0.14 * math.cos(a * 5.0 - seed * 1.3) + 0.08 * math.sin(a * 2.0 + seed * 0.6)
+            # Multi-octave ridgeline gullies & secondary saddles along slopes
+            gully = (
+                0.22 * (0.5 - 0.5 * math.sin(a * 2.0 + seed * 0.9))
+                + 0.16 * (0.5 - 0.5 * math.cos(a * 3.0 - seed * 1.1))
+                + 0.10 * (0.5 - 0.5 * math.sin(a * 5.0 + seed * 0.4))
+            )
+            ridge = 1.0 - gully * (1.0 if 1 <= li <= 4 else (0.55 if li == 5 else 0.25))
+            px = cx + crest_ox * blend_c + math.cos(a) * rx * sc * wob
+            py = cy + crest_oy * blend_c + math.sin(a) * ry * sc * wob
+            row.append((px, py, z * ridge if li > 0 else z))
         rings.append(row)
     mats_band = (
         ["MAT_Sand", "MAT_CliffRock", "MAT_HillForest", "MAT_HillForest", "MAT_HillForest", "MAT_HillForest"]
         if is_coastal
         else ["MAT_HillForest"] * 6
     )
-    g.loft_rings(rings, "MAT_HillForest", mats_per_band=mats_band, cap_end=True, uv_scale=0.014)
+    g.loft_rings(rings, "MAT_HillForest", mats_per_band=mats_band, cap_end=True, uv_scale=0.015)
 
 
 def _add_start_arch_szbay(g: pk.PbrGeo, st: dict) -> None:
@@ -1238,9 +1531,10 @@ def _add_billboard_panel(g: pk.PbrGeo, pos: Vector, yaw: float, scale: float = 1
     zc = pos.z + 6.9 * scale
     for sgn in (-0.65, 0.65):
         bp = pos + rh * (sgn * hw)
-        g.tube([Vector((bp.x, bp.y, pos.z - 0.8)), Vector((bp.x, bp.y, zc - hh))], 0.24 * scale, 6, "MAT_Steel")
-    g.beveled_box(Vector((pos.x, pos.y, zc)), (hw + 0.3, 0.24, hh + 0.3), "MAT_Steel", bevel=0.10, rot_z=yaw)
-    g.beveled_box(Vector((pos.x, pos.y, zc + hh + 0.36)), (hw + 0.35, 0.28, 0.14), "MAT_CyanAccent", bevel=0.04, rot_z=yaw)
+        g.tube([Vector((bp.x, bp.y, pos.z - 0.8)), Vector((bp.x, bp.y, zc - hh))], 0.24 * scale, 6, "MAT_Anthracite")
+        g.beveled_box(Vector((bp.x, bp.y, pos.z + 0.18)), (0.55 * scale, 0.55 * scale, 0.22), "MAT_Concrete", bevel=0.06, rot_z=yaw)
+    g.beveled_box(Vector((pos.x, pos.y, zc)), (hw + 0.34, 0.24, hh + 0.34), "MAT_Anthracite", bevel=0.08, rot_z=yaw)
+    g.beveled_box(Vector((pos.x, pos.y, zc + hh + 0.38)), (hw + 0.38, 0.28, 0.12), "MAT_CyanAccent", bevel=0.04, rot_z=yaw)
     center = Vector((pos.x, pos.y, zc))
     g.quad(
         center + rh * hw - Vector((0, 0, hh)) + fw * 0.27,
@@ -1281,13 +1575,15 @@ def _add_houhai_tower(
         side_mat = ("MAT_GlassTeal", "MAT_GlassBlue", "MAT_GlassSilver")[idx % 3]
         u_sc, v_sc = 0.036, 0.030
 
-    # Ground-floor architectural lobby podium skirt (light sunlit granite, anchors tower firmly!)
+    # Ground-floor architectural lobby podium skirt w/ subtle warm lit glass band (grounds tower!)
     pod_h = min(8.2, max(4.6, h_world * 0.14))
     pod_fp = [(bcx + (p[0] - bcx) * 1.12, bcy + (p[1] - bcy) * 1.12) for p in fp]
     _extrude_footprint(g, pod_fp, base_z - 0.5, base_z + pod_h, "MAT_Steel", "MAT_CityGround", u_scale=0.05, v_scale=0.08)
+    lobby_fp = [(bcx + (p[0] - bcx) * 1.132, bcy + (p[1] - bcy) * 1.132) for p in fp]
+    _extrude_footprint(g, lobby_fp, base_z + 0.35, base_z + pod_h * 0.62, "MAT_WarmLobby" if idx % 3 == 0 else "MAT_DarkGlass", "MAT_Concrete", u_scale=0.06, v_scale=0.08)
     # Recessed lobby canopy trim
     cap_fp = [(bcx + (p[0] - bcx) * 1.15, bcy + (p[1] - bcy) * 1.15) for p in fp]
-    _extrude_footprint(g, cap_fp, base_z + pod_h - 0.5, base_z + pod_h + 0.35, "MAT_CyanAccent", "MAT_Concrete", u_scale=0.05, v_scale=0.08)
+    _extrude_footprint(g, cap_fp, base_z + pod_h - 0.5, base_z + pod_h + 0.35, "MAT_Anthracite", "MAT_Concrete", u_scale=0.05, v_scale=0.08)
 
     # Main glazed curtain-wall shaft with fine realistic floor rhythm
     _extrude_footprint(g, fp, base_z + pod_h, base_z + h_world, side_mat, "MAT_Concrete", u_scale=u_sc, v_scale=v_sc)
@@ -1345,7 +1641,7 @@ def _build_track() -> dict:
         g, trk,
         lambda st: ft._pt(st, -st["road_width"] * 0.5, 0.0),
         lambda st: ft._pt(st, st["road_width"] * 0.5, 0.0),
-        "MAT_Road", u_scale=0.09, v_scale=0.09,
+        "MAT_Road", u_scale=0.14, v_scale=0.14,
     )
     for sd in (-1.0, 1.0):
         ft._add_strip(
@@ -1405,8 +1701,24 @@ def _build_track() -> dict:
             flip=(sd < 0),
         )
 
-    # Low sleek coastal glass-style railings strictly outside |d| >= wall + 0.85 m
-    # Keep heights lighter & varied so Spring Cocoon, Talent Lake & Shenzhen Bay stay WIDE open!
+    # Subtle painted zebra crosswalks at key waterfront/plaza intersections
+    for k_cw in (0.34, 4.70, 8.05):
+        st = trk.at_ctrl(k_cw)
+        tf = ft._flat_tangent(st)
+        hw_r = st["road_width"] * 0.5 - 0.75
+        n_bars = 8
+        for bi in range(n_bars):
+            d0 = -hw_r + (2.0 * hw_r) * (bi / n_bars) + 0.16
+            d1 = -hw_r + (2.0 * hw_r) * ((bi + 1) / n_bars) - 0.16
+            g.quad(
+                ft._pt(st, d0, 0.042) - tf * 1.45,
+                ft._pt(st, d1, 0.042) - tf * 1.45,
+                ft._pt(st, d1, 0.042) + tf * 1.45,
+                ft._pt(st, d0, 0.042) + tf * 1.45,
+                "MAT_LineWhite",
+            )
+
+    # Sleek Shenzhen Bay brushed-stainless stanchions, tension cables & teak/steel top rail
     for i in range(0, len(trk.stations), 3):
         st = trk.stations[i]
         st_n = trk.stations[(i + 3) % len(trk.stations)]
@@ -1417,12 +1729,13 @@ def _build_track() -> dict:
             p0 = st["pos_b"] + rh * d_rail
             p1 = st_n["pos_b"] + rh_n * d_rail_n
             is_bw = sd > 0 and _in_range(st["s"], s_bw_start, s_bw_end)
-            top_h = 0.96 if is_bw else 0.88
+            top_h = 0.96 if is_bw else 0.90
             rail_mat = "MAT_Wood" if is_bw else "MAT_Steel"
-            g.tube([p0 + Vector((0, 0, top_h)), p1 + Vector((0, 0, top_h))], 0.075, 4, rail_mat)
+            g.tube([p0 + Vector((0, 0, top_h)), p1 + Vector((0, 0, top_h))], 0.055, 4, rail_mat)
             if i % 6 == 0:
-                g.tube([p0 + Vector((0, 0, 0.46)), p1 + Vector((0, 0, 0.46))], 0.045, 4, "MAT_CyanAccent" if not is_bw else "MAT_Steel")
-            g.beveled_box(p0 + Vector((0, 0, top_h * 0.5)), (0.09, 0.09, top_h * 0.5), "MAT_Steel", bevel=0.02)
+                g.tube([p0 + Vector((0, 0, 0.36)), p1 + Vector((0, 0, 0.36))], 0.024, 3, "MAT_Steel")
+                g.tube([p0 + Vector((0, 0, 0.62)), p1 + Vector((0, 0, 0.62))], 0.024, 3, "MAT_Steel")
+            _box(g, p0 + Vector((0, 0, top_h * 0.5)), (0.048, 0.048, top_h * 0.5), "MAT_Anthracite")
 
     # 2. Vast sparkling Shenzhen Bay water surface (`MAT_Water_ShenzhenBay` -> GLSL shader)
     R_SEA = 1400.0
@@ -1446,21 +1759,36 @@ def _build_track() -> dict:
         (-880.0, -480.0),
         (-710.0, -395.0),
         (-520.0, -330.0),
-        (-340.0, -278.0),
-        (-225.0, -245.0),
+        (-340.0, -282.0),
+        (-242.0, -264.0),
+        (-216.0, -242.0),
         *south_east_coast,
-        (205.0, 215.0),
-        (315.0, 265.0),
-        (450.0, 330.0),
-        (610.0, 420.0),
+        (192.0, 224.0),
+        (252.0, 286.0),
+        (338.0, 355.0),
+        (465.0, 418.0),
+        (615.0, 462.0),
         (780.0, 560.0),
         (860.0, 920.0),
         (-880.0, 920.0),
     ]
     _add_flat_polygon_fan(g, nanshan_poly, SEA_LEVEL + 1.44, "MAT_Grass", uv_scale=0.022)
 
+    # Lush coastal banyan & mangrove belt grounding the Dongbin bridge abutment & organic NE bay curve
+    for tx, ty, sc in (
+        (-252.0, -238.0, 1.35), (-228.0, -222.0, 1.25), (-205.0, -234.0, 1.20), (-268.0, -252.0, 1.40),
+        (198.0, 242.0, 1.30), (222.0, 268.0, 1.45), (248.0, 294.0, 1.35), (282.0, 322.0, 1.50),
+        (318.0, 348.0, 1.42), (358.0, 372.0, 1.55), (402.0, 396.0, 1.48), (448.0, 418.0, 1.50),
+    ):
+        _add_shade_tree(g, Vector((tx, ty, SEA_LEVEL + 1.46)), scale=sc, seed=int(abs(tx * 0.7 + ty)))
+    for mx, my, ms in (
+        (182.0, 218.0, 1.35), (210.0, 250.0, 1.40), (236.0, 278.0, 1.45),
+        (268.0, 308.0, 1.50), (305.0, 336.0, 1.50), (344.0, 360.0, 1.55),
+    ):
+        _add_mangrove_cluster(g, Vector((mx, my, SEA_LEVEL + 1.42)), scale=ms, with_flowers=True)
+
     # Granite concrete seawall drop + white coastal surf foam ribbon along the south/east coast!
-    coast_edge_pts = [(-340.0, -278.0), (-225.0, -245.0), *south_east_coast, (205.0, 215.0), (315.0, 265.0), (450.0, 330.0)]
+    coast_edge_pts = [(-340.0, -282.0), (-242.0, -264.0), (-216.0, -242.0), *south_east_coast, (192.0, 224.0), (252.0, 286.0), (338.0, 355.0), (465.0, 418.0)]
     for i in range(len(coast_edge_pts) - 1):
         a, b = coast_edge_pts[i], coast_edge_pts[i + 1]
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -1501,13 +1829,16 @@ def _build_track() -> dict:
     cbd_poly_ne = [
         (-145.0, 225.0),
         (165.0, 225.0),
-        (335.0, 290.0),
-        (375.0, 465.0),
+        (238.0, 294.0),
+        (320.0, 368.0),
+        (345.0, 465.0),
         (-160.0, 465.0),
     ]
     _add_flat_polygon_fan(g, cbd_poly_ne, SEA_LEVEL + 1.50, "MAT_CityGround", uv_scale=0.036)
 
     # Lay REAL OSM avenues across Houhai CBD strictly inside the paved mainland polygons!
+    car_mats = ("MAT_CarWhite", "MAT_CarSilver", "MAT_CarSlate", "MAT_CarNavy")
+    ave_car_idx = 0
     for road_name, width in (("科苑南路", 11.0), ("海德三道", 10.0), ("登良路", 8.5), ("东滨路", 10.0)):
         for seg in osm["roads"].get(road_name, []):
             pts_w = [_to_world_xy(p) for p in seg]
@@ -1517,6 +1848,17 @@ def _build_track() -> dict:
             ]
             if len(pts_clipped) >= 2:
                 _add_ribbon_road(g, pts_clipped, width, SEA_LEVEL + 1.60, "MAT_Road", "MAT_Concrete", track_poly_xy)
+                # Populate sparse electric sedans along Houhai CBD avenues clear of race track
+                for si in range(len(pts_clipped) - 1):
+                    pa, pb = pts_clipped[si], pts_clipped[si + 1]
+                    ln_s = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
+                    if ln_s < 28.0 or ave_car_idx >= 8:
+                        continue
+                    mx, my = (pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5
+                    if _dist_to_polyline(mx, my, track_poly_xy, closed=True) > 22.0:
+                        yaw_c = math.atan2(pb[1] - pa[1], pb[0] - pa[0])
+                        _add_modern_car(g, Vector((mx, my, SEA_LEVEL + 1.66)), yaw_c, car_mats[ave_car_idx % len(car_mats)])
+                        ave_car_idx += 1
 
     # 5. Inner Talent Park meadow + SILKY-SMOOTH real OSM inner lake + lakeside promenade!
     inner_park = []
@@ -1533,8 +1875,8 @@ def _build_track() -> dict:
     pulled = []
     for px, py in raw_lake:
         cur_x, cur_y = px, py
-        # Pull gently toward centroid ONLY if too close to track (uniform smoothing follows!)
-        while _dist_to_polyline(cur_x, cur_y, track_poly_xy, closed=True) < 22.0:
+        # Pull gently toward centroid if too close to track (keeps start plaza & gantry on solid lawn!)
+        while _dist_to_polyline(cur_x, cur_y, track_poly_xy, closed=True) < 26.0:
             cur_x += (lcx - cur_x) * 0.08
             cur_y += (lcy - cur_y) * 0.08
         pulled.append((cur_x, cur_y))
@@ -1542,8 +1884,8 @@ def _build_track() -> dict:
     # Final mild safety clamp if Chaikin barely brushed a bend
     safe_lake = [
         (
-            p[0] + (lcx - p[0]) * 0.04 if _dist_to_polyline(p[0], p[1], track_poly_xy, closed=True) < 19.5 else p[0],
-            p[1] + (lcy - p[1]) * 0.04 if _dist_to_polyline(p[0], p[1], track_poly_xy, closed=True) < 19.5 else p[1],
+            p[0] + (lcx - p[0]) * 0.04 if _dist_to_polyline(p[0], p[1], track_poly_xy, closed=True) < 23.0 else p[0],
+            p[1] + (lcy - p[1]) * 0.04 if _dist_to_polyline(p[0], p[1], track_poly_xy, closed=True) < 23.0 else p[1],
         )
         for p in safe_lake
     ]
@@ -1579,9 +1921,21 @@ def _build_track() -> dict:
         bx, by = px + dx / ln * 6.5, py + dy / ln * 6.5
         if _dist_to_polyline(bx, by, track_poly_xy, closed=True) > 15.5:
             if fi % 12 == 0:
-                _add_shade_tree(g, Vector((bx, by, SEA_LEVEL + 1.72)), scale=1.05 + (fi % 3) * 0.14, seed=fi)
+                _add_shade_tree(g, Vector((bx, by, SEA_LEVEL + 1.72)), scale=1.08 + (fi % 3) * 0.14, seed=fi)
             else:
-                _add_mangrove_cluster(g, Vector((bx, by, SEA_LEVEL + 1.72)), scale=0.95, with_flowers=(fi % 18 == 6))
+                _add_mangrove_cluster(g, Vector((bx, by, SEA_LEVEL + 1.72)), scale=0.98, with_flowers=(fi % 12 == 6))
+
+    # Winding Talent Park light-granite jogging footpaths breaking up wide green lawn stretches
+    outer_park_ring = []
+    for fi in range(0, len(safe_lake), 4):
+        px, py = safe_lake[fi]
+        dx, dy = px - lcx, py - lcy
+        ln = math.hypot(dx, dy) or 1.0
+        fx, fy = px + dx / ln * 11.5, py + dy / ln * 11.5
+        if _point_in_poly(fx, fy, inner_park) and _dist_to_polyline(fx, fy, track_poly_xy, closed=True) > 13.5:
+            outer_park_ring.append((fx, fy))
+    if len(outer_park_ring) >= 6:
+        _add_park_footpath(g, outer_park_ring + [outer_park_ring[0]], 2.6, SEA_LEVEL + 1.77, "MAT_CityGround")
 
     # 6. Hero Landmarks at real OSM bearings with generous breathable plazas!
     chunsun_pos = (-132.0, 128.0)  # pulled back cleanly NW so colonnade plaza never clips track!
@@ -1591,12 +1945,17 @@ def _build_track() -> dict:
     pool_pos = (-54.0, 244.0)      # swimming hall wing (`spring_cocoon_pool`)!
     _add_spring_cocoon(g, cocoon_pos[0], cocoon_pos[1], SEA_LEVEL + 1.54, pool_pos[0], pool_pos[1])
 
-    # Lush palm/ficus grove framing the Sports Center plaza & Spring Bamboo plaza
+    # Lush banyan grove + bougainvillea planter beds framing Sports Center & Spring Bamboo plazas
     for tx, ty, sc in (
         (-42.0, 206.0, 1.15), (-18.0, 206.0, 1.05), (26.0, 206.0, 1.15), (46.0, 206.0, 1.0),
         (-102.0, 152.0, 1.1), (-118.0, 96.0, 1.15), (-156.0, 96.0, 1.25), (-164.0, 146.0, 1.2),
     ):
-        _add_shade_tree(g, Vector((tx, ty, SEA_LEVEL + 1.56)), scale=sc, seed=int(abs(tx + ty)))
+        _add_shade_tree(g, Vector((tx, ty, SEA_LEVEL + 1.56)), scale=sc, seed=int(abs(tx + ty)), with_pit=True)
+    for bx, by, ln_b, yaw_b in (
+        (-30.0, 202.0, 14.0, 0.0), (12.0, 202.0, 18.0, 0.0), (38.0, 204.0, 12.0, -0.06),
+        (-108.0, 118.0, 11.0, 1.38), (-112.0, 142.0, 11.0, 1.22),
+    ):
+        _add_bougainvillea_bed(g, Vector((bx, by, SEA_LEVEL + 1.56)), ln_b, 2.2, yaw_b)
 
     # Sweeping Shenzhen Bay Highway Bridge curving visibly across the south/east open bay!
     _add_shenzhen_bay_bridge(g)
@@ -1626,27 +1985,41 @@ def _build_track() -> dict:
         _add_houhai_tower(g, fp, base_z, h_world, b["kind"], idx)
         bldg_count += 1
 
-        # Add street-level shade trees flanking tower plazas so ZERO buildings look bare!
+        # Add street-level shade trees w/ granite tree pits flanking tower plazas so ZERO buildings look bare!
         if idx % 2 == 0:
             tx = bcx + (14.0 if idx % 4 == 0 else -14.0)
             ty = bcy + (-12.0 if idx % 3 == 0 else 12.0)
             if _dist_to_polyline(tx, ty, track_poly_xy, closed=True) > 19.0 and _point_in_poly(tx, ty, nanshan_poly):
-                _add_shade_tree(g, Vector((tx, ty, base_z)), scale=1.18 + (idx % 3) * 0.14, seed=idx)
+                _add_shade_tree(g, Vector((tx, ty, base_z)), scale=1.18 + (idx % 3) * 0.14, seed=idx, with_pit=True)
 
-    # 8. Lush Layered 360° Coastal Mountain Ranges (Hong Kong Lau Fau Shan + Shenzhen Dananshan!)
+    # 8. Lush Layered 360° Coastal Mountain Ranges + Overlapping Foothill Sub-Ridges
     for hx, hy, rx, ry, hh, sd, is_coast in (
-        # Hong Kong New Territories / Lau Fau Shan misty forested ridge across the south/east bay
-        (580.0, -560.0, 290.0, 155.0, 92.0, 0.8, True),
-        (250.0, -700.0, 240.0, 130.0, 74.0, 2.1, True),
-        (800.0, -220.0, 250.0, 165.0, 86.0, 3.3, True),
-        (740.0,  220.0, 270.0, 160.0, 88.0, 4.7, True),
+        # Hong Kong New Territories / Lau Fau Shan misty multi-layered ridge across the south/east bay
+        (580.0, -560.0, 310.0, 165.0, 96.0, 0.8, True),
+        (420.0, -490.0, 195.0, 110.0, 52.0, 3.9, True),
+        (250.0, -710.0, 255.0, 140.0, 78.0, 2.1, True),
+        (800.0, -220.0, 265.0, 175.0, 90.0, 3.3, True),
+        (740.0,  220.0, 285.0, 165.0, 92.0, 4.7, True),
+        (610.0,   20.0, 180.0, 120.0, 48.0, 1.2, True),
         # Shenzhen Dananshan / Nanshan lush forested hills behind Houhai CBD
-        (-730.0, -160.0, 210.0, 225.0, 118.0, 1.4, False),
-        (-680.0,  420.0, 220.0, 185.0, 108.0, 2.9, False),
-        ( -60.0,  640.0, 250.0, 140.0,  68.0, 5.1, False),
-        ( 380.0,  640.0, 230.0, 140.0,  64.0, 1.9, False),
+        (-730.0, -160.0, 230.0, 240.0, 124.0, 1.4, False),
+        (-590.0, -310.0, 160.0, 130.0,  62.0, 4.1, False),
+        (-680.0,  420.0, 235.0, 195.0, 114.0, 2.9, False),
+        ( -60.0,  640.0, 265.0, 150.0,  74.0, 5.1, False),
+        ( 380.0,  640.0, 240.0, 145.0,  68.0, 1.9, False),
+        ( 460.0,  470.0, 175.0, 125.0,  48.0, 2.7, False),
     ):
-        _add_coastal_mountain_ridge(g, hx, hy, rx, ry, hh, sd, is_coastal=is_coast, segs=22)
+        _add_coastal_mountain_ridge(g, hx, hy, rx, ry, hh, sd, is_coastal=is_coast, segs=28)
+
+    # Crisp 16:9 aerial Shenzhen Bay roadside billboards placed strictly clear of corridor
+    billboard_pts: list[tuple[float, float]] = []
+    for k, sd in ((0.42, -1.0), (5.3, 1.0), (10.1, -1.0)):
+        st = trk.at_ctrl(k)
+        rh = ft._flat_right(st)
+        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (math.pi * 0.22 if sd < 0 else -math.pi * 0.22)
+        bp = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 9.6))
+        _add_billboard_panel(g, Vector((bp.x, bp.y, SEA_LEVEL + 1.6)), yaw, scale=1.0)
+        billboard_pts.append((bp.x, bp.y))
 
     # Coastal mangrove belts + dense realistic granite riprap boulder seawall along east/south bayfront!
     for i in range(0, len(trk.stations), 14):
@@ -1659,14 +2032,26 @@ def _build_track() -> dict:
                 p_m = st["pos_b"] + rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 7.2)
                 _add_mangrove_cluster(g, Vector((p_m.x, p_m.y, SEA_LEVEL + 0.15)), scale=1.18)
 
-    # Photorealistic feathered coastal palms lining the bayfront & Talent Park promenade!
-    for i in range(12, len(trk.stations), 28):
+    # Photorealistic 18-frond Royal Palms lining bayfront & park (kept cleanly out of billboard sightlines!)
+    for i in range(12, len(trk.stations), 30):
         st = trk.stations[i]
         rh = ft._flat_right(st)
         for sd in (-1.0, 1.0):
             p_palm = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 5.8))
+            if any(math.hypot(p_palm.x - bx, p_palm.y - by) < 13.5 for bx, by in billboard_pts):
+                continue
             if sd < 0 or _point_in_poly(p_palm.x, p_palm.y, nanshan_poly):
-                _add_photoreal_palm(g, Vector((p_palm.x, p_palm.y, SEA_LEVEL + 1.62)), scale=0.96 + (i % 3) * 0.14, seed=i + (7 if sd > 0 else 0))
+                _add_photoreal_palm(g, Vector((p_palm.x, p_palm.y, SEA_LEVEL + 1.62)), scale=0.98 + (i % 3) * 0.14, seed=i + (7 if sd > 0 else 0))
+
+    # Low Shenzhen Bougainvillea flowering hedge strips along the promenade & park lawns!
+    for i in range(8, len(trk.stations), 36):
+        st = trk.stations[i]
+        rh = ft._flat_right(st)
+        tf = ft._flat_tangent(st)
+        yaw_h = math.atan2(tf.y, tf.x)
+        p_bed = st["pos_b"] - rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 4.9)
+        if not any(math.hypot(p_bed.x - bx, p_bed.y - by) < 9.0 for bx, by in billboard_pts):
+            _add_bougainvillea_bed(g, Vector((p_bed.x, p_bed.y, SEA_LEVEL + 1.68)), 9.5, 1.75, yaw_h, with_curb=True)
 
     # Street-tree boulevard lining Keyuan S Rd / Houhai CBD outer edge!
     for k in (6.8, 7.6, 8.4, 9.2, 10.0, 10.8):
@@ -1674,15 +2059,36 @@ def _build_track() -> dict:
         rh = ft._flat_right(st)
         tp = st["pos_b"] + rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 6.8)
         if _point_in_poly(tp.x, tp.y, nanshan_poly):
-            _add_shade_tree(g, Vector((tp.x, tp.y, SEA_LEVEL + 1.54)), scale=1.18, seed=int(k * 10))
+            _add_shade_tree(g, Vector((tp.x, tp.y, SEA_LEVEL + 1.54)), scale=1.22, seed=int(k * 10), with_pit=True)
 
-    # Crisp 16:9 illustrated Shenzhen Bay roadside billboards placed strictly clear of corridor
-    for k, sd in ((0.42, -1.0), (5.3, 1.0), (10.1, -1.0)):
+    # Sleek architectural Shenzhen Bay streetlamps, teak coastal benches, glass bus shelters & grandstands
+    for i in range(0, len(trk.stations), 32):
+        st = trk.stations[i]
+        rh = ft._flat_right(st)
+        for sd in (-1.0, 1.0):
+            p_lamp = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 1.55))
+            _add_modern_lamp_mast(g, Vector((p_lamp.x, p_lamp.y, st["pos_b"].z - 0.08)), -rh * sd, height=7.4)
+
+    for k, sd in ((0.65, -1.0), (1.35, -1.0), (5.05, 1.0), (12.6, -1.0), (13.1, -1.0), (14.4, -1.0)):
         st = trk.at_ctrl(k)
         rh = ft._flat_right(st)
-        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (math.pi * 0.22 if sd < 0 else -math.pi * 0.22)
-        bp = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 9.6))
-        _add_billboard_panel(g, Vector((bp.x, bp.y, SEA_LEVEL + 1.6)), yaw, scale=1.0)
+        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (-math.pi * 0.5 if sd > 0 else math.pi * 0.5)
+        pb = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 4.35))
+        _add_coastal_bench(g, Vector((pb.x, pb.y, SEA_LEVEL + 1.62)), yaw)
+
+    for k, sd, extra in ((0.15, -1.0, 11.4), (4.8, 1.0, 12.2), (13.6, -1.0, 11.4)):
+        st = trk.at_ctrl(k)
+        rh = ft._flat_right(st)
+        p = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + extra))
+        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (-math.pi * 0.5 if sd > 0 else math.pi * 0.5)
+        _add_modern_grandstand(g, Vector((p.x, p.y, SEA_LEVEL + 1.62)), yaw)
+
+    for k in (7.8, 9.8, 11.2):
+        st = trk.at_ctrl(k)
+        rh = ft._flat_right(st)
+        p = st["pos_b"] + rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 7.6)
+        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) - math.pi * 0.5
+        _add_modern_bus_shelter(g, Vector((p.x, p.y, SEA_LEVEL + 1.62)), yaw)
 
     # 9. Sculpted aerodynamic Start/Finish arch, boost pads & jump ramps + Triggers
     _add_start_arch_szbay(g, trk.stations[0])
@@ -1721,39 +2127,9 @@ def _build_track() -> dict:
             ob[f"anim_{key}"] = value
         return ob
 
-    for i in range(0, len(trk.stations), 30):
-        st = trk.stations[i]
-        rh = ft._flat_right(st)
-        rz = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y)
-        for sd in (-1.0, 1.0):
-            d_lamp = sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 1.50)
-            p_lamp = st["pos_b"] + rh * d_lamp
-            _add_inst("lamp_post", Vector((p_lamp.x, p_lamp.y, st["pos_b"].z - 0.12)), rz + (math.pi if sd < 0 else 0.0), 1.0)
-
-    for i in range(0, len(trk.stations), 120):
-        st = trk.stations[i]
-        rh = ft._flat_right(st)
-        rz = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y)
-        # Keep a handful of distant park `tree_palm` instances for pipeline contract while
-        # foreground coastal palms use photoreal alpha-cutout fronds!
-        p_palm = st["pos_b"] - rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 13.5)
-        if _point_in_poly(p_palm.x, p_palm.y, inner_park) and _dist_to_polyline(p_palm.x, p_palm.y, safe_lake, closed=True) > 8.0:
-            _add_inst("tree_palm", Vector((p_palm.x, p_palm.y, SEA_LEVEL + 1.62)), rz + i * 0.4, 0.92)
-
-    for k, sd, extra in ((0.15, -1.0, 10.4), (4.8, 1.0, 11.2), (13.6, -1.0, 10.4)):
-        st = trk.at_ctrl(k)
-        rh = ft._flat_right(st)
-        p = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + extra))
-        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (-math.pi * 0.5 if sd > 0 else math.pi * 0.5)
-        _add_inst("spectator_stand", Vector((p.x, p.y, SEA_LEVEL + 1.62)), yaw, 0.95)
-
-    for k in (7.8, 9.8, 11.2):
-        st = trk.at_ctrl(k)
-        rh = ft._flat_right(st)
-        p = st["pos_b"] + rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 7.4)
-        yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) - math.pi * 0.5
-        _add_inst("bus_stop", Vector((p.x, p.y, SEA_LEVEL + 1.62)), yaw, 1.0)
-
+    # Only keep animated non-clashing props (`pedestrian`, `rock`, `sailboat`, far `cloud`).
+    # Cupcake lamp_post / cartoon spectator_stand / bus_stop / star tree_palm are replaced above
+    # by sleek photorealistic architectural Blender geometry!
     for k, sd in ((0.08, -1.0), (0.28, -1.0), (4.5, 1.0), (5.1, 1.0), (13.3, -1.0), (13.9, -1.0)):
         st = trk.at_ctrl(k)
         rh = ft._flat_right(st)
@@ -1761,12 +2137,7 @@ def _build_track() -> dict:
         yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (-math.pi * 0.5 if sd > 0 else math.pi * 0.5)
         _add_inst("pedestrian", Vector((p.x, p.y, SEA_LEVEL + 1.62)), yaw, 1.05, anim={"kind": "wave", "speed": 1.4, "phase": k, "amp": 0.45})
 
-    for rx, ry, sc in (
-        (175.0, -70.0, 1.8), (186.0, -8.0, 1.5), (182.0, 68.0, 1.7),
-        (158.0, -195.0, 2.0), (92.0, -252.0, 1.8), (-12.0, -264.0, 1.6),
-    ):
-        _add_inst("rock", Vector((rx, ry, SEA_LEVEL - 0.15)), rx * 0.05, sc)
-
+    # Cartoon grass-capped `rock` prop replaced by static photoreal granite riprap boulders along seawall!
     for idx, (sx, sy, rot, sc) in enumerate([
         (255.0, -55.0, 0.35, 1.35),
         (295.0, 48.0, -0.55, 1.25),

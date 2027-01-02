@@ -45,6 +45,8 @@ export interface SkyPresetConfig {
   envIntensity: number;
   /** Optional local equirectangular HDRI sky/IBL texture URL (offline asset). */
   envHdrUrl?: string;
+  /** Optional crisp 4K sRGB equirectangular sky background URL (pairs w/ envHdrUrl for IBL). */
+  bgEquirectUrl?: string;
   /** Optional background brightness multiplier when envHdrUrl is active. */
   backgroundIntensity?: number;
   /** Selective bloom post-processing settings. */
@@ -92,26 +94,27 @@ export const SKY_PRESETS: Record<SkyPresetKey, SkyPresetConfig> = {
     skyExponent: 0.64,
     sunColor: 0xfff5de,
     sunGlow: 18,
-    // Aligned to the real sun azimuth in shenzhen_day_1k.hdr (kloofendal_48d_partly_cloudy_puresky).
-    sunDirection: [-0.36, 0.62, -0.70],
+    // Aligned to the real sun pixel in kloofendal_48d_partly_cloudy_puresky (u=0.600, v=0.805).
+    sunDirection: [0.465, 0.818, 0.338],
     starIntensity: 0,
-    clearColor: 0x92c4f0,
-    fogColor: 0xcbe0f2,
-    fogDensity: 0.00030,
-    hemiSky: 0xdceeff,
-    hemiGround: 0x56624f,
-    hemiIntensity: 0.36,
-    dirColor: 0xfff3d8,
+    clearColor: 0x7cb8f2,
+    fogColor: 0xcbe3f8,
+    fogDensity: 0.00042,
+    hemiSky: 0xdff0ff,
+    hemiGround: 0x54634e,
+    hemiIntensity: 0.40,
+    dirColor: 0xfff5e0,
     dirIntensity: 3.15,
-    fillColor: 0xa6cff8,
-    fillIntensity: 0.34,
+    fillColor: 0xa6d2fb,
+    fillIntensity: 0.38,
     exposure: 0.98,
-    envIntensity: 1.08,
+    envIntensity: 1.05,
     envHdrUrl: '/assets/env/shenzhen_day_1k.hdr',
-    backgroundIntensity: 1.24,
+    bgEquirectUrl: '/assets/env/shenzhen_sky_4k.webp',
+    backgroundIntensity: 1.05,
     bloomStrength: 0.04,
-    bloomRadius: 0.18,
-    bloomThreshold: 1.85,
+    bloomRadius: 0.16,
+    bloomThreshold: 1.9,
   },
   neon_night: {
     key: 'neon_night',

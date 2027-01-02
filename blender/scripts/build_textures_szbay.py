@@ -177,6 +177,29 @@ def _chroma_key_magenta(src: Path, out_path: Path, size: int) -> None:
     Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), mode="RGBA").save(out_path)
 
 
+def _chroma_key_green(src: Path, out_path: Path, size: int) -> None:
+    """Cleanly key neon #00FF00 green screen out of bougainvillea while preserving dark green leaves."""
+    im = _load_rgb(src).resize((size, size), Image.LANCZOS)
+    arr = np.asarray(im, dtype=np.float32) / 255.0
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    max_rb = np.maximum(r, b)
+    # Neon green excess: leaves have low g and small (g - max_rb); #00FF00 has huge g and g - max_rb ~ 0.9+
+    green_ex = g - max_rb
+    is_bg = (green_ex - 0.16) / 0.22
+    # Protect darker olive foliage where g is modest
+    lum_guard = np.clip((g - 0.42) / 0.28, 0.0, 1.0)
+    alpha = 1.0 - np.clip(is_bg * (0.35 + 0.65 * lum_guard), 0.0, 1.0)
+    # Pure screen removal for bright neon green even at thin fringes
+    alpha = np.where((g > 0.62) & (green_ex > 0.24), 0.0, alpha)
+    alpha = np.where(alpha < 0.20, 0.0, np.where(alpha > 0.86, 1.0, alpha))
+
+    # Despill bright green fringe along leaf/petal borders without darkening interiors
+    spill = np.clip((green_ex - 0.10) * lum_guard, 0.0, 1.0)
+    g_clean = np.clip(g - spill * 0.88, 0.0, 1.0)
+    out = np.stack([r, g_clean, b, alpha], axis=-1)
+    Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), mode="RGBA").save(out_path)
+
+
 def _process_cc0_set(prefix: str, out_dir: Path, size: int, *, albedo_name: str, tint: tuple[float, float, float] | None = None, sat_mul: float = 1.0, bright: float = 1.0) -> None:
     alb = _load_rgb(CC0_DIR / f"{prefix}_albedo.jpg").resize((size, size), Image.LANCZOS)
     arr = np.asarray(alb, dtype=np.float32) / 255.0
@@ -308,11 +331,15 @@ def generate_set(out_dir: Path, size: int) -> None:
             if np_path.exists():
                 Image.open(np_path).resize((512, 512), Image.LANCZOS).save(np_path)
 
-    # 3. Clean alpha-cutout photorealistic foliage cards (banyan + optional palm frond)
+    # 3. Clean alpha-cutout photorealistic foliage cards (banyan + palm frond + bougainvillea)
     _chroma_key_magenta(ART_DIR / "szbay_banyan_cutout.jpg", out_dir / "szbay_banyan_leaf_rgba.png", size)
     palm_src = ART_DIR / "szbay_palm_frond_cutout.jpg"
     if palm_src.exists():
         _chroma_key_magenta(palm_src, out_dir / "szbay_palm_frond_rgba.png", size)
+    boug_src = ART_DIR / "szbay_bougainvillea_cutout.jpg"
+    if boug_src.exists():
+        boug_size = 512 if size <= 1024 else 1024
+        _chroma_key_green(boug_src, out_dir / "szbay_bougainvillea_rgba.png", boug_size)
 
     # 4. Crisp photorealistic 16:9 aerial billboard & brushed-steel motorsport start banner
     bb_h = ((max(512, (size * 9) // 16)) // 4) * 4
