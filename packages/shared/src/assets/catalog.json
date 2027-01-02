@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-02T02:44:57.439Z",
+  "generatedAt": "2027-01-02T03:58:43.937Z",
   "vehicles": [
     {
       "id": "aero_vintage",
@@ -226,6 +226,34 @@
       {
         "id": "spectator_stand",
         "modelUrl": "/assets/props/spectator_stand.glb"
+      },
+      {
+        "id": "szbay_banyan",
+        "modelUrl": "/assets/props/szbay_banyan.glb"
+      },
+      {
+        "id": "szbay_flower_shrub",
+        "modelUrl": "/assets/props/szbay_flower_shrub.glb"
+      },
+      {
+        "id": "szbay_grass_tuft",
+        "modelUrl": "/assets/props/szbay_grass_tuft.glb"
+      },
+      {
+        "id": "szbay_palm",
+        "modelUrl": "/assets/props/szbay_palm.glb"
+      },
+      {
+        "id": "szbay_palm_twin",
+        "modelUrl": "/assets/props/szbay_palm_twin.glb"
+      },
+      {
+        "id": "szbay_shrub",
+        "modelUrl": "/assets/props/szbay_shrub.glb"
+      },
+      {
+        "id": "szbay_urban_tree",
+        "modelUrl": "/assets/props/szbay_urban_tree.glb"
       },
       {
         "id": "tree_palm",

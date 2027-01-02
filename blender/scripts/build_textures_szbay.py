@@ -351,7 +351,7 @@ def generate_set(out_dir: Path, size: int) -> None:
     _save_nrm(res_nrm, "szbay_residential_normal.png")
     res_rough.save(out_dir / "szbay_residential_rough.png")
 
-    # 2. Real Poly Haven CC0 photo PBR ground sets (granite CBD plaza + red permeable greenway + REAL natural grass!)
+    # 2. Real Poly Haven + AmbientCG CC0 photo PBR ground sets (granite CBD plaza + red bikeway + REAL photographic park lawn!)
     _process_cc0_set("szbay_ph_granite", out_dir, size, albedo_name="szbay_city_ground", sat_mul=0.90, bright=1.02)
     _process_cc0_set(
         "szbay_ph_pavers",
@@ -362,8 +362,31 @@ def generate_set(out_dir: Path, size: int) -> None:
         sat_mul=0.98,
         bright=0.96,
     )
-    # Real Poly Haven grass micro-detail graded to authentic lush subtropical Shenzhen park lawn green
-    _process_cc0_set("grass", out_dir, size, albedo_name="szbay_grass_real", tint=(0.28, 0.50, 0.22), sat_mul=0.96, bright=0.84)
+    # Photorealistic Shenzhen Talent Park lawn: blend AmbientCG CC0 Grass001 (rich dense park turf)
+    # + Grass004 (warm sunlit manicured grass blades) preserving 100% authentic photographic color!
+    g1_alb = np.asarray(_load_rgb(CC0_DIR / "szbay_acg_grass001_albedo.jpg").resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
+    g4_alb = np.asarray(_load_rgb(CC0_DIR / "szbay_acg_grass004_albedo.jpg").resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
+    g1_ao = np.asarray(Image.open(CC0_DIR / "szbay_acg_grass001_ao.jpg").convert("L").resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
+    g_mix = g1_alb * 0.78 + g4_alb * 0.22
+    # Preserve crisp dark-base / sunlit-tip blade contrast & natural subtropical green depth!
+    g_mean = g_mix.mean(axis=(0, 1), keepdims=True)
+    g_mix = np.clip(g_mean + (g_mix - g_mean) * 1.38, 0.0, 1.0)
+    g_mix = g_mix * np.array([0.92, 1.04, 0.86], dtype=np.float32)[None, None, :]
+    g_mix = g_mix * (0.58 + 0.42 * g1_ao[:, :, None])
+    g_lum = g_mix[:, :, 0:1] * 0.299 + g_mix[:, :, 1:2] * 0.587 + g_mix[:, :, 2:3] * 0.114
+    g_mix = np.clip(g_lum + (g_mix - g_lum) * 1.12, 0.0, 1.0)
+    Image.fromarray((g_mix * 255.0).astype(np.uint8), mode="RGB").save(out_dir / "szbay_grass_real.png")
+
+    g1_nrm = np.asarray(_load_rgb(CC0_DIR / "szbay_acg_grass001_normal.jpg").resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
+    g4_nrm = np.asarray(_load_rgb(CC0_DIR / "szbay_acg_grass004_normal.jpg").resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
+    g_nrm = np.clip(g1_nrm * 0.60 + g4_nrm * 0.40, 0.0, 1.0)
+    Image.fromarray((g_nrm * 255.0).astype(np.uint8), mode="RGB").save(out_dir / "szbay_grass_real_normal.png")
+
+    g1_rgh = np.asarray(Image.open(CC0_DIR / "szbay_acg_grass001_rough.jpg").convert("L").resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
+    g4_rgh = np.asarray(Image.open(CC0_DIR / "szbay_acg_grass004_rough.jpg").convert("L").resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
+    g_rgh = np.clip((g1_rgh * 0.60 + g4_rgh * 0.40) * 0.92 + 0.08, 0.45, 0.96)
+    Image.fromarray((g_rgh * 255.0).astype(np.uint8), mode="L").save(out_dir / "szbay_grass_real_rough.png")
+
     # Keep Standard normal maps lean (512px) on ground/pavers so track.glb stays well under 25 MB redline
     if size <= 1024:
         for nrm_name in ("szbay_city_ground_normal.png", "szbay_paver_promenade_normal.png", "szbay_grass_real_normal.png"):

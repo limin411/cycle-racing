@@ -100,6 +100,13 @@ describe('assets catalog & track meta loading', () => {
       'rock',
       'sailboat',
       'spectator_stand',
+      'szbay_banyan',
+      'szbay_flower_shrub',
+      'szbay_grass_tuft',
+      'szbay_palm',
+      'szbay_palm_twin',
+      'szbay_shrub',
+      'szbay_urban_tree',
       'tree_palm',
       'tree_pine',
     ]);

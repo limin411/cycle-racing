@@ -17,7 +17,20 @@ The following 9 base material sets (`albedo`, `normal`, and `rough` maps — 27 
 - `roof`
 - `sand`
 - `wood`
-- `szbay_ph_granite` (`granite_tile`), `szbay_ph_pavers` (`concrete_pavers`), and `szbay_ph_mountain` (`aerial_grass_rock`) — Poly Haven CC0 source maps for `shenzhen_bay`
+- `szbay_ph_granite` (`granite_tile`), `szbay_ph_pavers` (`concrete_pavers`), and `szbay_ph_mountain` (`aerial_grass_rock`) — **Poly Haven** CC0 1.0 source maps for `shenzhen_bay`
+- `szbay_acg_grass001_*` (`Grass001`) and `szbay_acg_grass004_*` (`Grass004`) — **ambientCG** (**CC0 1.0 Universal**, https://ambientcg.com) photographic lawn PBR maps for `shenzhen_bay`
+
+### 1c. CC0 3D Botanical Foliage Props (`blender/props/szbay_*.blend`)
+
+The photorealistic subtropical trees, shrubs, and 3D lawn grass clusters on `shenzhen_bay` are derived from the following **CC0 1.0 Universal (Public Domain)** 3D assets, optimized and repacked for real-time WebGL instancing by `blender/scripts/build_szbay_foliage_props.py`:
+
+- `szbay_palm` — derived from **BlenderKit** `Palm Tree Medium Dense` by Amanpreet Bajwa (**CC0 1.0 Universal**)
+- `szbay_palm_twin` — derived from **OpenGameArt** `Free Palm Treez V3` (`palm_dual`) by Nobiax / Yughues (**CC0 1.0 Universal**)
+- `szbay_banyan` — derived from **Poly Haven** `island_tree_02` (**CC0 1.0 Universal**)
+- `szbay_urban_tree` — derived from **Poly Haven** `tree_small_02` (**CC0 1.0 Universal**)
+- `szbay_shrub` — derived from **BlenderKit** `Shrub` (`LeafSet04`) by Blendkit Community (**CC0 1.0 Universal**)
+- `szbay_flower_shrub` — derived from **Poly Haven** `periwinkle_plant` (**CC0 1.0 Universal**)
+- `szbay_grass_tuft` — derived from **Poly Haven** `grass_bermuda_01` (**CC0 1.0 Universal**)
 
 ### 1b. CC0 Environment HDRI (`packages/client/public/assets/env/`)
 

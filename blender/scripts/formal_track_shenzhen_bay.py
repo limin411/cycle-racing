@@ -161,7 +161,7 @@ def _szbay_materials() -> dict:
             albedo="szbay_grass_real.png",
             normal="szbay_grass_real_normal.png",
             roughness_map="szbay_grass_real_rough.png",
-            normal_strength=0.55,
+            normal_strength=0.88,
         ),
         "MAT_Sand": pk.make_pbr_mat(
             "MAT_Sand_SzBay",
@@ -359,7 +359,6 @@ def _szbay_materials() -> dict:
             metallic=0.20,
             coat=0.80,
         ),
-        "MAT_Crownshaft": pk.make_pbr_mat("MAT_Crownshaft_SzBay", color=(0.18, 0.28, 0.14), roughness=0.68),
         "MAT_BridgeConcrete": pk.make_pbr_mat("MAT_BridgeConcrete_SzBay", color=(0.79, 0.81, 0.83), roughness=0.68),
         "MAT_Mulch": pk.make_pbr_mat("MAT_Mulch_SzBay", color=(0.21, 0.17, 0.13), roughness=0.94),
         "MAT_CarWhite": pk.make_pbr_mat("MAT_CarWhite_SzBay", color=(0.90, 0.91, 0.93), roughness=0.20, metallic=0.30, coat=0.92, coat_roughness=0.05),
@@ -370,34 +369,6 @@ def _szbay_materials() -> dict:
         "MAT_CyanAccent": pk.make_pbr_mat("MAT_CyanAccent_SzBay", color=(0.14, 0.56, 0.72), roughness=0.26, metallic=0.45, coat=0.55),
         "MAT_GoldAccent": pk.make_pbr_mat("MAT_GoldAccent_SzBay", color=(0.88, 0.68, 0.24), roughness=0.28, metallic=0.55, coat=0.45),
         "MAT_CoralAccent": pk.make_pbr_mat("MAT_CoralAccent_SzBay", color=(0.76, 0.28, 0.22), roughness=0.52),
-        # Real alpha-cutout photorealistic subtropical foliage cards (alphaMode: MASK!)
-        "MAT_BanyanLeaf": pk.make_pbr_mat(
-            "MAT_BanyanLeaf_SzBay",
-            albedo="szbay_banyan_leaf_rgba.png",
-            roughness=0.54,
-            specular=0.45,
-            alpha_cutout=True,
-            alpha_threshold=0.42,
-            double_sided=True,
-        ),
-        "MAT_PalmFrond": pk.make_pbr_mat(
-            "MAT_PalmFrond_SzBay",
-            albedo="szbay_palm_frond_rgba.png",
-            roughness=0.50,
-            specular=0.48,
-            alpha_cutout=True,
-            alpha_threshold=0.42,
-            double_sided=True,
-        ),
-        "MAT_Bougainvillea": pk.make_pbr_mat(
-            "MAT_Bougainvillea_SzBay",
-            albedo="szbay_bougainvillea_rgba.png",
-            roughness=0.56,
-            specular=0.42,
-            alpha_cutout=True,
-            alpha_threshold=0.40,
-            double_sided=True,
-        ),
         "MAT_Foam": pk.make_pbr_mat("MAT_Foam_SzBay", color=(0.90, 0.94, 0.96), roughness=0.65),
         "MAT_WarmBulb": pk.make_pbr_mat(
             "MAT_WarmBulb",
@@ -796,139 +767,109 @@ def _add_ribbon_road(
 
 
 # ---------------------------------------------------------------------------
-# Lush Stylized-PBR Subtropical Greenery & Coastal Accents (static, low-tri)
+# Photorealistic CC0 Instanced Subtropical Foliage & Sculpted Park Lawn Berms
 # ---------------------------------------------------------------------------
 
+# Queued CC0 foliage prop placements emitted into TRACK_INSTANCES at export time:
+# (prop_id, pos, rot_z, scale, min_track_clearance_m)
+_FOLIAGE_QUEUE: list[tuple[str, Vector, float, float, float]] = []
 
-def _add_foliage_card(
+
+def _queue_foliage(prop_id: str, pos: Vector, rot_z: float, scale: float, min_clear: float) -> None:
+    _FOLIAGE_QUEUE.append((prop_id, Vector((pos.x, pos.y, pos.z)), float(rot_z), float(scale), float(min_clear)))
+
+
+def _add_park_lawn_berm(
     g: pk.PbrGeo,
-    center: Vector,
-    width: float,
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
     height: float,
-    yaw: float,
-    pitch: float,
-    mat: str,
+    base_z: float,
+    *,
+    segs: int = 18,
+    rings: int = 4,
+    yaw: float = 0.0,
 ) -> None:
-    """Place a single double-sided photorealistic alpha-cutout leaf card."""
-    cy, sy = math.cos(yaw), math.sin(yaw)
-    cp, sp = math.cos(pitch), math.sin(pitch)
-    right = Vector((cy, sy, 0.0)) * (width * 0.5)
-    up = Vector((-sy * sp, cy * sp, cp)) * (height * 0.5)
-    g.quad(center - right - up, center + right - up, center + right + up, center - right + up, mat, [(0, 0), (1, 0), (1, 1), (0, 1)])
+    """Gentle sculpted Shenzhen Talent Park green turf berm catching natural sunlit gradients."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    ring_vs: list[list[int]] = []
+    for ri in range(1, rings + 1):
+        frac = ri / rings
+        # Smooth cosine bell profile tapering cleanly flush into flat lawn
+        z = base_z + height * (0.5 + 0.5 * math.cos(frac * math.pi)) - 0.02 * frac
+        row = []
+        for si in range(segs):
+            ang = (si / segs) * 2.0 * math.pi
+            wob = 1.0 + 0.08 * math.sin(ang * 3.0 + cx * 0.1) + 0.05 * math.cos(ang * 2.0 - cy * 0.1)
+            lx = math.cos(ang) * rx * frac * wob
+            ly = math.sin(ang) * ry * frac * wob
+            wx = cx + lx * ca - ly * sa
+            wy = cy + lx * sa + ly * ca
+            row.append(g.vert((wx, wy, z)))
+        ring_vs.append(row)
+    top_v = g.vert((cx, cy, base_z + height))
+    uv_s = 0.16
+    for si in range(segs):
+        sn = (si + 1) % segs
+        v1, v2 = ring_vs[0][si], ring_vs[0][sn]
+        p0, p1, p2 = g.verts[top_v], g.verts[v1], g.verts[v2]
+        g.face((top_v, v1, v2), "MAT_Grass", [(p0[0] * uv_s, p0[1] * uv_s), (p1[0] * uv_s, p1[1] * uv_s), (p2[0] * uv_s, p2[1] * uv_s)])
+    for ri in range(rings - 1):
+        r0, r1 = ring_vs[ri], ring_vs[ri + 1]
+        for si in range(segs):
+            sn = (si + 1) % segs
+            idxs = (r0[si], r1[si], r1[sn], r0[sn])
+            uvs = [(g.verts[vi][0] * uv_s, g.verts[vi][1] * uv_s) for vi in idxs]
+            g.face(idxs, "MAT_Grass", uvs)
 
 
 def _add_shade_tree(g: pk.PbrGeo, pos: Vector, scale: float = 1.0, seed: int = 0, *, with_pit: bool = False) -> None:
-    """Photorealistic South-China banyan/ficus tree: root-flared curved bark trunk,
-    4 diverging limbs, dense layered alpha-cutout canopy, and optional granite tree pit."""
+    """Place a real CC0 Poly Haven subtropical shade tree (`szbay_banyan` or `szbay_urban_tree`)
+    with optional chamfered granite urban tree pit & dark soil mulch."""
     if with_pit:
         g.revolve_z([(1.55 * scale, -0.05), (1.55 * scale, 0.18), (1.32 * scale, 0.18)], 8, "MAT_Concrete", center=(pos.x, pos.y, pos.z), cap_top=False, uv_scale=0.35)
         g.revolve_z([(1.32 * scale, 0.12), (0.15 * scale, 0.14)], 8, "MAT_Mulch", center=(pos.x, pos.y, pos.z), cap_top=True, uv_scale=0.4)
-    trunk_h = 3.4 * scale
-    lean_x = math.sin(seed * 1.7) * 0.28 * scale
-    lean_y = math.cos(seed * 1.3) * 0.24 * scale
-    fork = pos + Vector((lean_x, lean_y, trunk_h * 0.72))
-    g.tube(
-        [pos + Vector((0, 0, -0.45)), pos + Vector((lean_x * 0.45, lean_y * 0.45, trunk_h * 0.34)), fork],
-        [0.54 * scale, 0.36 * scale, 0.28 * scale],
-        6,
-        "MAT_Bark",
-        uv_scale=0.35,
-    )
-    # 4 organic diverging woody limbs supporting lush wide-spreading banyan canopy
-    for li in range(4):
-        ang = seed * 0.75 + li * (0.5 * math.pi)
-        reach = (1.75 + 0.25 * (li % 2)) * scale
-        tip = fork + Vector((math.cos(ang) * reach, math.sin(ang) * reach, (1.28 + 0.18 * (li % 2)) * scale))
-        g.tube([fork, tip], [0.20 * scale, 0.09 * scale], 4, "MAT_Bark", uv_scale=0.4)
-        for ci in range(3):
-            yaw = ang + ci * 1.05 + (seed % 5) * 0.28
-            pitch = 0.24 + (ci % 2) * 0.36
-            _add_foliage_card(g, tip + Vector((0, 0, 0.42 * scale)), 4.25 * scale, 3.65 * scale, yaw, pitch, "MAT_BanyanLeaf")
-    # Lush upper sunlit crown cap angled softly skyward
-    cap = fork + Vector((0, 0, 2.38 * scale))
-    for ci in range(3):
-        _add_foliage_card(g, cap, 4.65 * scale, 4.05 * scale, seed + ci * 1.047, 0.96, "MAT_BanyanLeaf")
+    yaw = (seed * 2.399963) % (2.0 * math.pi)
+    # Urban boulevard & plaza tree pits use sleek Poly Haven `tree_small_02`; open parks mix
+    # spreading gnarled `island_tree_02` banyans and `tree_small_02` for natural biodiversity!
+    use_urban = with_pit or (seed % 3 == 1)
+    prop_id = "szbay_urban_tree" if use_urban else "szbay_banyan"
+    prop_scale = scale * (0.94 if use_urban else 0.90)
+    min_clear = 13.6 if use_urban else 14.8
+    _queue_foliage(prop_id, pos + Vector((0, 0, -0.06)), yaw, prop_scale, min_clear)
 
 
 def _add_photoreal_palm(g: pk.PbrGeo, pos: Vector, scale: float = 1.0, seed: int = 0) -> None:
-    """Photorealistic curved Shenzhen Royal Palm (大王椰子): ringed trunk, green crownshaft,
-    and 18 arching V-folded alpha-cutout fronds across 3 tiers (visible from all angles!)."""
-    h = 8.4 * scale
-    bend = 0.62 * scale + (seed % 3) * 0.18 * scale
-    ba = seed * 1.13
-    dx, dy = math.cos(ba) * bend, math.sin(ba) * bend
-    trunk_pts = [
-        pos + Vector((0, 0, -0.45)),
-        pos + Vector((dx * 0.34, dy * 0.34, h * 0.30)),
-        pos + Vector((dx * 0.72, dy * 0.72, h * 0.64)),
-        pos + Vector((dx * 0.94, dy * 0.94, h * 0.87)),
-    ]
-    g.tube(trunk_pts, [0.42 * scale, 0.30 * scale, 0.24 * scale, 0.21 * scale], 6, "MAT_Bark", uv_scale=0.45)
-    # Sleek olive-green palm crownshaft collar right beneath the fronds
-    crown = pos + Vector((dx, dy, h))
-    g.tube([trunk_pts[-1], crown], [0.22 * scale, 0.19 * scale], 6, "MAT_Crownshaft")
-
-    tiers = (
-        (6, 0.0,   0.46, -0.18, 4.2, 2.15),  # Upper arching sunlit fronds
-        (6, 0.52,  0.16,  0.34, 4.8, 2.38),  # Mid sweeping crown fronds
-        (6, 0.26, -0.10,  0.72, 4.4, 2.20),  # Lower gracefully drooping skirt fronds
-    )
-    for n_f, phase, lift_mid, droop_tip, f_len_base, f_w_base in tiers:
-        for fi in range(n_f):
-            ang = ba + phase + fi * (2.0 * math.pi / n_f) + (seed % 4) * 0.12
-            f_len = f_len_base * scale * (0.94 + 0.10 * ((fi + seed) % 2))
-            hw = f_w_base * scale * 0.5
-            ca, sa = math.cos(ang), math.sin(ang)
-            fwd = Vector((ca, sa, 0.0))
-            side = Vector((-sa, ca, 0.0))
-            # Center spine arches gracefully with longitudinal V-fold peak so fronds stay bold from chase cam!
-            ridge_h = 0.34 * hw
-            p0 = crown
-            p1 = crown + fwd * (f_len * 0.48) + Vector((0, 0, f_len * lift_mid))
-            p2 = crown + fwd * f_len + Vector((0, 0, f_len * (lift_mid * 0.25 - droop_tip * 0.52)))
-            p0l = p0 - side * (hw * 0.22)
-            p0r = p0 + side * (hw * 0.22)
-            p1m = p1 + Vector((0, 0, ridge_h))
-            p1l = p1 - side * hw
-            p1r = p1 + side * hw
-            p2m = p2 + Vector((0, 0, ridge_h * 0.35))
-            p2l = p2 - side * (hw * 0.34)
-            p2r = p2 + side * (hw * 0.34)
-            # Two angled half-blades sharing central spine ridge (4 crisp quads per frond!)
-            g.quad(p0l, p0, p1m, p1l, "MAT_PalmFrond", [(0.30, 0.0), (0.50, 0.0), (0.50, 0.52), (0.0, 0.52)])
-            g.quad(p0, p0r, p1r, p1m, "MAT_PalmFrond", [(0.50, 0.0), (0.70, 0.0), (1.0, 0.52), (0.50, 0.52)])
-            g.quad(p1l, p1m, p2m, p2l, "MAT_PalmFrond", [(0.0, 0.52), (0.50, 0.52), (0.50, 1.0), (0.30, 1.0)])
-            g.quad(p1m, p1r, p2r, p2m, "MAT_PalmFrond", [(0.50, 0.52), (1.0, 0.52), (0.70, 1.0), (0.50, 1.0)])
+    """Place a real CC0 towering Shenzhen Royal Palm (`szbay_palm`) or leaning coastal twin palm (`szbay_palm_twin`)."""
+    yaw = (seed * 1.9173) % (2.0 * math.pi)
+    if seed % 3 == 0:
+        _queue_foliage("szbay_palm_twin", pos + Vector((0, 0, -0.06)), yaw, scale * 0.98, 12.6)
+    else:
+        _queue_foliage("szbay_palm", pos + Vector((0, 0, -0.08)), yaw, scale * 0.96, 11.4)
 
 
 def _add_mangrove_cluster(g: pk.PbrGeo, pos: Vector, scale: float = 1.0, with_flowers: bool = False) -> None:
-    """Low dense subtropical coastal mangrove/shrub clump using real alpha-cutout foliage cards."""
-    mat_flower = "MAT_Bougainvillea" if with_flowers else "MAT_BanyanLeaf"
-    for ci in range(6):
-        ang = ci * (math.pi / 3.0) + (0.25 if with_flowers else 0.0)
-        off = Vector((math.cos(ang) * 1.15 * scale, math.sin(ang) * 1.15 * scale, 1.12 * scale))
-        use_mat = mat_flower if (with_flowers and ci % 2 == 0) else "MAT_BanyanLeaf"
-        _add_foliage_card(g, pos + off, 3.2 * scale, 2.35 * scale, ang + 0.5, 0.36 + (ci % 2) * 0.38, use_mat)
-    _add_foliage_card(g, pos + Vector((0, 0, 1.45 * scale)), 3.3 * scale, 2.6 * scale, 0.4, 0.85, mat_flower)
+    """Place a real CC0 lush subtropical park shrub (`szbay_shrub`) or flowering bush (`szbay_flower_shrub`)."""
+    yaw = (abs(pos.x * 0.37 + pos.y * 0.53)) % (2.0 * math.pi)
+    prop_id = "szbay_flower_shrub" if with_flowers else "szbay_shrub"
+    _queue_foliage(prop_id, pos + Vector((0, 0, -0.04)), yaw, scale * 1.08, 11.6)
 
 
 def _add_bougainvillea_bed(g: pk.PbrGeo, center: Vector, length: float, width: float, yaw: float, *, with_curb: bool = True) -> None:
-    """Architectural granite planter bed brimming with lush banyan foliage & Shenzhen bougainvillea."""
+    """Architectural granite planter bed brimming with CC0 3D flowering bushes & lush green shrubs."""
     if with_curb:
         _box(g, center + Vector((0, 0, 0.16)), (length * 0.5, width * 0.5, 0.22), "MAT_Concrete", rot_z=yaw)
         _box(g, center + Vector((0, 0, 0.36)), (length * 0.46, width * 0.40, 0.04), "MAT_Mulch", rot_z=yaw)
     ca, sa = math.cos(yaw), math.sin(yaw)
     axis = Vector((ca, sa, 0.0))
-    n_clumps = max(2, int(round(length / 2.75)))
+    n_clumps = max(2, min(3, int(round(length / 4.3))))
     for i in range(n_clumps):
-        t = ((i + 0.5) / n_clumps - 0.5) * (length * 0.88)
-        cp = center + axis * t + Vector((0, 0, 0.90 if with_curb else 0.72))
-        mat = "MAT_Bougainvillea" if i % 2 == 0 else "MAT_BanyanLeaf"
-        _add_foliage_card(g, cp, 3.05, 1.95, yaw + (i % 3) * 0.65, 0.34, mat)
-        _add_foliage_card(g, cp + Vector((0, 0, 0.18)), 2.85, 1.85, yaw + 1.15 + i * 0.4, 0.72, "MAT_Bougainvillea" if i % 3 == 1 else "MAT_BanyanLeaf")
-        # Horizontal-tilted top canopy cards so overhead TV drone views show lush overflowing shrubs!
-        _add_foliage_card(g, cp + Vector((0, 0, 0.24)), 3.25, 2.35, yaw + i * 0.95, 1.32, "MAT_Bougainvillea" if i % 2 == 0 else "MAT_BanyanLeaf")
-        _add_foliage_card(g, cp + Vector((0, 0, 0.36)), 2.95, 2.15, yaw + 0.85 + i * 1.1, 1.46, "MAT_BanyanLeaf" if i % 2 == 0 else "MAT_Bougainvillea")
+        t = ((i + 0.5) / n_clumps - 0.5) * (length * 0.72)
+        cp = center + axis * t + Vector((0, 0, 0.30 if with_curb else 0.0))
+        prop_id = "szbay_flower_shrub" if i % 2 == 0 else "szbay_shrub"
+        _queue_foliage(prop_id, cp, yaw + i * 1.37, 1.02 + (i % 2) * 0.12, 11.8)
 
 
 def _box(
@@ -2342,6 +2283,7 @@ def _add_ne_coastal_tower(g: pk.PbrGeo, cx: float, cy: float, base_z: float, w: 
 
 
 def _build_track() -> dict:
+    _FOLIAGE_QUEUE.clear()
     osm = _load_osm()
     scene = gray.reset_scene()
     scene["display_name"] = DISPLAY_NAME
@@ -2493,7 +2435,7 @@ def _build_track() -> dict:
         (860.0, 920.0),
         (-880.0, 920.0),
     ]
-    _add_flat_polygon_fan(g, nanshan_poly, SEA_LEVEL + 1.44, "MAT_Grass", uv_scale=0.022)
+    _add_flat_polygon_fan(g, nanshan_poly, SEA_LEVEL + 1.44, "MAT_Grass", uv_scale=0.16)
 
     # Lush coastal banyan & mangrove belt grounding the Dongbin bridge abutment & organic NE bay curve
     for tx, ty, sc in (
@@ -2587,7 +2529,7 @@ def _build_track() -> dict:
         rh = ft._flat_right(st)
         d_in = -(st["road_width"] * 0.5 + st["shoulder_width"] + 0.5)
         inner_park.append((st["pos_b"].x + rh.x * d_in, st["pos_b"].y + rh.y * d_in))
-    _add_flat_polygon_fan(g, inner_park, SEA_LEVEL + 1.72, "MAT_Grass", uv_scale=0.030)
+    _add_flat_polygon_fan(g, inner_park, SEA_LEVEL + 1.72, "MAT_Grass", uv_scale=0.16)
 
     # Unified gentle inward offset + Chaikin smoothing -> ZERO jagged spikes!
     raw_lake = [_to_world_xy(p) for p in osm["innerLake"]]
@@ -2645,6 +2587,39 @@ def _build_track() -> dict:
                 _add_shade_tree(g, Vector((bx, by, SEA_LEVEL + 1.72)), scale=1.08 + (fi % 3) * 0.14, seed=fi)
             else:
                 _add_mangrove_cluster(g, Vector((bx, by, SEA_LEVEL + 1.72)), scale=0.98, with_flowers=(fi % 12 == 6))
+
+    # Scenic NE & North Talent Park foreground shade groves (frames Start/Finish straight & Spring Cocoon lawn!)
+    for gx_t, gy_t, gsc, gseed in (
+        (106.0,   42.0, 1.05, 101), ( 92.0,   68.0, 1.12, 102), ( 78.0,   96.0, 1.00, 103),
+        ( 52.0,  112.0, 1.15, 104), ( 22.0,  118.0, 1.08, 105), (-18.0,  114.0, 1.12, 106),
+        (-48.0,  136.0, 1.12, 113), (-74.0,  122.0, 1.08, 114), (-88.0,   84.0, 1.10, 115),
+        ( 64.0,  138.0, 1.06, 116),
+        (104.0,   -4.0, 1.06, 107), (108.0,  -62.0, 1.10, 108), ( 94.0, -138.0, 1.12, 109),
+        ( 38.0, -172.0, 1.15, 110), (-42.0, -162.0, 1.12, 111), (-96.0, -148.0, 1.08, 112),
+    ):
+        if (
+            _point_in_poly(gx_t, gy_t, inner_park)
+            and not _point_in_poly(gx_t, gy_t, safe_lake)
+            and _dist_to_polyline(gx_t, gy_t, safe_lake, closed=True) > 4.0
+            and _dist_to_polyline(gx_t, gy_t, track_poly_xy, closed=True) > 16.0
+        ):
+            _add_shade_tree(g, Vector((gx_t, gy_t, SEA_LEVEL + 1.72)), scale=gsc, seed=gseed)
+            _add_mangrove_cluster(g, Vector((gx_t + 4.2, gy_t - 3.2, SEA_LEVEL + 1.72)), scale=0.95, with_flowers=(gseed % 2 == 0))
+
+    # Gentle sculpted Shenzhen Talent Park green lawn berms (breaks flat-plane tabletop look!)
+    for bcx_m, bcy_m, brx, bry, bh, byaw in (
+        ( 42.0,  112.0, 26.0, 16.0, 0.72,  0.35),
+        (-36.0,  116.0, 24.0, 15.0, 0.65, -0.25),
+        (-86.0, -152.0, 24.0, 16.0, 0.68,  0.50),
+        ( 16.0, -168.0, 28.0, 15.0, 0.70, -0.18),
+    ):
+        if (
+            _point_in_poly(bcx_m, bcy_m, inner_park)
+            and not _point_in_poly(bcx_m, bcy_m, safe_lake)
+            and _dist_to_polyline(bcx_m, bcy_m, track_poly_xy, closed=True) > max(brx, bry) + 12.0
+            and _dist_to_polyline(bcx_m, bcy_m, safe_lake, closed=True) > max(brx, bry) + 5.0
+        ):
+            _add_park_lawn_berm(g, bcx_m, bcy_m, brx, bry, bh, SEA_LEVEL + 1.72, yaw=byaw)
 
     # Winding Talent Park light-granite jogging footpaths breaking up wide green lawn stretches
     outer_park_ring = []
@@ -2745,7 +2720,7 @@ def _build_track() -> dict:
 
     # Landscaped MixC green lawn pocket & tree-lined plaza boulevard framing the NE pavilions!
     mixc_lawn = [(78.0, 250.0), (148.0, 272.0), (222.0, 326.0), (206.0, 344.0), (132.0, 290.0), (66.0, 268.0)]
-    _add_flat_polygon_fan(g, mixc_lawn, SEA_LEVEL + 1.56, "MAT_Grass", uv_scale=0.04)
+    _add_flat_polygon_fan(g, mixc_lawn, SEA_LEVEL + 1.56, "MAT_Grass", uv_scale=0.16)
     for tx, ty, sc in (
         (86.0, 264.0, 1.20), (112.0, 272.0, 1.15), (142.0, 286.0, 1.22), (168.0, 306.0, 1.18),
         (196.0, 326.0, 1.24), (220.0, 346.0, 1.20), (96.0, 322.0, 1.18), (144.0, 354.0, 1.22),
@@ -2794,16 +2769,21 @@ def _build_track() -> dict:
                 p_m = st["pos_b"] + rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 7.2)
                 _add_mangrove_cluster(g, Vector((p_m.x, p_m.y, SEA_LEVEL + 0.15)), scale=1.18)
 
-    # Photorealistic 18-frond Royal Palms lining bayfront & park (kept cleanly out of billboard sightlines!)
-    for i in range(12, len(trk.stations), 30):
+    # Photorealistic CC0 Royal Palms (`szbay_palm`) & leaning coastal twin palms (`szbay_palm_twin`)!
+    for idx_p, i in enumerate(range(12, len(trk.stations), 28)):
         st = trk.stations[i]
         rh = ft._flat_right(st)
-        for sd in (-1.0, 1.0):
+        for s_i, sd in enumerate((-1.0, 1.0)):
             p_palm = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 5.8))
             if any(math.hypot(p_palm.x - bx, p_palm.y - by) < 13.5 for bx, by in billboard_pts):
                 continue
             if sd < 0 or _point_in_poly(p_palm.x, p_palm.y, nanshan_poly):
-                _add_photoreal_palm(g, Vector((p_palm.x, p_palm.y, SEA_LEVEL + 1.62)), scale=0.98 + (i % 3) * 0.14, seed=i + (7 if sd > 0 else 0))
+                _add_photoreal_palm(
+                    g,
+                    Vector((p_palm.x, p_palm.y, SEA_LEVEL + 1.62)),
+                    scale=0.96 + ((idx_p + s_i) % 3) * 0.12,
+                    seed=idx_p * 2 + s_i + 1,
+                )
 
     # Low Shenzhen Bougainvillea flowering hedge strips along the promenade & park lawns!
     for i in range(8, len(trk.stations), 36):
@@ -2838,19 +2818,23 @@ def _build_track() -> dict:
         pb = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + 4.35))
         _add_coastal_bench(g, Vector((pb.x, pb.y, SEA_LEVEL + 1.62)), yaw)
 
+    grandstand_pts: list[tuple[float, float]] = []
     for k, sd, extra in ((0.15, -1.0, 11.4), (4.8, 1.0, 12.2), (13.6, -1.0, 11.4)):
         st = trk.at_ctrl(k)
         rh = ft._flat_right(st)
         p = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + st["shoulder_width"] + extra))
         yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) + (-math.pi * 0.5 if sd > 0 else math.pi * 0.5)
         _add_modern_grandstand(g, Vector((p.x, p.y, SEA_LEVEL + 1.62)), yaw)
+        grandstand_pts.append((p.x, p.y))
 
+    shelter_pts: list[tuple[float, float]] = []
     for k in (7.8, 8.8, 9.8):
         st = trk.at_ctrl(k)
         rh = ft._flat_right(st)
         p = st["pos_b"] + rh * (st["road_width"] * 0.5 + st["shoulder_width"] + 7.6)
         yaw = ft._face_dir(st["tangent_b"].x, st["tangent_b"].y) - math.pi * 0.5
         _add_modern_bus_shelter(g, Vector((p.x, p.y, SEA_LEVEL + 1.62)), yaw)
+        shelter_pts.append((p.x, p.y))
 
     # 9. Sculpted aerodynamic Start/Finish arch, boost pads & jump ramps + Triggers
     _add_start_arch_szbay(g, trk.stations[0])
@@ -2869,7 +2853,7 @@ def _build_track() -> dict:
     bpy.context.view_layer.objects.active = static_obj
     bpy.ops.object.modifier_apply(modifier=es.name)
 
-    # 10. Instanced decor props (`TRACK_INSTANCES` — strictly outside |d| <= wall + margin, <= 240k tris!)
+    # 10. Instanced decor props (`TRACK_INSTANCES` — strictly outside |d| <= wall + margin!)
     inst_counts: dict[str, int] = {}
 
     def _add_inst(prop_id: str, pos: Vector, rot_z: float, scale: float, anim: dict | None = None):
@@ -2888,6 +2872,84 @@ def _build_track() -> dict:
         for key, value in (anim or {}).items():
             ob[f"anim_{key}"] = value
         return ob
+
+    # Emit all queued CC0 photorealistic trees, palms & shrubs with strict corridor & architecture clearance!
+    emitted_tree_pts: list[tuple[float, float, float]] = []
+    for prop_id, pos, rot_z, sc, min_clear in _FOLIAGE_QUEUE:
+        if _dist_to_polyline(pos.x, pos.y, track_poly_xy, closed=True) < min_clear:
+            continue
+        is_tall = prop_id in ("szbay_banyan", "szbay_urban_tree", "szbay_palm", "szbay_palm_twin")
+        if is_tall and any(math.hypot(pos.x - gx, pos.y - gy) < 14.0 for gx, gy in grandstand_pts):
+            continue
+        if is_tall and any(math.hypot(pos.x - sx, pos.y - sy) < 9.0 for sx, sy in shelter_pts):
+            continue
+        _add_inst(prop_id, pos, rot_z, sc)
+        if is_tall and _point_in_poly(pos.x, pos.y, inner_park):
+            emitted_tree_pts.append((pos.x, pos.y, pos.z))
+
+    # Place lush 3D Bermuda grass tufts in NATURALISTIC verge strips, tree bases & lakeside banks
+    # (avoids isolated dark dots floating in the middle of mowed open lawn!)
+    grass_pts: list[tuple[float, float, float, float, float]] = []
+
+    # 1) Soft naturalistic verge strips hugging the promenade lawn edge
+    for i in range(2, len(trk.stations), 5):
+        st = trk.stations[i]
+        rh = ft._flat_right(st)
+        wall_d = st["road_width"] * 0.5 + st["shoulder_width"]
+        for sd, extra in (
+            (-1.0, 3.05 + (i % 3) * 0.65),
+            (-1.0, 4.60 + (i % 2) * 0.85),
+            (1.0, 3.25 + (i % 3) * 0.75),
+        ):
+            gp = st["pos_b"] + rh * (sd * (wall_d + extra))
+            gx, gy = gp.x, gp.y
+            if _dist_to_polyline(gx, gy, track_poly_xy, closed=True) < wall_d + 2.95:
+                continue
+            if any(math.hypot(gx - sx, gy - sy) < 9.5 for sx, sy in grandstand_pts):
+                continue
+            if sd < 0:
+                if not _point_in_poly(gx, gy, inner_park):
+                    continue
+                if _point_in_poly(gx, gy, safe_lake) or _dist_to_polyline(gx, gy, safe_lake, closed=True) < 4.2:
+                    continue
+                gz = SEA_LEVEL + 1.68
+            else:
+                if not _point_in_poly(gx, gy, nanshan_poly):
+                    continue
+                if _point_in_poly(gx, gy, cbd_poly_west) or _point_in_poly(gx, gy, cbd_poly_ne):
+                    continue
+                gz = SEA_LEVEL + 1.40
+            if any(math.hypot(gx - ox, gy - oy) < 2.6 for ox, oy, _, _, _ in grass_pts):
+                continue
+            grass_pts.append((gx, gy, gz, (i * 1.73 + extra) % (2.0 * math.pi), 1.02 + (i % 4) * 0.10))
+
+    # 2) Soft grass collars around park tree/palm trunks so trunks anchor organically into turf
+    for ti, (tx, ty, tz) in enumerate(emitted_tree_pts):
+        ang = (ti * 2.399) % (2.0 * math.pi)
+        gx, gy = tx + math.cos(ang) * 1.35, ty + math.sin(ang) * 1.35
+        if (
+            _dist_to_polyline(gx, gy, track_poly_xy, closed=True) > 12.8
+            and not _point_in_poly(gx, gy, safe_lake)
+            and not any(math.hypot(gx - ox, gy - oy) < 2.2 for ox, oy, _, _, _ in grass_pts)
+        ):
+            grass_pts.append((gx, gy, SEA_LEVEL + 1.68, ang + 0.9, 1.05 + (ti % 3) * 0.12))
+
+    # 3) Lush lakeside sedge/grass fringe along Talent Park lake bank
+    for fi in range(0, len(safe_lake), 3):
+        px, py = safe_lake[fi]
+        dx, dy = px - lcx, py - lcy
+        ln = math.hypot(dx, dy) or 1.0
+        gx, gy = px + dx / ln * 4.4, py + dy / ln * 4.4
+        if (
+            _point_in_poly(gx, gy, inner_park)
+            and _dist_to_polyline(gx, gy, track_poly_xy, closed=True) > 12.8
+            and not any(math.hypot(gx - ox, gy - oy) < 2.8 for ox, oy, _, _, _ in grass_pts)
+        ):
+            grass_pts.append((gx, gy, SEA_LEVEL + 1.68, (fi * 2.11) % (2.0 * math.pi), 1.05 + (fi % 3) * 0.12))
+
+    # Cap total grass clusters cleanly to ~185 lush patches (~51k STD tris in 1 single InstancedMesh draw call!)
+    for gx, gy, gz, gyaw, gsc in grass_pts[:185]:
+        _add_inst("szbay_grass_tuft", Vector((gx, gy, gz)), gyaw, gsc)
 
     # Only keep animated non-clashing props (`pedestrian`, `rock`, `sailboat`, far `cloud`).
     # Cupcake lamp_post / cartoon spectator_stand / bus_stop / star tree_palm are replaced above

@@ -41,6 +41,8 @@ import {
 } from './decorAnimation';
 import { LobbyShowcase, type ShowcaseOptions } from './lobbyShowcase';
 import { PodiumShowcase, type PodiumRacerEntry } from './podiumShowcase';
+import { enhanceShenzhenFoliageMaterial, type FoliageShaderUniforms } from './foliageShader';
+import { enhanceShenzhenGrassMaterial } from './grassShader';
 import { createOceanMaterial } from './oceanShader';
 import { resolveSkyPreset, type SkyPresetConfig } from './skyPresets';
 import { VehicleView, type VehicleVisualState } from './VehicleView';
@@ -320,6 +322,11 @@ export class TrackScene {
   private boxGeometry: THREE.BufferGeometry | null = null;
   private boxMaterial: THREE.Material | THREE.Material[] | null = null;
   private oceanMaterials: THREE.ShaderMaterial[] = [];
+  private readonly foliageUniforms: FoliageShaderUniforms = {
+    timeUniform: { value: 0 },
+    sunDirection: new THREE.Vector3(0.465, 0.818, 0.338).normalize(),
+    sunColor: new THREE.Color(0xfff5de),
+  };
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private lastSceneCalls = 0;
@@ -634,6 +641,19 @@ export class TrackScene {
       .set(config.sunDirection[0], config.sunDirection[1], config.sunDirection[2])
       .normalize()
       .multiplyScalar(80);
+    this.foliageUniforms.sunDirection
+      .set(config.sunDirection[0], config.sunDirection[1], config.sunDirection[2])
+      .normalize();
+    this.foliageUniforms.sunColor.setHex(config.sunColor);
+    // Widen shadow frustum slightly on Shenzhen Bay so roadside palms & banyans cast rich shadows ahead!
+    const shadowHalf = config.key === 'shenzhen_day' ? 40 : 28;
+    if (this.dirLight.shadow.camera.right !== shadowHalf) {
+      this.dirLight.shadow.camera.left = -shadowHalf;
+      this.dirLight.shadow.camera.right = shadowHalf;
+      this.dirLight.shadow.camera.top = shadowHalf;
+      this.dirLight.shadow.camera.bottom = -shadowHalf;
+      this.dirLight.shadow.camera.updateProjectionMatrix();
+    }
     this.dirLight.position.copy(this.sunOffset);
     this.dirLight.target.position.set(0, 0, 0);
     this.dirLight.target.updateMatrixWorld();
@@ -892,7 +912,10 @@ export class TrackScene {
         }
         const std = m as THREE.MeshStandardMaterial;
         if (std.isMeshStandardMaterial) {
-          if (mname.includes('MAT_Skyscraper_')) std.emissiveIntensity = 0.55;
+          if (mname.includes('MAT_Grass_SzBay')) {
+            const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
+            enhanceShenzhenGrassMaterial(std, maxAniso);
+          } else if (mname.includes('MAT_Skyscraper_')) std.emissiveIntensity = 0.55;
           else if (mname.includes('MAT_CityGround')) std.emissiveIntensity = 0.85;
           else if (
             mname.includes('MAT_TowerNeonSign') ||
@@ -932,11 +955,23 @@ export class TrackScene {
       });
       meshes.forEach((mesh, meshIndex) => {
         const material = mesh.material;
+        const propMats = Array.isArray(material) ? material : [material];
+        for (const pm of propMats) {
+          const std = pm as THREE.MeshStandardMaterial;
+          if (std && std.isMeshStandardMaterial) {
+            enhanceShenzhenFoliageMaterial(std, this.foliageUniforms);
+          }
+        }
         const instanced = new THREE.InstancedMesh(mesh.geometry, material, instances.length);
         instanced.name = `Instanced_${propId}_${mesh.name || meshIndex}`;
         instanced.frustumCulled = false;
-        instanced.userData.skipShadow = propId === 'cloud';
-        instanced.castShadow = (this.quality === 'high' || this.quality === 'ultra') && propId !== 'cloud';
+        const skipShadow =
+          propId === 'cloud' ||
+          propId === 'szbay_grass_tuft' ||
+          propId === 'szbay_shrub' ||
+          propId === 'szbay_flower_shrub';
+        instanced.userData.skipShadow = skipShadow;
+        instanced.castShadow = (this.quality === 'high' || this.quality === 'ultra') && !skipShadow;
         instanced.receiveShadow = true;
         const localMatrix = mesh.matrixWorld.clone();
         const position = new THREE.Vector3();
@@ -2177,6 +2212,7 @@ export class TrackScene {
 
     this.assetManager.scrollBoostPads(dt, 1.25);
     this.assetManager.setPaletteTime(this.elapsed);
+    this.foliageUniforms.timeUniform.value = this.elapsed;
     for (const oceanMat of this.oceanMaterials) {
       oceanMat.uniforms.uTime.value = this.elapsed;
     }

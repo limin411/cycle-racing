@@ -349,6 +349,9 @@ def main() -> int:
             pid = src.stem
             if pid.startswith("graybox_"):
                 continue
+            if pid.startswith("szbay_") and (HD_PROPS_DIR / src.name).exists():
+                print(f"[hd_build] preserving dedicated CC0 HD foliage prop {pid}")
+                continue
             if args.id and pid != args.id:
                 continue
             levels, angle_deg, disp = HD_PROP_CONFIGS.get(pid, DEFAULT_PROP_CFG)

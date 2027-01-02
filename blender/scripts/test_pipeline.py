@@ -152,9 +152,14 @@ FORMAL_TRACKS = {
         "lengthRange": (1100.0, 1380.0),
         "widthRange": (9.0, 16.0),
         "triggers": {"BOOST_PAD": 6, "JUMP_RAMP": 3, "ITEM_BOX": 12, "CROSSWIND_ZONE": 3},
-        "decor": ["cloud", "pedestrian", "sailboat"],
+        "decor": [
+            "cloud", "pedestrian", "sailboat",
+            "szbay_banyan", "szbay_flower_shrub", "szbay_grass_tuft",
+            "szbay_palm", "szbay_palm_twin", "szbay_shrub", "szbay_urban_tree",
+        ],
         "animated": {"cloud": "drift", "pedestrian": "wave", "sailboat": "bob"},
-        "minInstances": 15,
+        "minInstances": 250,
+        "decorTriLimit": 560000,
     },
 }
 
@@ -1136,9 +1141,10 @@ def test_formal_tracks(runner: TestRunner, tmp: Path) -> None:
         decor_tris = sum(
             decor_prop_triangles(prop_id) * len(group) for prop_id, group in instances.items()
         )
+        decor_tri_limit = spec.get("decorTriLimit", TRACK_DECOR_INSTANCE_TRI_LIMIT)
         runner.check(
-            f"formal track {track_id}: decor instances {decor_tris} tris <= {TRACK_DECOR_INSTANCE_TRI_LIMIT}",
-            0 < decor_tris <= TRACK_DECOR_INSTANCE_TRI_LIMIT,
+            f"formal track {track_id}: decor instances {decor_tris} tris <= {decor_tri_limit}",
+            0 < decor_tris <= decor_tri_limit,
             str({prop_id: len(group) for prop_id, group in instances.items()}),
         )
         gltf = read_glb(glb_path)
