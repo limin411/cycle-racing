@@ -8,7 +8,16 @@ import {
   PARTY_PRESETS,
 } from '@cycle-racing/shared';
 import { createMemo, For, Show } from 'solid-js';
-import { getAiDifficultyLabel, getTrackName, getVehicleName, t } from '../../i18n';
+import {
+  tr,
+  trAi,
+  trMode,
+  trMutator,
+  trPreset,
+  trTrack,
+  trVariant,
+  trVehicle,
+} from '../../i18n/reactive';
 import {
   isHostPlayer,
   lanInfo,
@@ -34,17 +43,21 @@ export function LobbyPanel(props: {
   const catalog = getCatalog();
   const tracks = createMemo(() =>
     catalog.tracks
-      .filter((tr) => !tr.hidden)
-      .map((tr) => ({ value: tr.id, label: getTrackName(tr.id, tr.displayName) })),
+      .filter((trEntry) => !trEntry.hidden)
+      .map((trEntry) => ({ value: trEntry.id, label: trTrack(trEntry.id, trEntry.displayName) })),
   );
   const vehicles = createMemo(() =>
     catalog.vehicles
       .filter((v) => !v.hidden)
-      .map((v) => ({ value: v.id, label: getVehicleName(v.id, v.displayName) })),
+      .map((v) => ({ value: v.id, label: trVehicle(v.id, v.displayName) })),
   );
-  const modeOptions = GAME_MODES.map((m) => ({ value: m, label: m.replaceAll('_', ' ') }));
-  const variantOptions = LAYOUT_VARIANTS.map((v) => ({ value: v, label: v }));
-  const aiDiffOptions = AI_DIFFICULTIES.map((d) => ({ value: d, label: getAiDifficultyLabel(d) }));
+  const modeOptions = createMemo(() => GAME_MODES.map((m) => ({ value: m, label: trMode(m) })));
+  const variantOptions = createMemo(() =>
+    LAYOUT_VARIANTS.map((v) => ({ value: v, label: trVariant(v) })),
+  );
+  const aiDiffOptions = createMemo(() =>
+    AI_DIFFICULTIES.map((d) => ({ value: d, label: trAi(d) })),
+  );
 
   const me = createMemo(() => roomSnapshot().players.find((p) => p.id === localPlayerId()));
   const myStatBars = createMemo(() => getVehicleStatBars(me()?.vehicleId ?? 'road_bike'));
@@ -58,9 +71,9 @@ export function LobbyPanel(props: {
   const copyLanUrl = async () => {
     try {
       await navigator.clipboard.writeText(lanInfo().lanUrl);
-      pushToast(lanInfo().lanUrl, 'success');
+      pushToast(tr('lan.copied'), 'success');
     } catch {
-      pushToast(lanInfo().lanUrl, 'info');
+      pushToast(tr('lan.copyFailed'), 'warn');
     }
   };
 
@@ -69,14 +82,19 @@ export function LobbyPanel(props: {
       {/* Top Bar */}
       <div class="ui-interactive flex items-center justify-between gap-2">
         <div class="glass-panel flex items-center gap-2 rounded-2xl px-3.5 py-2">
-          <span class="text-sm font-black text-amber-300">🏁 {getTrackName(roomSnapshot().trackId)}</span>
+          <span class="text-sm font-black text-amber-300">🏁 {trTrack(roomSnapshot().trackId)}</span>
           <span class="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold">
-            {roomSnapshot().physicsHz}Hz Rapier • {roomSnapshot().syncHz}Hz Binary
+            {tr('lobby.engineBadge', {
+              physicsHz: roomSnapshot().physicsHz,
+              syncHz: roomSnapshot().syncHz,
+            })}
           </span>
         </div>
         <div class="flex items-center gap-2">
           <button
             type="button"
+            aria-label={tr('global.records')}
+            title={tr('global.records')}
             onClick={() => setRecordsOpen(true)}
             class="candy-btn candy-btn-ghost px-3 py-2 text-xs"
           >
@@ -84,6 +102,8 @@ export function LobbyPanel(props: {
           </button>
           <button
             type="button"
+            aria-label={tr('global.settings')}
+            title={tr('global.settings')}
             onClick={() => setSettingsOpen(true)}
             class="candy-btn candy-btn-ghost px-3 py-2 text-xs"
           >
@@ -98,7 +118,7 @@ export function LobbyPanel(props: {
         <div class="ui-interactive glass-panel scroll-slim flex flex-col gap-3 overflow-y-auto rounded-3xl p-4 md:col-span-4">
           <div class="flex items-center justify-between">
             <h2 class="text-sm font-black uppercase tracking-wider text-slate-200">
-              {t('lobby.playersListTitle')} ({roomSnapshot().players.filter((p) => p.role === 'racer').length}
+              {tr('lobby.playersListTitle')} ({roomSnapshot().players.filter((p) => p.role === 'racer').length}
               )
             </h2>
           </div>
@@ -115,12 +135,12 @@ export function LobbyPanel(props: {
                     <span class="truncate text-sm font-bold text-white">{p.name}</span>
                     <Show when={p.isHost}>
                       <span class="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
-                        HOST
+                        {tr('common.host')}
                       </span>
                     </Show>
                     <Show when={p.isAi}>
                       <span class="rounded bg-sky-400/20 px-1.5 py-0.5 text-[10px] font-black text-sky-300">
-                        AI
+                        {tr('common.ai')}
                       </span>
                     </Show>
                   </div>
@@ -131,6 +151,8 @@ export function LobbyPanel(props: {
                     <Show when={isHostPlayer() && !p.isHost && !p.isAi}>
                       <button
                         type="button"
+                        aria-label={tr('lobby.kick')}
+                        title={tr('lobby.kick')}
                         onClick={() => props.onKick(p.id)}
                         class="rounded-md bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-300 hover:bg-rose-500/40"
                       >
@@ -146,22 +168,22 @@ export function LobbyPanel(props: {
           <div class="border-t border-white/10 pt-3">
             <CustomSelect
               id="lobby-vehicle-select"
-              label={t('lobby.vehicleLabel')}
+              label={tr('lobby.vehicleLabel')}
               value={me()?.vehicleId ?? 'road_bike'}
               options={vehicles()}
               onChange={props.onSelectVehicle}
             />
             <div class="mt-2 grid grid-cols-3 gap-2 text-[11px] font-bold text-slate-200">
               <div class="rounded-lg bg-white/5 p-1.5">
-                <div class="mb-1 flex justify-between"><span>SPD</span><span>{myStatBars().speed}</span></div>
+                <div class="mb-1 flex justify-between"><span>{tr('lobby.statSpeed')}</span><span>{myStatBars().speed}</span></div>
                 <div class="h-1.5 rounded-full bg-slate-900/70"><div class="h-full rounded-full bg-amber-400" style={{ width: `${myStatBars().speed}%` }} /></div>
               </div>
               <div class="rounded-lg bg-white/5 p-1.5">
-                <div class="mb-1 flex justify-between"><span>STB</span><span>{myStatBars().stability}</span></div>
+                <div class="mb-1 flex justify-between"><span>{tr('lobby.statStability')}</span><span>{myStatBars().stability}</span></div>
                 <div class="h-1.5 rounded-full bg-slate-900/70"><div class="h-full rounded-full bg-emerald-400" style={{ width: `${myStatBars().stability}%` }} /></div>
               </div>
               <div class="rounded-lg bg-white/5 p-1.5">
-                <div class="mb-1 flex justify-between"><span>AIR</span><span>{myStatBars().air}</span></div>
+                <div class="mb-1 flex justify-between"><span>{tr('lobby.statAir')}</span><span>{myStatBars().air}</span></div>
                 <div class="h-1.5 rounded-full bg-slate-900/70"><div class="h-full rounded-full bg-sky-400" style={{ width: `${myStatBars().air}%` }} /></div>
               </div>
             </div>
@@ -169,7 +191,7 @@ export function LobbyPanel(props: {
 
           <Show when={lanInfo().qrDataUrl}>
             <div class="mt-auto flex items-center gap-3 rounded-2xl border border-white/15 bg-black/35 p-2.5">
-              <img src={lanInfo().qrDataUrl} alt="LAN QR" class="h-16 w-16 rounded-lg bg-white p-1" />
+              <img src={lanInfo().qrDataUrl} alt={tr('lan.qrAlt')} class="h-16 w-16 rounded-lg bg-white p-1" />
               <div class="min-w-0 flex-1">
                 <div class="truncate text-xs font-bold text-slate-200">{lanInfo().lanUrl}</div>
                 <button
@@ -177,7 +199,7 @@ export function LobbyPanel(props: {
                   onClick={copyLanUrl}
                   class="candy-btn candy-btn-ghost mt-1.5 px-2.5 py-1 text-[11px]"
                 >
-                  📋 Copy URL
+                  📋 {tr('lan.copy')}
                 </button>
               </div>
             </div>
@@ -195,7 +217,7 @@ export function LobbyPanel(props: {
                   onClick={() => props.onConfigPatch({ partyPresetId: preset.id })}
                   class="candy-btn candy-btn-ghost px-2.5 py-1 text-[11px]"
                 >
-                  ⚡ {preset.id.replaceAll('_', ' ')}
+                  ⚡ {trPreset(preset.id)}
                 </button>
               )}
             </For>
@@ -204,7 +226,7 @@ export function LobbyPanel(props: {
           <div class="grid grid-cols-2 gap-2.5">
             <CustomSelect
               id="lobby-track-select"
-              label={t('lobby.track')}
+              label={tr('lobby.track')}
               value={roomSnapshot().trackId}
               options={tracks()}
               disabled={!isHostPlayer()}
@@ -212,25 +234,25 @@ export function LobbyPanel(props: {
             />
             <CustomSelect
               id="lobby-mode-select"
-              label="Mode"
+              label={tr('lobby.mode')}
               value={roomSnapshot().mode}
-              options={modeOptions}
+              options={modeOptions()}
               disabled={!isHostPlayer()}
               onChange={(mode) => props.onConfigPatch({ mode })}
             />
             <CustomSelect
               id="lobby-variant-select"
-              label="Layout"
+              label={tr('lobby.layoutVariant')}
               value={roomSnapshot().layoutVariant}
-              options={variantOptions}
+              options={variantOptions()}
               disabled={!isHostPlayer()}
               onChange={(layoutVariant) => props.onConfigPatch({ layoutVariant })}
             />
             <CustomSelect
               id="lobby-ai-diff"
-              label={t('lobby.aiDifficulty')}
+              label={tr('lobby.aiDifficulty')}
               value={roomSnapshot().aiDifficulty}
-              options={aiDiffOptions}
+              options={aiDiffOptions()}
               disabled={!isHostPlayer()}
               onChange={(aiDifficulty) => props.onConfigPatch({ aiDifficulty })}
             />
@@ -249,7 +271,7 @@ export function LobbyPanel(props: {
                       : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
                   }`}
                 >
-                  {m.replaceAll('_', ' ')}
+                  {trMutator(m)}
                 </button>
               )}
             </For>
@@ -257,25 +279,25 @@ export function LobbyPanel(props: {
 
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <CandyToggle
-              label={t('lobby.itemsToggle')}
+              label={tr('lobby.itemsToggle')}
               checked={roomSnapshot().itemsEnabled}
               disabled={!isHostPlayer()}
               onChange={(itemsEnabled) => props.onConfigPatch({ itemsEnabled })}
             />
             <CandyToggle
-              label={t('lobby.rubberBandToggle')}
+              label={tr('lobby.rubberBandToggle')}
               checked={roomSnapshot().rubberBandEnabled}
               disabled={!isHostPlayer()}
               onChange={(rubberBandEnabled) => props.onConfigPatch({ rubberBandEnabled })}
             />
             <CandyToggle
-              label="Fair Stats"
+              label={tr('lobby.fairStatsToggle')}
               checked={roomSnapshot().fairStats}
               disabled={!isHostPlayer()}
               onChange={(fairStats) => props.onConfigPatch({ fairStats })}
             />
             <CandyToggle
-              label="AI Fill"
+              label={tr('lobby.aiFillToggle')}
               checked={roomSnapshot().aiEnabled}
               disabled={!isHostPlayer()}
               onChange={(aiEnabled) => props.onConfigPatch({ aiEnabled })}
@@ -284,7 +306,7 @@ export function LobbyPanel(props: {
 
           <Show when={roomSnapshot().voteActive}>
             <div class="rounded-2xl border border-amber-300/40 bg-amber-500/10 p-3">
-              <div class="mb-2 text-xs font-black text-amber-300">🗺 Vote Next Track</div>
+              <div class="mb-2 text-xs font-black text-amber-300">🗺 {tr('vote.title')}</div>
               <div class="grid grid-cols-3 gap-2">
                 <For each={roomSnapshot().voteCandidates}>
                   {(c) => (
@@ -293,8 +315,8 @@ export function LobbyPanel(props: {
                       onClick={() => props.onCastVote(c.id)}
                       class="rounded-xl border border-white/20 bg-slate-900/70 p-2 text-center text-xs font-bold hover:border-amber-300"
                     >
-                      <div class="truncate">{getTrackName(c.trackId)}</div>
-                      <div class="mt-0.5 text-amber-300">{c.votes}</div>
+                      <div class="truncate">{trTrack(c.trackId)}</div>
+                      <div class="mt-0.5 text-amber-300">{tr('vote.votes', { count: c.votes })}</div>
                     </button>
                   )}
                 </For>
@@ -311,11 +333,13 @@ export function LobbyPanel(props: {
                 me()?.ready ? 'candy-btn-ghost' : 'bg-emerald-500 text-white'
               }`}
             >
-              {me()?.ready ? `✓ ${t('lobby.ready')}` : t('lobby.unready')}
+              {me()?.ready ? `✓ ${tr('lobby.readyTag')}` : tr('lobby.ready')}
             </button>
             <Show when={isHostPlayer()}>
               <button
                 type="button"
+                aria-label={tr('vote.start')}
+                title={tr('vote.start')}
                 onClick={props.onStartVote}
                 class="candy-btn candy-btn-ghost px-3 py-3 text-sm"
               >
@@ -330,7 +354,7 @@ export function LobbyPanel(props: {
                     onClick={props.onStartRace}
                     class="candy-btn candy-btn-primary flex-1 py-3 text-sm"
                   >
-                    🚀 {t('lobby.startRace')}
+                    🚀 {tr('lobby.startRace')}
                   </button>
                 }
               >
@@ -339,7 +363,7 @@ export function LobbyPanel(props: {
                   onClick={props.onCancelCountdown}
                   class="candy-btn flex-1 bg-rose-500 py-3 text-sm text-white"
                 >
-                  ✕ {roomSnapshot().countdownSec}s
+                  ✕ {tr('countdown.cancel')} ({roomSnapshot().countdownSec}s)
                 </button>
               </Show>
             </Show>

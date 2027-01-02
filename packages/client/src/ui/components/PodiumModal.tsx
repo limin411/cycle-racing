@@ -1,5 +1,5 @@
 import { For, Show } from 'solid-js';
-import { getVehicleName, t } from '../../i18n';
+import { tr, trVehicle } from '../../i18n/reactive';
 import { isHostPlayer, rankings } from '../../store/gameStore';
 import { formatRaceTimeMs } from '../hudState';
 
@@ -7,7 +7,7 @@ export function PodiumModal(props: { onRematch(): void; onReturnLobby(): void })
   return (
     <div class="safe-pad flex h-full w-full items-center justify-center">
       <div class="ui-interactive glass-panel animate-pop-in w-full max-w-lg rounded-3xl p-5">
-        <h2 class="mb-4 text-center text-3xl font-black text-amber-300">🏆 {t('results.title')}</h2>
+        <h2 class="mb-4 text-center text-3xl font-black text-amber-300">🏆 {tr('results.title')}</h2>
         <div class="scroll-slim max-h-80 space-y-1.5 overflow-y-auto">
           <For each={rankings()}>
             {(row) => (
@@ -20,13 +20,13 @@ export function PodiumModal(props: { onRematch(): void; onReturnLobby(): void })
                       {row.nameSnapshot} {row.isAi ? '🤖' : ''}
                     </div>
                     <div class="text-[11px] font-semibold text-slate-300">
-                      {getVehicleName(row.vehicleId)} • {row.maxSpeedKmh} km/h
+                      {trVehicle(row.vehicleId)} • {row.maxSpeedKmh} km/h
                     </div>
                   </div>
                 </div>
                 <div class="text-right font-mono text-xs font-bold text-slate-200">
-                  <div>{row.finishTimeMs ? formatRaceTimeMs(row.finishTimeMs) : 'DNF'}</div>
-                  <div class="text-emerald-300">+{row.points} pt</div>
+                  <div>{row.finishTimeMs ? formatRaceTimeMs(row.finishTimeMs) : tr('results.dnf')}</div>
+                  <div class="text-emerald-300">{tr('results.pointsDelta', { pts: row.points })}</div>
                 </div>
               </div>
             )}
@@ -40,14 +40,14 @@ export function PodiumModal(props: { onRematch(): void; onReturnLobby(): void })
               onClick={props.onReturnLobby}
               class="candy-btn candy-btn-ghost flex-1 py-3 text-sm"
             >
-              {t('results.returnLobby')}
+              {tr('results.returnLobby')}
             </button>
             <button
               type="button"
               onClick={props.onRematch}
               class="candy-btn candy-btn-primary flex-1 py-3 text-sm"
             >
-              🔁 {t('results.rematch')}
+              🔁 {tr('results.rematch')}
             </button>
           </div>
         </Show>

@@ -136,7 +136,7 @@ export const RaceRoomStateV2 = schema(
     mode: t.string().default('single'),
     laps: t.uint8().default(2),
     aiEnabled: t.boolean().default(true),
-    aiDifficulty: t.string().default('normal'),
+    aiDifficulty: t.string().default('medium'),
     fillToRacers: t.uint8().default(8),
     itemsEnabled: t.boolean().default(true),
     rubberBandEnabled: t.boolean().default(true),

@@ -50,6 +50,21 @@ test.describe('Cycle Racing v2.0 E2E (SolidJS + Three.js + Colyseus + Rapier 3D)
 
     await pageHost.goto('/');
     await expect(pageHost.getByTestId('join-submit-btn')).toBeVisible();
+    // Verify switching locale reactively translates UI & dropdowns without reload
+    await pageHost.getByTestId('locale-btn-zh-CN').click();
+    await expect(pageHost.getByTestId('join-submit-btn')).toContainText('加入房间');
+    await expect(pageHost.getByTestId('enter-tv-btn')).toContainText('大屏导播');
+    await expect(pageHost.locator('#join-hat-select')).toContainText('针织毛线帽');
+    await expect(pageHost.locator('h1')).toContainText('局域网派对');
+    await pageHost.getByTestId('open-settings-btn').click();
+    await expect(pageHost.locator('text=渲染后端')).toBeVisible();
+    await expect(pageHost.locator('text=语言')).toBeVisible();
+    await pageHost.getByRole('button', { name: '关闭' }).click();
+    await pageHost.getByTestId('locale-btn-en').click();
+    await expect(pageHost.getByTestId('join-submit-btn')).toContainText('Join Room');
+    await expect(pageHost.locator('#join-hat-select')).toContainText('Knit Beanie');
+    await pageHost.getByTestId('locale-btn-zh-CN').click();
+    await expect(pageHost.getByTestId('join-submit-btn')).toContainText('加入房间');
     await pageHost.waitForTimeout(2800);
     await pageHost.screenshot({ path: 'build/e2e/v2-join-desktop.png' });
 
@@ -57,6 +72,12 @@ test.describe('Cycle Racing v2.0 E2E (SolidJS + Three.js + Colyseus + Rapier 3D)
     await pageHost.getByTestId('join-name-input').fill('Alice');
     await pageHost.getByTestId('join-submit-btn').click();
     await expect(pageHost.getByTestId('start-race-btn')).toBeVisible();
+    await expect(pageHost.getByTestId('start-race-btn')).toContainText('开始比赛');
+    await expect(pageHost.locator('text=比赛模式')).toBeVisible();
+    await expect(pageHost.locator('text=赛道变体')).toBeVisible();
+    await expect(pageHost.locator('text=新手破冰局')).toBeVisible();
+    await expect(pageHost.locator('text=公平模式（纯外观）')).toBeVisible();
+    await expect(pageHost.locator('#lobby-ai-diff')).toContainText('中等');
     await pageHost.waitForTimeout(800);
     await pageHost.screenshot({ path: 'build/e2e/v2-lobby-desktop.png' });
 

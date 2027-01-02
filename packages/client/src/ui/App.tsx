@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch } from 'solid-js';
+import { tr } from '../i18n/reactive';
 import { hdProgress, roomSnapshot, type StoreSettings, screenMode, toasts } from '../store/gameStore';
 import { JoinScreen } from './components/JoinScreen';
 import { LobbyPanel } from './components/LobbyPanel';
@@ -96,7 +97,7 @@ export function App(props: { actions: AppActions }) {
           class="glass-panel pointer-events-none fixed left-1/2 top-3 z-40 w-72 -translate-x-1/2 rounded-2xl px-4 py-2.5"
         >
           <div class="mb-1 flex justify-between text-xs font-bold text-amber-200">
-            <span class="truncate">{hdProgress().label || 'Downloading Ultra HD KTX2'}</span>
+            <span class="truncate">{hdProgress().label || tr('hd.downloading')}</span>
             <span>{hdProgress().percent}%</span>
           </div>
           <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/15">

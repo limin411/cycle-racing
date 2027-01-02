@@ -1,5 +1,5 @@
 import { Show } from 'solid-js';
-import { getItemLabel } from '../../i18n';
+import { tr, trItem, trSurface } from '../../i18n/reactive';
 import { hudTelemetry, roomSnapshot, setSettingsOpen } from '../../store/gameStore';
 import { formatRaceTimeMs } from '../hudState';
 
@@ -22,7 +22,7 @@ export function RaceHud(props: {
           <div class="h-7 w-px bg-white/15" />
           <div class="text-xs font-bold">
             <div class="text-slate-300">
-              LAP{' '}
+              {tr('hud.lap')}{' '}
               <span class="text-base font-black text-white">
                 {hudTelemetry().lap}/{hudTelemetry().totalLaps}
               </span>
@@ -39,8 +39,12 @@ export function RaceHud(props: {
 
         <Show when={roomSnapshot().mode === 'team_battle'}>
           <div class="glass-panel flex items-center gap-3 rounded-2xl px-3.5 py-1.5 text-sm font-black">
-            <span class="text-rose-400">RED {roomSnapshot().teamRedScore}</span>
-            <span class="text-sky-400">BLUE {roomSnapshot().teamBlueScore}</span>
+            <span class="text-rose-400">
+              {tr('team.red')} {roomSnapshot().teamRedScore}
+            </span>
+            <span class="text-sky-400">
+              {tr('team.blue')} {roomSnapshot().teamBlueScore}
+            </span>
           </div>
         </Show>
 
@@ -50,6 +54,8 @@ export function RaceHud(props: {
           </div>
           <button
             type="button"
+            aria-label={tr('global.settings')}
+            title={tr('global.settings')}
             onClick={() => setSettingsOpen(true)}
             class="candy-btn candy-btn-ghost h-9 w-9 p-0 text-sm"
           >
@@ -67,7 +73,7 @@ export function RaceHud(props: {
         </Show>
         <Show when={hudTelemetry().wrongWay}>
           <div class="animate-bounce rounded-2xl bg-rose-600/90 px-4 py-1.5 text-lg font-black text-white shadow-xl">
-            ↩ WRONG WAY
+            ↩ {tr('hud.wrongWay')}
           </div>
         </Show>
       </div>
@@ -86,7 +92,7 @@ export function RaceHud(props: {
           >
             <span class="text-[10px] font-bold text-slate-300">[1]</span>
             <span class="line-clamp-1 px-1 text-[11px] font-black text-white">
-              {hudTelemetry().heldItem ? getItemLabel(hudTelemetry().heldItem as any) : '—'}
+              {hudTelemetry().heldItem ? trItem(hudTelemetry().heldItem as any) : '—'}
             </span>
           </button>
           <button
@@ -99,7 +105,7 @@ export function RaceHud(props: {
           >
             <span class="text-[10px] font-bold text-slate-300">[2]</span>
             <span class="line-clamp-1 px-1 text-[10px] font-black text-white">
-              {hudTelemetry().heldItem2 ? getItemLabel(hudTelemetry().heldItem2 as any) : '—'}
+              {hudTelemetry().heldItem2 ? trItem(hudTelemetry().heldItem2 as any) : '—'}
             </span>
           </button>
         </div>
@@ -128,7 +134,7 @@ export function RaceHud(props: {
         {/* Speed & Boost Meter */}
         <div class="glass-panel flex w-44 flex-col gap-1.5 rounded-2xl px-3.5 py-2.5">
           <div class="flex items-baseline justify-between">
-            <span class="text-xs font-bold uppercase text-slate-300">{hudTelemetry().surfaceTag}</span>
+            <span class="text-xs font-bold text-slate-300">{trSurface(hudTelemetry().surfaceTag)}</span>
             <span class="font-mono text-2xl font-black leading-none text-white">
               {Math.round(hudTelemetry().speedKmh)} <span class="text-xs font-bold text-slate-300">km/h</span>
             </span>

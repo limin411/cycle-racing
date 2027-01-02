@@ -20,12 +20,12 @@ import { WorkletAudioEngine } from '../audio/WorkletAudioEngine';
 import { BgmPlayer } from '../audio/BgmPlayer';
 import { ColyseusClient } from '../net/ColyseusClient';
 import {
-  activeLocale,
   hudTelemetry,
   isMobileDevice,
   localPlayerId,
   pushToast,
   roomSnapshot,
+  setActiveLocale,
   setConnectionStatus,
   setEventConfig,
   setHdProgress,
@@ -42,7 +42,7 @@ import {
   uiSettings,
   type StoreSettings,
 } from '../store/gameStore';
-import { setLocale } from '../i18n';
+import { applyDocumentLocale, getLocale, t } from '../i18n';
 import type { QualityTier } from './TrackScene';
 
 export interface EngineTouchInput {
@@ -191,7 +191,7 @@ export class V2GameEngine {
     this.renderer = result.renderer;
     this.backendKind = result.kind;
     if (result.fellBack) {
-      pushToast(`WebGPU unavailable (${result.reason ?? 'fallback'}), using WebGL2`, 'warn', 4000);
+      pushToast(t('toast.webgpuFallback', { reason: result.reason ?? 'fallback' }), 'warn', 4000);
     }
 
     const r = this.renderer;
@@ -893,7 +893,7 @@ export class V2GameEngine {
   async clearHdCache(): Promise<void> {
     await this.assetManager.clearHdCache();
     setHdProgress({ active: false, label: '', loaded: 0, total: 0, percent: 0 });
-    pushToast('Ultra HD IndexedDB cache cleared', 'success');
+    pushToast(t('toast.hdCacheClearedSimple'), 'success');
   }
 
   setTouchSteer(v: number): void {
@@ -962,5 +962,7 @@ export class V2GameEngine {
 }
 
 export function initInitialLocale(): void {
-  setLocale(activeLocale());
+  const detected = getLocale();
+  setActiveLocale(detected);
+  applyDocumentLocale(detected);
 }

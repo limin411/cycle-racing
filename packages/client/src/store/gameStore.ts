@@ -11,6 +11,7 @@ import { createSignal } from 'solid-js';
 import type { BgmTrackMode } from '../audio/BgmPlayer';
 import type { RendererBackendKind } from '../engine/renderer/createRenderer';
 import type { QualityTier } from '../engine/TrackScene';
+import { getLocale, type Locale } from '../i18n';
 
 export interface StorePlayer {
   id: string;
@@ -140,7 +141,7 @@ const DEFAULT_ROOM: StoreRoomSnapshot = {
   mode: 'single',
   laps: 2,
   aiEnabled: true,
-  aiDifficulty: 'normal',
+  aiDifficulty: 'medium',
   fillToRacers: 8,
   itemsEnabled: true,
   rubberBandEnabled: true,
@@ -234,7 +235,7 @@ export const [uiSettings, setUiSettings] = createSignal<StoreSettings>({
   bgmVolume: 0.42,
   bgmTrackMode: 'auto',
 });
-export const [activeLocale, setActiveLocale] = createSignal<'en' | 'zh-CN' | 'zh-TW'>('zh-CN');
+export const [activeLocale, setActiveLocale] = createSignal<Locale>(getLocale());
 
 let nextToastId = 1;
 export function pushToast(text: string, kind: StoreToast['kind'] = 'info', durationMs = 2800): void {

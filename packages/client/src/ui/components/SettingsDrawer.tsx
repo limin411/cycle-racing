@@ -1,11 +1,17 @@
-import { Show } from 'solid-js';
+import { createMemo, Show } from 'solid-js';
 import { BGM_TRACK_MODES } from '../../audio/BgmPlayer';
-import { getBgmTrackLabel, LOCALE_LABELS, SUPPORTED_LOCALES, setLocale, t } from '../../i18n';
+import { LOCALE_LABELS, SUPPORTED_LOCALES, type Locale } from '../../i18n';
+import {
+  changeLocale,
+  tr,
+  trBgm,
+  trQuality,
+  trRendererBackend,
+} from '../../i18n/reactive';
 import {
   activeLocale,
   pushToast,
   type StoreSettings,
-  setActiveLocale,
   setSettingsOpen,
   settingsOpen,
   uiSettings,
@@ -18,17 +24,17 @@ export function SettingsDrawer(props: {
   onUpdate(patch: Partial<StoreSettings>): void;
   onClearHdCache(): void;
 }) {
-  const qualityOpts = [
-    { value: 'low', label: 'Low (WebGL2 Fast)' },
-    { value: 'medium', label: 'Medium (Mobile 60fps)' },
-    { value: 'high', label: 'High (CSM + SMAA)' },
-    { value: 'ultra', label: 'Ultra (4K KTX2 + N8AO)' },
-  ];
-  const backendOpts = [
-    { value: 'webgl2', label: 'WebGL2 (Recommended / Safe)' },
-    { value: 'webgpu', label: 'WebGPU + TSL (Experimental)' },
-  ];
-  const bgmOpts = BGM_TRACK_MODES.map((m) => ({ value: m, label: getBgmTrackLabel(m) }));
+  const qualityOpts = createMemo(() => [
+    { value: 'low', label: trQuality('low') },
+    { value: 'medium', label: trQuality('medium') },
+    { value: 'high', label: trQuality('high') },
+    { value: 'ultra', label: trQuality('ultra') },
+  ]);
+  const backendOpts = createMemo(() => [
+    { value: 'webgl2', label: trRendererBackend('webgl2') },
+    { value: 'webgpu', label: trRendererBackend('webgpu') },
+  ]);
+  const bgmOpts = createMemo(() => BGM_TRACK_MODES.map((m) => ({ value: m, label: trBgm(m) })));
   const localeOpts = SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }));
 
   return (
@@ -36,9 +42,11 @@ export function SettingsDrawer(props: {
       <div class="ui-interactive fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm">
         <div class="glass-panel scroll-slim flex h-full w-full max-w-sm flex-col gap-3 overflow-y-auto p-5">
           <div class="flex items-center justify-between">
-            <h3 class="text-lg font-black text-white">⚙️ {t('settings.title')}</h3>
+            <h3 class="text-lg font-black text-white">{tr('settings.title')}</h3>
             <button
               type="button"
+              aria-label={tr('common.close')}
+              title={tr('common.close')}
               onClick={() => setSettingsOpen(false)}
               class="candy-btn candy-btn-ghost h-8 w-8 p-0"
             >
@@ -48,16 +56,16 @@ export function SettingsDrawer(props: {
 
           <CustomSelect
             id="settings-quality"
-            label={t('settings.quality')}
+            label={tr('settings.quality')}
             value={uiSettings().quality}
-            options={qualityOpts}
+            options={qualityOpts()}
             onChange={(q) => props.onUpdate({ quality: q as StoreSettings['quality'] })}
           />
           <CustomSelect
             id="settings-renderer"
-            label="Renderer Backend"
+            label={tr('settings.rendererBackend')}
             value={uiSettings().rendererBackend}
-            options={backendOpts}
+            options={backendOpts()}
             onChange={(b) => {
               try {
                 localStorage.setItem('cycle_racing_renderer_v2', b);
@@ -65,39 +73,36 @@ export function SettingsDrawer(props: {
                 /* ignore */
               }
               props.onUpdate({ rendererBackend: b as StoreSettings['rendererBackend'] });
-              pushToast('Reload page to switch GPU backend', 'info');
+              pushToast(tr('toast.reloadForBackend'), 'info');
             }}
           />
           <CustomSelect
             id="settings-locale"
-            label={t('settings.aria')}
+            label={tr('common.language')}
             value={activeLocale()}
             options={localeOpts}
-            onChange={(l) => {
-              setLocale(l as any);
-              setActiveLocale(l as any);
-            }}
+            onChange={(l) => changeLocale(l as Locale)}
           />
 
           <CandyToggle
-            label={t('settings.autoCruise')}
+            label={tr('settings.autoCruise')}
             checked={uiSettings().autoCruise}
             onChange={(autoCruise) => props.onUpdate({ autoCruise })}
           />
           <CandyToggle
-            label={t('settings.sound')}
+            label={tr('settings.sound')}
             checked={uiSettings().soundEnabled}
             onChange={(soundEnabled) => props.onUpdate({ soundEnabled })}
           />
           <CandyToggle
-            label={t('settings.bgm')}
+            label={tr('settings.bgm')}
             checked={uiSettings().bgmEnabled}
             onChange={(bgmEnabled) => props.onUpdate({ bgmEnabled })}
           />
 
           <div class="space-y-1">
             <div class="flex justify-between text-xs font-bold text-slate-300">
-              <span>{t('settings.masterVolume')}</span>
+              <span>{tr('settings.masterVolume')}</span>
               <span>{Math.round(uiSettings().masterVolume * 100)}%</span>
             </div>
             <input
@@ -113,7 +118,7 @@ export function SettingsDrawer(props: {
 
           <div class="space-y-1">
             <div class="flex justify-between text-xs font-bold text-slate-300">
-              <span>{t('settings.bgmVolume')}</span>
+              <span>{tr('settings.bgmVolume')}</span>
               <span>{Math.round(uiSettings().bgmVolume * 100)}%</span>
             </div>
             <input
@@ -129,9 +134,9 @@ export function SettingsDrawer(props: {
 
           <CustomSelect
             id="settings-bgm-mode"
-            label={t('settings.bgmTrack')}
+            label={tr('settings.bgmTrack')}
             value={uiSettings().bgmTrackMode}
-            options={bgmOpts}
+            options={bgmOpts()}
             onChange={(bgmTrackMode) => props.onUpdate({ bgmTrackMode: bgmTrackMode as any })}
           />
 
@@ -141,14 +146,14 @@ export function SettingsDrawer(props: {
               onClick={() => void toggleFullscreen()}
               class="candy-btn candy-btn-ghost w-full py-2.5 text-xs"
             >
-              ⛶ {isFullscreenActive() ? 'Exit Fullscreen' : 'Fullscreen'}
+              {isFullscreenActive() ? tr('settings.exitFullscreen') : tr('settings.enterFullscreen')}
             </button>
             <button
               type="button"
               onClick={props.onClearHdCache}
               class="candy-btn candy-btn-ghost w-full py-2.5 text-xs text-amber-300"
             >
-              🧹 Clear Ultra HD Cache
+              🧹 {tr('settings.clearHdCacheBtn')}
             </button>
           </div>
         </div>

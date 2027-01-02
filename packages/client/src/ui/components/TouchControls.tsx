@@ -1,4 +1,5 @@
 import { Show } from 'solid-js';
+import { tr } from '../../i18n/reactive';
 import { isMobileDevice, roomSnapshot, uiSettings } from '../../store/gameStore';
 
 export function TouchControls(props: {
@@ -9,11 +10,14 @@ export function TouchControls(props: {
 }) {
   return (
     <Show when={isMobileDevice() && roomSnapshot().phase === 'racing'}>
-      <div class="safe-pad pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between pb-3">
+      <div
+        aria-label={tr('touch.aria')}
+        class="safe-pad pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between pb-3"
+      >
         <div class="ui-interactive flex items-center gap-2.5">
           <button
             type="button"
-            aria-label="Left"
+            aria-label={tr('touch.left')}
             onPointerDown={() => props.onSteerChange(-1)}
             onPointerUp={() => props.onSteerChange(0)}
             onPointerCancel={() => props.onSteerChange(0)}
@@ -24,7 +28,7 @@ export function TouchControls(props: {
           </button>
           <button
             type="button"
-            aria-label="Right"
+            aria-label={tr('touch.right')}
             onPointerDown={() => props.onSteerChange(1)}
             onPointerUp={() => props.onSteerChange(0)}
             onPointerCancel={() => props.onSteerChange(0)}
@@ -43,14 +47,14 @@ export function TouchControls(props: {
             onPointerCancel={() => props.onBrakeChange(false)}
             class="glass-panel h-14 w-14 rounded-2xl text-xs font-black text-rose-300 active:scale-95"
           >
-            BRAKE
+            {tr('touch.brake')}
           </button>
           <button
             type="button"
             onPointerDown={props.onHop}
             class="glass-panel h-14 w-14 rounded-2xl text-xs font-black text-sky-300 active:scale-95"
           >
-            HOP
+            {tr('touch.hop')}
           </button>
           <button
             type="button"
@@ -59,7 +63,7 @@ export function TouchControls(props: {
             onPointerCancel={() => props.onBoostChange(false)}
             class="candy-btn candy-btn-primary h-16 w-16 rounded-2xl text-xs font-black"
           >
-            {uiSettings().autoCruise ? 'NITRO' : 'GO'}
+            {uiSettings().autoCruise ? tr('touch.boost') : tr('touch.go')}
           </button>
         </div>
       </div>

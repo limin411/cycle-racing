@@ -1,17 +1,19 @@
 import { getCatalog } from '@cycle-racing/shared';
-import { createEffect, createSignal, For, Show } from 'solid-js';
-import { getTrackName, getVehicleName, t } from '../../i18n';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { tr, trMode, trTrack, trVehicle } from '../../i18n/reactive';
 import { recordsOpen, setRecordsOpen } from '../../store/gameStore';
 import { formatRaceTimeMs } from '../hudState';
 import { CustomSelect } from './CustomSelect';
 
 export function RecordsModal() {
   const catalog = getCatalog();
-  const trackOpts = catalog.tracks
-    .filter((tr) => !tr.hidden)
-    .map((tr) => ({ value: tr.id, label: getTrackName(tr.id, tr.displayName) }));
+  const trackOpts = createMemo(() =>
+    catalog.tracks
+      .filter((trEntry) => !trEntry.hidden)
+      .map((trEntry) => ({ value: trEntry.id, label: trTrack(trEntry.id, trEntry.displayName) })),
+  );
   const [tab, setTab] = createSignal<'leaderboard' | 'matches'>('leaderboard');
-  const [trackId, setTrackId] = createSignal(trackOpts[0]?.value ?? 'sunny_seaside');
+  const [trackId, setTrackId] = createSignal(catalog.tracks.find((x) => !x.hidden)?.id ?? 'sunny_seaside');
   const [entries, setEntries] = createSignal<any[]>([]);
   const [matches, setMatches] = createSignal<any[]>([]);
   const [backend, setBackend] = createSignal('memory');
@@ -46,13 +48,15 @@ export function RecordsModal() {
         <div class="glass-panel animate-pop-in flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl p-5">
           <div class="mb-3 flex items-center justify-between">
             <div class="flex items-center gap-2">
-              <h3 class="text-lg font-black text-white">{t('records.title')}</h3>
-              <span class="rounded-md bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
-                {backend()}
+              <h3 class="text-lg font-black text-white">{tr('records.title')}</h3>
+              <span class="rounded-md bg-white/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                {backend() === 'postgres' ? tr('records.backendPg') : tr('records.backendMemory')}
               </span>
             </div>
             <button
               type="button"
+              aria-label={tr('common.close')}
+              title={tr('common.close')}
               onClick={() => setRecordsOpen(false)}
               class="candy-btn candy-btn-ghost h-8 w-8 p-0"
             >
@@ -66,32 +70,32 @@ export function RecordsModal() {
               onClick={() => setTab('leaderboard')}
               class={`candy-btn flex-1 py-2 text-xs ${tab() === 'leaderboard' ? 'candy-btn-primary' : 'candy-btn-ghost'}`}
             >
-              {t('records.tabLeaderboard')}
+              {tr('records.tabLeaderboard')}
             </button>
             <button
               type="button"
               onClick={() => setTab('matches')}
               class={`candy-btn flex-1 py-2 text-xs ${tab() === 'matches' ? 'candy-btn-primary' : 'candy-btn-ghost'}`}
             >
-              {t('records.tabMatches')}
+              {tr('records.tabMatches')}
             </button>
           </div>
 
           <Show when={tab() === 'leaderboard'}>
             <div class="mb-3">
-              <CustomSelect value={trackId()} options={trackOpts} onChange={setTrackId} />
+              <CustomSelect value={trackId()} options={trackOpts()} onChange={setTrackId} />
             </div>
             <div class="scroll-slim flex-1 space-y-1.5 overflow-y-auto">
               <Show
                 when={entries().length > 0}
-                fallback={<div class="py-8 text-center text-sm text-slate-400">No records yet</div>}
+                fallback={<div class="py-8 text-center text-sm text-slate-400">{tr('records.emptyLeaderboard')}</div>}
               >
                 <For each={entries()}>
                   {(e) => (
                     <div class="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-sm">
                       <span class="font-bold text-white">
                         #{e.rank} {e.playerName}
-                        <span class="ml-2 text-xs text-slate-400">{getVehicleName(e.vehicleId)}</span>
+                        <span class="ml-2 text-xs text-slate-400">{trVehicle(e.vehicleId)}</span>
                       </span>
                       <span class="font-mono font-bold text-amber-300">{formatRaceTimeMs(e.timeMs)}</span>
                     </div>
@@ -105,15 +109,18 @@ export function RecordsModal() {
             <div class="scroll-slim flex-1 space-y-1.5 overflow-y-auto">
               <Show
                 when={matches().length > 0}
-                fallback={<div class="py-8 text-center text-sm text-slate-400">No matches yet</div>}
+                fallback={<div class="py-8 text-center text-sm text-slate-400">{tr('records.emptyMatches')}</div>}
               >
                 <For each={matches()}>
                   {(m) => (
                     <div class="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-xs">
                       <div>
-                        <div class="font-bold text-white">{getTrackName(m.trackId)}</div>
+                        <div class="font-bold text-white">{trTrack(m.trackId)}</div>
                         <div class="text-slate-400">
-                          {m.mode} • {m.participantCount} racers
+                          {tr('records.matchesSummary', {
+                            mode: trMode(m.mode),
+                            count: m.participantCount,
+                          })}
                         </div>
                       </div>
                       <div class="font-bold text-amber-300">🏆 {m.winnerName}</div>
