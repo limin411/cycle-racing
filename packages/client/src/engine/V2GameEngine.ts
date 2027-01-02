@@ -9,8 +9,16 @@
  */
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { getCatalog, isMechaVehicle, MECHA_HIDDEN_NODE_NAMES } from '@cycle-racing/shared';
+import {
+  getCatalog,
+  getTrackMeta,
+  isMechaVehicle,
+  MAX_FORK_ANGLE,
+  MECHA_HIDDEN_NODE_NAMES,
+} from '@cycle-racing/shared';
 import { AssetManager } from './AssetManager';
+import { resolveCameraFov, resolveCameraRig } from './cameraRig';
+import { resolveChaseYaw, smoothAngle, trackFrameAtPoint, wrapAngle } from './trackCamera';
 import { createOptimalRenderer, resolvePreferredBackend, type RendererBackendKind } from './renderer/createRenderer';
 import { PostFxPipeline } from './postfx/PostFxPipeline';
 import { CsmController } from './shadows/CsmController';
@@ -63,7 +71,73 @@ interface RacerVisual {
   activeClip?: string;
   wheelFront?: THREE.Object3D | null;
   wheelRear?: THREE.Object3D | null;
+  forkHandlebar?: THREE.Object3D | null;
   wheelRadius?: number;
+  leanAngle: number;
+}
+
+const STEER_TURN_RATE_PER_SEC = 12;
+const STEER_COUNTER_RATE_PER_SEC = 18;
+const STEER_RETURN_RATE_PER_SEC = 15;
+const LEAN_BASE_RAD = (22 * Math.PI) / 180;
+const LEAN_MAX_RAD = (26 * Math.PI) / 180;
+/** Keep the bike framed cleanly inside the viewport even during low-FPS spikes. */
+const MAX_CAM_LAT_LAG = 1.1;
+const GAMEPAD_DEADZONE = 0.14;
+const GAMEPAD_RESPONSE_EXP = 1.25;
+const SETTINGS_AUTOCRUISE_KEY = 'cycle_racing_autocruise_v2';
+const SETTINGS_STEER_MODE_KEY = 'cycle_racing_mobile_steer_mode_v2';
+const GAME_KEY_CODES = new Set<string>([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Space',
+  'KeyX',
+  'KeyZ',
+  'KeyL',
+  'ShiftLeft',
+  'ShiftRight',
+  'Shift',
+  'KeyJ',
+  'KeyK',
+  'KeyC',
+  'KeyB',
+  'Digit1',
+  'Digit2',
+  'KeyE',
+  'KeyQ',
+  'KeyM',
+  'KeyT',
+]);
+
+function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as HTMLElement;
+  const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (el.isContentEditable === true) return true;
+  return false;
+}
+
+function isUiActivationTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as HTMLElement;
+  const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+  if (tag === 'BUTTON' || tag === 'A') return true;
+  return typeof el.closest === 'function' && el.closest('button, a, [role="button"]') !== null;
+}
+
+function applyGamepadCurve(raw: number): number {
+  const safe = Number.isFinite(raw) ? raw : 0;
+  const abs = Math.abs(safe);
+  if (abs <= GAMEPAD_DEADZONE) return 0;
+  const scaled = Math.max(0, Math.min(1, (abs - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE)));
+  return Math.sign(safe) * Math.pow(scaled, GAMEPAD_RESPONSE_EXP);
 }
 
 function reportTelemetry(payload: Record<string, unknown>): void {
@@ -80,7 +154,11 @@ function reportTelemetry(payload: Record<string, unknown>): void {
 
 function detectMobile(): boolean {
   if (typeof navigator === 'undefined') return false;
-  return /Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(navigator.userAgent);
+  const ua = navigator.userAgent;
+  const iPadDesktopUa =
+    (navigator.platform === 'MacIntel' || /Macintosh/i.test(ua)) &&
+    (navigator.maxTouchPoints ?? 0) > 1;
+  return /Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(ua) || iPadDesktopUa;
 }
 
 export class V2GameEngine {
@@ -99,7 +177,26 @@ export class V2GameEngine {
   private sunLight = new THREE.DirectionalLight(0xfff4d6, 2.2);
   private hemiLight = new THREE.HemisphereLight(0xaad8ff, 0x3b4d3e, 0.9);
   private trackGroup: THREE.Group | null = null;
+  private mirrorClonedGeos: THREE.BufferGeometry[] = [];
   private currentTrackId = '';
+  private currentLayoutVariant = 'normal';
+  private camYaw = Number.NaN;
+  private camFocusId = '';
+  private readonly camTrackHint = { idx: -1 };
+  private camLateral = 0;
+  private camHeight = 0;
+  private camBoostOffset = 0;
+  private camRoll = 0;
+  private camLookBias = 0;
+  private camLandingDip = 0;
+  private camLandingVel = 0;
+  private camShake = 0;
+  private prevFocusGrounded = true;
+  private prevFocusBoost = false;
+  private prevFocusSpinning = false;
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpLeanQuat = new THREE.Quaternion();
+  private readonly tmpZAxis = new THREE.Vector3(0, 0, 1);
   private estimatedDrawCalls = 0;
   private itemBoxMeshes = new Map<string, THREE.Mesh>();
   private hazardMeshes = new Map<string, THREE.Mesh>();
@@ -122,6 +219,15 @@ export class V2GameEngine {
   });
 
   private keys = new Set<string>();
+  private lastSteerKeyDir: -1 | 0 | 1 = 0;
+  private visualSteer = 0;
+  private lastSentInputKey = '';
+  private gamepadSteer = 0;
+  private gamepadBoost = false;
+  private gamepadBrake = false;
+  private gamepadHop = false;
+  private gamepadHopPrev = false;
+  private gamepadItemPrev = false;
   private touch: EngineTouchInput = { steer: 0, brake: false, boost: false, hopQueued: false };
   private inputAccum = 0;
   private hudAccum = 0;
@@ -153,8 +259,8 @@ export class V2GameEngine {
         const myId = localPlayerId();
         const me = snap.players.find((p) => p.id === myId);
         if (me) setIsHostPlayer(me.isHost);
-        if (snap.trackId && snap.trackId !== this.currentTrackId) {
-          void this.loadTrack(snap.trackId);
+        if (snap.trackId && (snap.trackId !== this.currentTrackId || snap.layoutVariant !== this.currentLayoutVariant)) {
+          void this.loadTrack(snap.trackId, snap.layoutVariant || 'normal');
         }
         const sky = resolveSkyPreset(
           getCatalog().tracks.find((tr) => tr.id === snap.trackId)?.skyPreset ?? 'sunny_day',
@@ -176,12 +282,15 @@ export class V2GameEngine {
     setIsMobileDevice(mobile);
 
     const savedQuality = this.loadSavedQuality(mobile);
+    const savedAutoCruise = this.loadSavedAutoCruise();
+    const savedSteerMode = this.loadSavedSteerMode();
     const preferredBackend = resolvePreferredBackend();
     setUiSettings((s) => ({
       ...s,
       quality: savedQuality,
       rendererBackend: preferredBackend,
-      autoCruise: mobile,
+      autoCruise: savedAutoCruise,
+      mobileSteerMode: savedSteerMode,
     }));
 
     const result = await createOptimalRenderer({
@@ -231,8 +340,10 @@ export class V2GameEngine {
     this.resize();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.container);
-    window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('keydown', this.onKeyDown, { passive: false });
+    window.addEventListener('keyup', this.onKeyUp, { passive: false });
+    window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     // Fetch LAN info & event config concurrently
     void this.fetchServerMeta();
@@ -263,6 +374,28 @@ export class V2GameEngine {
       /* ignore */
     }
     return mobile ? 'medium' : 'high';
+  }
+
+  private loadSavedAutoCruise(): boolean {
+    try {
+      const saved = localStorage.getItem(SETTINGS_AUTOCRUISE_KEY);
+      if (saved === '0' || saved === 'false') return false;
+      if (saved === '1' || saved === 'true') return true;
+    } catch {
+      /* ignore */
+    }
+    // Match v1: default ON across PC and mobile so kids only steer & trigger items.
+    return true;
+  }
+
+  private loadSavedSteerMode(): 'buttons' | 'joystick' {
+    try {
+      const saved = localStorage.getItem(SETTINGS_STEER_MODE_KEY);
+      if (saved === 'buttons' || saved === 'joystick') return saved;
+    } catch {
+      /* ignore */
+    }
+    return 'buttons';
   }
 
   private applyQualityPipeline(tier: QualityTier): void {
@@ -384,15 +517,19 @@ export class V2GameEngine {
     }
   }
 
-  async loadTrack(trackId: string): Promise<void> {
-    if (this.currentTrackId === trackId) return;
+  async loadTrack(trackId: string, layoutVariant = 'normal'): Promise<void> {
+    if (this.currentTrackId === trackId && this.currentLayoutVariant === layoutVariant) return;
     this.currentTrackId = trackId;
+    this.currentLayoutVariant = layoutVariant;
     if (this.trackGroup) {
       this.scene.remove(this.trackGroup);
       this.trackGroup = null;
     }
+    for (const geo of this.mirrorClonedGeos) geo.dispose();
+    this.mirrorClonedGeos = [];
 
     try {
+      const isMirror = layoutVariant === 'mirror';
       const entry = getCatalog().tracks.find((tr) => tr.id === trackId);
       const preset = resolveSkyPreset(entry?.skyPreset ?? 'sunny_day');
       this.currentSkyKey = preset.key;
@@ -414,6 +551,33 @@ export class V2GameEngine {
       trackMesh.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
+          if (isMirror && mesh.geometry) {
+            const cloned = mesh.geometry.clone();
+            const posAttr = cloned.getAttribute('position');
+            if (posAttr) {
+              for (let i = 0; i < posAttr.count; i += 1) posAttr.setX(i, -posAttr.getX(i));
+              posAttr.needsUpdate = true;
+            }
+            const normAttr = cloned.getAttribute('normal');
+            if (normAttr) {
+              for (let i = 0; i < normAttr.count; i += 1) normAttr.setX(i, -normAttr.getX(i));
+              normAttr.needsUpdate = true;
+            }
+            const idxAttr = cloned.getIndex();
+            if (idxAttr) {
+              for (let i = 0; i + 2 < idxAttr.count; i += 3) {
+                const b = idxAttr.getX(i + 1);
+                const c = idxAttr.getX(i + 2);
+                idxAttr.setX(i + 1, c);
+                idxAttr.setX(i + 2, b);
+              }
+              idxAttr.needsUpdate = true;
+            }
+            cloned.computeBoundingBox();
+            cloned.computeBoundingSphere();
+            mesh.geometry = cloned;
+            this.mirrorClonedGeos.push(cloned);
+          }
           mesh.receiveShadow = true;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           mats.forEach((m, idx) => {
@@ -462,8 +626,9 @@ export class V2GameEngine {
                 const p = it.pos ?? it.position ?? [0, 0, 0];
                 const q = it.rot ?? it.quat ?? it.quaternion ?? [0, 0, 0, 1];
                 const s = it.scale ?? [1, 1, 1];
-                dummy.position.set(p[0], p[1], p[2]);
-                dummy.quaternion.set(q[0], q[1], q[2], q[3]);
+                dummy.position.set(isMirror ? -p[0] : p[0], p[1], p[2]);
+                if (isMirror) dummy.quaternion.set(q[0], -q[1], -q[2], q[3]);
+                else dummy.quaternion.set(q[0], q[1], q[2], q[3]);
                 dummy.scale.set(
                   Array.isArray(s) ? s[0] : s,
                   Array.isArray(s) ? s[1] : s,
@@ -480,6 +645,7 @@ export class V2GameEngine {
       }
     } catch (err) {
       this.currentTrackId = '';
+      this.currentLayoutVariant = 'normal';
       console.warn('[V2GameEngine] failed to load track', trackId, err);
     }
   }
@@ -506,6 +672,7 @@ export class V2GameEngine {
       vehicleId,
       targetPos: new THREE.Vector3(),
       targetQuat: new THREE.Quaternion(),
+      leanAngle: 0,
     };
     this.racerVisuals.set(id, visual);
     this.scene.add(group);
@@ -544,6 +711,8 @@ export class V2GameEngine {
       const mecha = isMechaVehicle(vehicleId);
       visual.wheelFront = mecha ? null : (clone.getObjectByName('Wheel_Front') ?? null);
       visual.wheelRear = mecha ? null : (clone.getObjectByName('Wheel_Rear') ?? null);
+      const forkName = vAsset.manifest?.nodes?.forkHandlebar || 'Fork_Handlebar';
+      visual.forkHandlebar = mecha ? null : (clone.getObjectByName(forkName) ?? null);
       visual.wheelRadius = vAsset.manifest?.metrics?.wheelRadiusRear ?? 0.34;
 
       if (vAsset.gltf?.animations && vAsset.gltf.animations.length > 0) {
@@ -595,47 +764,169 @@ export class V2GameEngine {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (isTextEntryTarget(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;
     const code = e.code;
+    if (!GAME_KEY_CODES.has(code)) return;
+    if (isUiActivationTarget(e.target) && (code === 'Space' || code === 'Enter')) return;
+    e.preventDefault();
+
+    const wasDown = this.keys.has(code);
     this.keys.add(code);
-    if (code === 'Space' && roomSnapshot().phase === 'racing') {
+    if ((code === 'KeyA' || code === 'ArrowLeft') && !e.repeat) {
+      this.lastSteerKeyDir = -1;
+    } else if ((code === 'KeyD' || code === 'ArrowRight') && !e.repeat) {
+      this.lastSteerKeyDir = 1;
+    }
+
+    if ((code === 'Space' || code === 'KeyX' || code === 'KeyZ' || code === 'KeyL') && roomSnapshot().phase === 'racing' && !e.repeat) {
       this.touch.hopQueued = true;
-    } else if (code === 'Digit1' || code === 'KeyE') {
+    } else if ((code === 'Digit1' || code === 'KeyE') && !e.repeat && !wasDown) {
       this.pendingItemSlot = 0;
-    } else if (code === 'Digit2' || code === 'KeyQ') {
+    } else if ((code === 'Digit2' || code === 'KeyQ') && !e.repeat && !wasDown) {
       this.pendingItemSlot = 1;
-    } else if (code === 'KeyM') {
+    } else if (code === 'KeyM' && !e.repeat && !wasDown) {
       this.updateSettings({ bgmEnabled: !uiSettings().bgmEnabled });
+    } else if (code === 'KeyT' && !e.repeat && !wasDown) {
+      this.updateSettings({ autoCruise: !uiSettings().autoCruise });
+    }
+
+    if (roomSnapshot().phase === 'racing' && !e.repeat) {
+      this.flushInput(false);
     }
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
-    this.keys.delete(e.code);
+    const code = e.code;
+    if (!GAME_KEY_CODES.has(code)) return;
+    if (!isTextEntryTarget(e.target)) e.preventDefault();
+    this.keys.delete(code);
+    const leftHeld = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+    const rightHeld = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+    if (leftHeld && !rightHeld) this.lastSteerKeyDir = -1;
+    else if (rightHeld && !leftHeld) this.lastSteerKeyDir = 1;
+    else if (!leftHeld && !rightHeld) this.lastSteerKeyDir = 0;
+    if (roomSnapshot().phase === 'racing') {
+      this.flushInput(false);
+    }
   };
 
-  private readCombinedInput() {
+  private onWindowBlur = (): void => {
+    this.keys.clear();
+    this.lastSteerKeyDir = 0;
+    this.touch.steer = 0;
+    this.touch.brake = false;
+    this.touch.boost = false;
+    this.touch.hopQueued = false;
+    if (roomSnapshot().phase === 'racing') this.flushInput(true);
+  };
+
+  private onVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      this.onWindowBlur();
+    }
+  };
+
+  private pollGamepad(): void {
+    this.gamepadSteer = 0;
+    this.gamepadBoost = false;
+    this.gamepadBrake = false;
+    this.gamepadHop = false;
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      this.gamepadHopPrev = false;
+      this.gamepadItemPrev = false;
+      return;
+    }
+    let pad: Gamepad | null = null;
+    try {
+      const pads = navigator.getGamepads();
+      if (pads) {
+        for (const candidate of pads) {
+          if (candidate && candidate.connected !== false) {
+            pad = candidate;
+            break;
+          }
+        }
+      }
+    } catch {
+      pad = null;
+    }
+    if (!pad) {
+      this.gamepadHopPrev = false;
+      this.gamepadItemPrev = false;
+      return;
+    }
+    const rawAxis = pad.axes && typeof pad.axes[0] === 'number' ? pad.axes[0] : 0;
+    this.gamepadSteer = applyGamepadCurve(rawAxis);
+    const btns = pad.buttons ?? [];
+    const pressed = (idx: number) => {
+      const b = btns[idx];
+      return Boolean(b && (b.pressed || (typeof b.value === 'number' && b.value > 0.5)));
+    };
+    this.gamepadBoost = pressed(0) || (btns[7]?.value ?? 0) > 0.5;
+    this.gamepadBrake = pressed(1) || pressed(6);
+    const hopDown = pressed(3) || pressed(5);
+    this.gamepadHop = hopDown && !this.gamepadHopPrev;
+    this.gamepadHopPrev = hopDown;
+    const itemDown = pressed(2) || pressed(4);
+    if (itemDown && !this.gamepadItemPrev && roomSnapshot().phase === 'racing') {
+      this.pendingItemSlot = hudTelemetry().heldItem ? 0 : 1;
+    }
+    this.gamepadItemPrev = itemDown;
+  }
+
+  private computeLiveSteer(): number {
+    if (this.touch.steer !== 0) return Math.max(-1, Math.min(1, this.touch.steer));
+    if (this.gamepadSteer !== 0) return this.gamepadSteer;
+    const leftKey = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+    const rightKey = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+    // SOCD last-key-wins so tapping D while A is still releasing snaps right immediately.
+    if (leftKey && rightKey) return this.lastSteerKeyDir;
+    return (rightKey ? 1 : 0) - (leftKey ? 1 : 0);
+  }
+
+  private readCombinedInput(consumeEdges = true) {
     const auto = uiSettings().autoCruise;
     const accelKey = this.keys.has('KeyW') || this.keys.has('ArrowUp');
     const brakeKey = this.keys.has('KeyS') || this.keys.has('ArrowDown');
-    const leftKey = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
-    const rightKey = this.keys.has('KeyD') || this.keys.has('ArrowRight');
-    const boostKey = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('KeyJ') || this.keys.has('KeyK');
+    const boostKey =
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.keys.has('Shift') ||
+      this.keys.has('KeyJ') ||
+      this.keys.has('KeyK');
 
-    const throttle = auto && !brakeKey ? 1 : accelKey ? 1 : 0;
-    const brake = brakeKey || this.touch.brake ? 1 : 0;
-    const steer = leftKey ? -1 : rightKey ? 1 : this.touch.steer;
-    const boost = boostKey || this.touch.boost;
-    const hop = this.touch.hopQueued;
-    this.touch.hopQueued = false;
+    const throttle = auto && !brakeKey && !this.touch.brake && !this.gamepadBrake ? 1 : accelKey ? 1 : 0;
+    const brake = brakeKey || this.touch.brake || this.gamepadBrake ? 1 : 0;
+    const steer = this.computeLiveSteer();
+    const boost = boostKey || this.touch.boost || this.gamepadBoost;
+    const hop = this.touch.hopQueued || this.gamepadHop;
     const useItemSlot = this.pendingItemSlot;
-    this.pendingItemSlot = undefined;
+    if (consumeEdges) {
+      this.touch.hopQueued = false;
+      this.gamepadHop = false;
+      this.pendingItemSlot = undefined;
+    }
     return { throttle, brake, steer, boost, hop, useItemSlot };
+  }
+
+  private flushInput(force: boolean): void {
+    const inp = this.readCombinedInput(false);
+    const key = `${inp.throttle}|${inp.brake}|${inp.steer.toFixed(2)}|${inp.boost ? 1 : 0}|${inp.hop ? 1 : 0}|${inp.useItemSlot ?? ''}`;
+    if (force || key !== this.lastSentInputKey) {
+      const consumed = this.readCombinedInput(true);
+      this.lastSentInputKey = `${consumed.throttle}|${consumed.brake}|${consumed.steer.toFixed(2)}|${consumed.boost ? 1 : 0}|0|`;
+      this.inputAccum = 0;
+      this.net.sendInput(consumed);
+    }
   }
 
   private loop = (nowMs: number): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    const rawDt = Math.max(0.001, (nowMs - this.lastFrameMs) / 1000);
+    const dt = Math.min(0.05, rawDt);
+    const camDt = Math.min(0.25, rawDt);
     this.lastFrameMs = nowMs;
 
     this.fpsFrames += 1;
@@ -656,13 +947,23 @@ export class V2GameEngine {
     }
 
     const snap = roomSnapshot();
+    this.pollGamepad();
+    const liveSteer = snap.phase === 'racing' ? this.computeLiveSteer() : 0;
+    const reversing =
+      liveSteer !== 0 && this.visualSteer !== 0 && Math.sign(liveSteer) !== Math.sign(this.visualSteer);
+    const steerRate =
+      liveSteer === 0
+        ? STEER_RETURN_RATE_PER_SEC
+        : reversing
+          ? STEER_COUNTER_RATE_PER_SEC
+          : STEER_TURN_RATE_PER_SEC;
+    const maxStep = steerRate * dt;
+    const steerDiff = liveSteer - this.visualSteer;
+    this.visualSteer += Math.abs(steerDiff) <= maxStep ? steerDiff : Math.sign(steerDiff) * maxStep;
+
     if (snap.phase === 'racing') {
       this.inputAccum += dt;
-      if (this.inputAccum >= 1 / 30) {
-        this.inputAccum = 0;
-        const inp = this.readCombinedInput();
-        this.net.sendInput(inp);
-      }
+      this.flushInput(this.inputAccum >= 1 / 30);
     }
 
     // Sync interpolated 3D rigid-body racer poses
@@ -685,7 +986,20 @@ export class V2GameEngine {
       if (vis) {
         // Offset visually so tires sit cleanly flush atop asphalt with zero Z-clipping
         vis.group.position.set(pose.x, pose.y - 0.48 - pose.suspensionComp * 0.1, pose.z);
-        vis.group.quaternion.set(pose.qx, pose.qy, pose.qz, pose.qw);
+        // Instant frame-0 visual feedback: local bike leans and turns its fork immediately on keypress.
+        const steerForVis = pose.id === myId ? this.visualSteer : pose.steer;
+        const speedFactor = Math.min(1.2, Math.max(0, pose.speed / 16));
+        const leanTarget = pose.spinning
+          ? 0
+          : Math.max(-LEAN_MAX_RAD, Math.min(LEAN_MAX_RAD, steerForVis * speedFactor * LEAN_BASE_RAD)) *
+            (pose.grounded ? 1 : 0.45);
+        vis.leanAngle += (leanTarget - vis.leanAngle) * Math.min(1, dt * 18);
+        this.tmpQuat.set(pose.qx, pose.qy, pose.qz, pose.qw);
+        this.tmpLeanQuat.setFromAxisAngle(this.tmpZAxis, vis.leanAngle);
+        vis.group.quaternion.copy(this.tmpQuat).multiply(this.tmpLeanQuat);
+        if (vis.forkHandlebar) {
+          vis.forkHandlebar.rotation.y = -steerForVis * MAX_FORK_ANGLE;
+        }
         vis.group.visible = true;
 
         // Spin wheels and drive rider animation clip
@@ -736,23 +1050,136 @@ export class V2GameEngine {
 
     this.syncDynamicPickups(nowMs);
 
-    // Camera rig
+    // Track-relative v1 arcade chase rig:
+    //  - zero longitudinal lag (no world-space rubber-band behind the bike)
+    //  - lateral offset lags gently so the bike darts visibly across the frame on turn-in
+    //  - lookAt anchors to the smoothed track-relative anchor (zero whip-pan parallax)
+    //  - fast yaw follow (exp(-10*dt)) + subtle camRoll/camLookBias + boost FOV kick (+12°)
+    const rig = resolveCameraRig(this.camera.aspect);
     if (focusPose && (snap.phase === 'racing' || snap.phase === 'countdown')) {
+      const targetFov = resolveCameraFov(this.camera.aspect, focusPose.boosting);
+      const nextFov = this.camera.fov + (targetFov - this.camera.fov) * Math.min(1, dt * 8);
+      if (Math.abs(nextFov - this.camera.fov) > 0.02) {
+        this.camera.fov = nextFov;
+        this.camera.updateProjectionMatrix();
+      }
+
       const q = new THREE.Quaternion(focusPose.qx, focusPose.qy, focusPose.qz, focusPose.qw);
       const fwdRaw = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
       fwdRaw.y = 0;
-      const fwd = fwdRaw.lengthSq() > 1e-4 ? fwdRaw.normalize() : new THREE.Vector3(0, 0, 1);
-      const portrait = this.camera.aspect < 0.9;
-      const dist = portrait ? 9.5 : 6.4;
-      const height = portrait ? 4.2 : 2.35;
-      const rear = this.keys.has('KeyC') || this.keys.has('KeyB') ? -1 : 1;
-      const desired = new THREE.Vector3(
-        focusPose.x - fwd.x * dist * rear,
-        focusPose.y + height,
-        focusPose.z - fwd.z * dist * rear,
+      const bodyFwd = fwdRaw.lengthSq() > 1e-4 ? fwdRaw.normalize() : new THREE.Vector3(0, 0, 1);
+      const focusChanged = focusPose.id !== this.camFocusId;
+      if (focusChanged) {
+        this.camFocusId = focusPose.id;
+        this.camYaw = Number.NaN;
+        this.camTrackHint.idx = -1;
+      }
+      const bodyYaw = Math.atan2(bodyFwd.x, bodyFwd.z);
+      let tf: ReturnType<typeof trackFrameAtPoint> = null;
+      try {
+        tf = snap.trackId
+          ? trackFrameAtPoint(getTrackMeta(snap.trackId), snap.layoutVariant, focusPose.x, focusPose.z, this.camTrackHint)
+          : null;
+      } catch {
+        tf = null;
+      }
+      const roadYaw = tf?.yaw ?? null;
+      const useTrackRig = tf !== null && Math.abs(wrapAngle(tf.yaw - bodyYaw)) <= 1.2;
+      this.camYaw = smoothAngle(
+        this.camYaw,
+        resolveChaseYaw(bodyYaw, roadYaw),
+        focusChanged ? 1 : 1 - Math.exp(-10 * camDt),
       );
-      this.camera.position.lerp(desired, Math.min(1, dt * 8));
-      this.camera.lookAt(focusPose.x + fwd.x * 5 * rear, focusPose.y + 0.85, focusPose.z + fwd.z * 5 * rear);
+      const fwd = new THREE.Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+      const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+      const rear = this.keys.has('KeyC') || this.keys.has('KeyB') ? -1 : 1;
+      const steerCam = focusPose.id === myId ? this.visualSteer : focusPose.steer;
+
+      if (focusChanged) {
+        this.camLateral = tf?.d ?? 0;
+        this.camHeight = focusPose.y;
+        this.camBoostOffset = focusPose.boosting ? 0.52 : 0;
+        this.camRoll = 0;
+        this.camLookBias = 0;
+        this.camLandingDip = 0;
+        this.camLandingVel = 0;
+        this.camShake = 0;
+        this.prevFocusGrounded = focusPose.grounded;
+        this.prevFocusBoost = focusPose.boosting;
+        this.prevFocusSpinning = focusPose.spinning;
+      } else {
+        if (!this.prevFocusGrounded && focusPose.grounded) {
+          this.camLandingVel = -1.45;
+          this.camShake = Math.max(this.camShake, 0.07);
+        }
+        if (!this.prevFocusBoost && focusPose.boosting) {
+          this.camShake = Math.max(this.camShake, 0.08);
+        }
+        if (!this.prevFocusSpinning && focusPose.spinning) {
+          this.camShake = Math.max(this.camShake, 0.25);
+        }
+        this.prevFocusGrounded = focusPose.grounded;
+        this.prevFocusBoost = focusPose.boosting;
+        this.prevFocusSpinning = focusPose.spinning;
+
+        if (tf) {
+          this.camLateral += (tf.d - this.camLateral) * (1 - Math.exp(-9 * camDt));
+          this.camLateral = Math.max(
+            tf.d - MAX_CAM_LAT_LAG,
+            Math.min(tf.d + MAX_CAM_LAT_LAG, this.camLateral),
+          );
+        }
+        this.camHeight += (focusPose.y - this.camHeight) * (1 - Math.exp(-10 * camDt));
+        this.camBoostOffset += ((focusPose.boosting ? 0.52 : 0) - this.camBoostOffset) * (1 - Math.exp(-6 * dt));
+        const speedFactor = Math.min(1.15, Math.max(0, focusPose.speed / 16));
+        const targetRoll = rear > 0 ? steerCam * speedFactor * 0.032 : 0;
+        this.camRoll += (targetRoll - this.camRoll) * (1 - Math.exp(-10 * dt));
+        const targetBias = rear > 0 ? steerCam * 0.36 : 0;
+        this.camLookBias += (targetBias - this.camLookBias) * (1 - Math.exp(-9 * dt));
+        const springForce = -110 * this.camLandingDip - 16 * this.camLandingVel;
+        this.camLandingVel += springForce * dt;
+        this.camLandingDip += this.camLandingVel * dt;
+        this.camShake = Math.max(0, this.camShake - dt * 1.2);
+      }
+
+      const backDist = (rear > 0 ? rig.chaseBack : rig.lookBackAhead) + this.camBoostOffset;
+      const upDist = (rear > 0 ? rig.chaseUp : rig.lookBackUp) + this.camLandingDip;
+      const shakeAmt = this.camShake * 0.4;
+      const shakeX = shakeAmt > 0.001 ? Math.sin(nowMs * 0.0673) * shakeAmt : 0;
+      const shakeY = shakeAmt > 0.001 ? Math.cos(nowMs * 0.0837) * shakeAmt * 0.65 : 0;
+
+      if (useTrackRig && tf && rear > 0) {
+        // Continuous longitudinal projection onto the track tangent: zero 2 m sample stepping.
+        const along = (focusPose.x - tf.pos[0]) * tf.tangent[0] + (focusPose.z - tf.pos[2]) * tf.tangent[2];
+        const anchorX = tf.pos[0] + tf.tangent[0] * along + tf.right[0] * this.camLateral;
+        const anchorZ = tf.pos[2] + tf.tangent[2] * along + tf.right[2] * this.camLateral;
+        const anchorY = this.camHeight;
+        this.camera.position.set(
+          anchorX - fwd.x * backDist + right.x * shakeX,
+          anchorY + upDist + shakeY,
+          anchorZ - fwd.z * backDist + right.z * shakeX,
+        );
+        this.camera.up.set(0, 1, 0).addScaledVector(right, this.camRoll).normalize();
+        this.camera.lookAt(
+          anchorX + fwd.x * rig.lookAhead + right.x * this.camLookBias,
+          anchorY + rig.lookUp,
+          anchorZ + fwd.z * rig.lookAhead + right.z * this.camLookBias,
+        );
+      } else {
+        const desired = new THREE.Vector3(
+          focusPose.x - fwd.x * backDist * rear,
+          focusPose.y + upDist,
+          focusPose.z - fwd.z * backDist * rear,
+        );
+        if (focusChanged) this.camera.position.copy(desired);
+        else this.camera.position.lerp(desired, 1 - Math.exp(-14 * dt));
+        this.camera.up.set(0, 1, 0);
+        this.camera.lookAt(
+          focusPose.x + fwd.x * (rear > 0 ? rig.lookAhead : rig.lookBackTargetBack) * rear,
+          focusPose.y + (rear > 0 ? rig.lookUp : rig.lookBackTargetUp),
+          focusPose.z + fwd.z * (rear > 0 ? rig.lookAhead : rig.lookBackTargetBack) * rear,
+        );
+      }
 
       this.audio.updateListener(
         { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
@@ -761,6 +1188,12 @@ export class V2GameEngine {
       this.audio.updateEngine(focusPose.speed / 24, focusPose.boosting, focusPose.drafting);
     } else {
       // Gentle scenic orbit camera for join / lobby / podium
+      if (Math.abs(this.camera.fov - rig.baseFov) > 0.05) {
+        this.camera.fov = rig.baseFov;
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.up.set(0, 1, 0);
+      this.camFocusId = '';
       this.orbitAngle += dt * 0.14;
       this.camera.position.set(Math.cos(this.orbitAngle) * 140, 48, Math.sin(this.orbitAngle) * 140);
       this.camera.lookAt(0, 4, 0);
@@ -890,6 +1323,20 @@ export class V2GameEngine {
       }
       this.applyQualityPipeline(patch.quality);
     }
+    if (typeof patch.autoCruise === 'boolean') {
+      try {
+        localStorage.setItem(SETTINGS_AUTOCRUISE_KEY, patch.autoCruise ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+    }
+    if (patch.mobileSteerMode) {
+      try {
+        localStorage.setItem(SETTINGS_STEER_MODE_KEY, patch.mobileSteerMode);
+      } catch {
+        /* ignore */
+      }
+    }
     this.audio.setVolume(next.masterVolume, next.soundEnabled);
     this.bgm.setEnabled(next.bgmEnabled);
     this.bgm.setVolume(next.bgmVolume);
@@ -905,16 +1352,20 @@ export class V2GameEngine {
   }
 
   setTouchSteer(v: number): void {
-    this.touch.steer = v;
+    this.touch.steer = Math.max(-1, Math.min(1, Number.isFinite(v) ? v : 0));
+    if (roomSnapshot().phase === 'racing') this.flushInput(false);
   }
   setTouchBrake(v: boolean): void {
     this.touch.brake = v;
+    if (roomSnapshot().phase === 'racing') this.flushInput(false);
   }
   setTouchBoost(v: boolean): void {
     this.touch.boost = v;
+    if (roomSnapshot().phase === 'racing') this.flushInput(false);
   }
   triggerTouchHop(): void {
     this.touch.hopQueued = true;
+    if (roomSnapshot().phase === 'racing') this.flushInput(false);
   }
 
   getActions() {
@@ -961,6 +1412,10 @@ export class V2GameEngine {
     this.resizeObserver?.disconnect();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    for (const geo of this.mirrorClonedGeos) geo.dispose();
+    this.mirrorClonedGeos = [];
     this.net.leave();
     this.csm?.dispose();
     this.postFx?.dispose();

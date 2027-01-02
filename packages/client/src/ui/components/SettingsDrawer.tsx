@@ -1,13 +1,7 @@
 import { createMemo, Show } from 'solid-js';
 import { BGM_TRACK_MODES } from '../../audio/BgmPlayer';
-import { LOCALE_LABELS, SUPPORTED_LOCALES, type Locale } from '../../i18n';
-import {
-  changeLocale,
-  tr,
-  trBgm,
-  trQuality,
-  trRendererBackend,
-} from '../../i18n/reactive';
+import { LOCALE_LABELS, type Locale, SUPPORTED_LOCALES } from '../../i18n';
+import { changeLocale, tr, trBgm, trQuality, trRendererBackend } from '../../i18n/reactive';
 import {
   activeLocale,
   pushToast,
@@ -35,6 +29,10 @@ export function SettingsDrawer(props: {
     { value: 'webgpu', label: trRendererBackend('webgpu') },
   ]);
   const bgmOpts = createMemo(() => BGM_TRACK_MODES.map((m) => ({ value: m, label: trBgm(m) })));
+  const steerModeOpts = createMemo(() => [
+    { value: 'buttons', label: tr('settings.steerButtons') },
+    { value: 'joystick', label: tr('settings.steerJoystick') },
+  ]);
   const localeOpts = SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }));
 
   return (
@@ -88,6 +86,13 @@ export function SettingsDrawer(props: {
             label={tr('settings.autoCruise')}
             checked={uiSettings().autoCruise}
             onChange={(autoCruise) => props.onUpdate({ autoCruise })}
+          />
+          <CustomSelect
+            id="settings-steer-mode"
+            label={tr('settings.steerMode')}
+            value={uiSettings().mobileSteerMode}
+            options={steerModeOpts()}
+            onChange={(mode) => props.onUpdate({ mobileSteerMode: mode as StoreSettings['mobileSteerMode'] })}
           />
           <CandyToggle
             label={tr('settings.sound')}

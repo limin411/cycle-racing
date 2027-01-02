@@ -678,7 +678,11 @@ export class RaceRoom extends Room<{ state: RaceRoomStateV2 }> {
       const len = Math.hypot(dx, dz) || 1;
       const sideDot = (dx / len) * rx + (dz / len) * rz;
       const fwdDot = (dx / len) * nfx + (dz / len) * nfz;
-      const steer = Math.max(-1, Math.min(1, sideDot * 2.4 + (fwdDot < 0 ? 0.8 : 0)));
+      // Lane steering (v1 feel): heading follows the track automatically, so AI
+      // only picks a lane; fall back to the pursuit heuristic without a spline.
+      const laneSteer = this.world.aiLaneSteer(r);
+      const steer =
+        laneSteer ?? Math.max(-1, Math.min(1, sideDot * 2.4 + (fwdDot < 0 ? 0.8 : 0)));
 
       this.world.setInput(r.id, {
         seq: 0,

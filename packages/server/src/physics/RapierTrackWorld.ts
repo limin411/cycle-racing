@@ -20,10 +20,29 @@ import {
   GROUPS_WORLD_STATIC,
   getRapierVehicleTuning,
   getTrackMeta,
+  LANE_AIR_RESPONSE_MULT,
+  LANE_EDGE_RETURN_SPEED,
+  LANE_EDGE_SOFT_ZONE,
+  LANE_HEADING_GAIN,
+  LANE_HOLD_GAIN,
+  LANE_HOLD_LEAD_SEC,
+  LANE_HOLD_MAX_SPEED,
+  LANE_HOLD_RESPONSE_MULT,
+  LANE_LAT_RESPONSE,
+  LANE_MAX_LAT_SPEED,
+  LANE_MAX_SLIP_RAD,
+  LANE_MAX_YAW_CORRECTION,
+  LANE_REVERSE_RESPONSE_BASE,
+  LANE_REVERSE_RESPONSE_GAIN,
+  LANE_SLIP_REF_SPEED,
+  LANE_STEER_DEADZONE,
+  LANE_YAW_RESPONSE,
   type LayoutVariant,
   type MutatorId,
+  RAMP_LAUNCH_VY,
   RAPIER_DEFAULT_GRAVITY,
   RAPIER_FIXED_DT,
+  RAPIER_LAUNCH_GRACE_SEC,
   rollItem,
   rollItemForTrack,
   rollMechaItem,
@@ -36,6 +55,10 @@ import {
 import RAPIER from '@dimforge/rapier3d-compat';
 
 let rapierInitPromise: Promise<void> | null = null;
+
+/** Racer hull: rounded-edge radius and upward offset above the body origin (m). */
+const RACER_HULL_BORDER = 0.12;
+const RACER_HULL_LIFT = 0.2;
 
 export function ensureRapierInitialized(): Promise<void> {
   if (!rapierInitPromise) {
@@ -110,6 +133,42 @@ export interface SimRacerBody {
   airTimeSec: number;
   lastSafePos: Vec3;
   lastSafeYaw: number;
+  /** Cached nearest track sample index (-1 = unknown, forces a full scan). */
+  trackIdx: number;
+  /** Lateral lane offset held while steering is released (NaN = recapture). */
+  laneD: number;
+  /** Whether the racer was actively steering on the previous step (for release lead). */
+  wasLaneSteering: boolean;
+  /** Remaining launch ghosting time (s) so packed riders can steer off the grid cleanly. */
+  launchGraceTimer: number;
+  /** Latest signed lateral offset from the track centerline (m, + = right). */
+  laneOffset: number;
+  /** Whether any suspension ray was riding a jump ramp last step. */
+  onRamp: boolean;
+}
+
+/** Track-relative frame nearest to a racer (flat XZ, travel-direction aware). */
+export interface TrackFrameNear {
+  idx: number;
+  pos: Vec3;
+  /** Unit travel direction along the track (XZ). */
+  fwd: Vec3;
+  /** Unit screen-right direction (fwd x up = (-fz, 0, fx)). */
+  right: Vec3;
+  /** Heading of `fwd` as atan2(x, z). */
+  yaw: number;
+  /** Track heading change per metre travelled (rad/m). */
+  yawPerM: number;
+  /** Distance from centerline to the outer shoulder edge (m). */
+  halfWall: number;
+}
+
+function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+function clampNum(v: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, v));
 }
 
 export interface SimHazard {
@@ -214,6 +273,7 @@ export class RapierTrackWorld {
   readonly events: PhysicsEvent[] = [];
 
   private readonly colliderSurfaceMap = new Map<number, SurfaceTag>();
+  private readonly rampColliderHandles = new Set<number>();
   private readonly checkpoints: CheckpointVolume[];
   private readonly laps: number;
   private readonly fairStats: boolean;
@@ -276,12 +336,19 @@ export class RapierTrackWorld {
           }
         }
         try {
-          const desc = RAPIER.ColliderDesc.trimesh(verts, indices)
+          // Boost pads and jump ramps are thin single-sided decal/slope meshes: if the
+          // racer box physically collides with their edges it gets flipped (pads) or
+          // walled (ramp back/side edges). Make them sensors so only the suspension
+          // rays see them (boost detection + ramp ride/launch handled in stepRacer).
+          const passThrough = m.surfaceTag === 'boost_pad' || m.surfaceTag === 'ramp';
+          const desc = RAPIER.ColliderDesc.trimesh(verts, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
             .setFriction(SURFACE_PHYSICS[m.surfaceTag]?.grip ?? 0.9)
             .setRestitution(SURFACE_PHYSICS[m.surfaceTag]?.bounciness ?? 0.02)
+            .setSensor(passThrough)
             .setCollisionGroups(GROUPS_WORLD_STATIC);
           const col = this.world.createCollider(desc);
           this.colliderSurfaceMap.set(col.handle, m.surfaceTag);
+          if (m.surfaceTag === 'ramp') this.rampColliderHandles.add(col.handle);
           builtTris += indices.length / 3;
         } catch {
           // Ignore degenerate triangles in exported mesh
@@ -395,15 +462,28 @@ export class RapierTrackWorld {
       .setGravityScale(tuning.gravityScale)
       .setCcdEnabled(true);
     const body = this.world.createRigidBody(bodyDesc);
-    const colDesc = RAPIER.ColliderDesc.cuboid(
-      tuning.halfExtents[0],
-      tuning.halfExtents[1],
-      tuning.halfExtents[2],
-    )
-      .setMass(tuning.massKg)
+    // Rounded hull raised a little above the body origin: the box bottom used to
+    // ride only ~0.14 m above the road, so crests/kerbs caught its sharp edges and
+    // flipped riders. Mass properties stay centred on the body origin so the
+    // suspension/self-righting balance is unchanged.
+    const [hx, hy, hz] = tuning.halfExtents;
+    const border = Math.min(RACER_HULL_BORDER, hx * 0.5, hy * 0.5);
+    const m = tuning.massKg;
+    const colDesc = RAPIER.ColliderDesc.roundCuboid(hx - border, hy - border, hz - border, border)
+      .setTranslation(0, RACER_HULL_LIFT, 0)
+      .setMassProperties(
+        m,
+        { x: 0, y: -RACER_HULL_LIFT, z: 0 },
+        {
+          x: (m / 3) * (hy * hy + hz * hz),
+          y: (m / 3) * (hx * hx + hz * hz),
+          z: (m / 3) * (hx * hx + hy * hy),
+        },
+        { x: 0, y: 0, z: 0, w: 1 },
+      )
       .setFriction(0.18)
       .setRestitution(0.12)
-      .setCollisionGroups(GROUPS_RACER_NORMAL);
+      .setCollisionGroups(GROUPS_RACER_GHOST);
     const collider = this.world.createCollider(colDesc, body);
 
     const racer: SimRacerBody = {
@@ -449,6 +529,12 @@ export class RapierTrackWorld {
       airTimeSec: 0,
       lastSafePos: { ...spawnPos },
       lastSafeYaw: frame.yaw,
+      trackIdx: -1,
+      laneD: Number.NaN,
+      wasLaneSteering: false,
+      launchGraceTimer: RAPIER_LAUNCH_GRACE_SEC,
+      laneOffset: 0,
+      onRamp: false,
     };
     this.racers.set(id, racer);
     return racer;
@@ -670,7 +756,12 @@ export class RapierTrackWorld {
     r.empBlockTimer = Math.max(0, r.empBlockTimer - dt);
     if (r.ghostTimer > 0) {
       r.ghostTimer = Math.max(0, r.ghostTimer - dt);
-      if (r.ghostTimer === 0) r.collider.setCollisionGroups(GROUPS_RACER_NORMAL);
+    }
+    if (racing && r.launchGraceTimer > 0) {
+      r.launchGraceTimer = Math.max(0, r.launchGraceTimer - dt);
+    }
+    if (r.ghostTimer === 0 && r.launchGraceTimer === 0) {
+      r.collider.setCollisionGroups(GROUPS_RACER_NORMAL);
     }
 
     // Local frame basis
@@ -690,6 +781,33 @@ export class RapierTrackWorld {
     let sumComp = 0;
     let groundNormal: Vec3 = { x: 0, y: 1, z: 0 };
     let detectedSurface: SurfaceTag = 'asphalt';
+    let rampHits = 0;
+    let rampNormal: Vec3 | null = null;
+
+    // Decide ramp riding from the body centre: clipping a ramp's side edge with one
+    // wheel pair must not lever the bike into a roll, and a ramp approached from
+    // its tall back side (reverse layout / wrong way) is ignored entirely.
+    let centerOnRamp = false;
+    if (this.rampColliderHandles.size > 0) {
+      const cHit = this.world.castRayAndGetNormal(
+        new RAPIER.Ray(pos, { x: -up.x, y: -up.y, z: -up.z }),
+        maxRayDist,
+        true,
+        undefined,
+        GROUPS_RACER_NORMAL,
+        r.collider,
+        undefined,
+        (c) => this.rampColliderHandles.has(c.handle),
+      );
+      if (cHit) {
+        const moving = Math.abs(linVel.x) + Math.abs(linVel.z) > 1;
+        const travelX = moving ? linVel.x : fwd.x;
+        const travelZ = moving ? linVel.z : fwd.z;
+        const tLen = Math.hypot(travelX, travelZ) || 1;
+        const descending = (cHit.normal.x * travelX + cHit.normal.z * travelZ) / tLen > 0.02;
+        centerOnRamp = !descending || r.onRamp;
+      }
+    }
 
     for (const off of offsets) {
       const origin = {
@@ -698,7 +816,7 @@ export class RapierTrackWorld {
         z: pos.z + right.z * off.x + fwd.z * off.z,
       };
       const ray = new RAPIER.Ray(origin, { x: -up.x, y: -up.y, z: -up.z });
-      const hit = this.world.castRayAndGetNormal(
+      let hit = this.world.castRayAndGetNormal(
         ray,
         maxRayDist,
         true,
@@ -706,6 +824,23 @@ export class RapierTrackWorld {
         GROUPS_RACER_NORMAL,
         r.collider,
       );
+      if (hit && this.rampColliderHandles.has(hit.collider.handle)) {
+        if (centerOnRamp) {
+          rampHits += 1;
+          rampNormal = hit.normal;
+        } else {
+          hit = this.world.castRayAndGetNormal(
+            ray,
+            maxRayDist,
+            true,
+            undefined,
+            GROUPS_RACER_NORMAL,
+            r.collider,
+            undefined,
+            (c) => !this.rampColliderHandles.has(c.handle),
+          );
+        }
+      }
       if (hit) {
         hits += 1;
         const dist = hit.timeOfImpact;
@@ -729,6 +864,27 @@ export class RapierTrackWorld {
 
     r.grounded = hits > 0;
     r.compression = hits > 0 ? sumComp / hits : 0;
+    // Ramp launch (v1 parity): leaving the ramp lip while riding forwards pops the
+    // rider into a consistent arc instead of relying on suspension spring chaos.
+    const onRampNow = rampHits > 0;
+    // Ride the (pass-through) ramp slope like a solid surface: suspension springs
+    // alone cannot climb a 1 m ramp at racing speed, so enforce the slope's climb rate.
+    if (onRampNow && rampNormal && rampNormal.y > 0.3) {
+      const horiz = Math.hypot(linVel.x, linVel.z);
+      if (horiz > 1) {
+        const rise = -(rampNormal.x * linVel.x + rampNormal.z * linVel.z) / rampNormal.y;
+        const lv = r.body.linvel();
+        if (rise > lv.y) r.body.setLinvel({ x: lv.x, y: rise, z: lv.z }, true);
+      }
+    }
+    if (r.onRamp && !onRampNow) {
+      const fwdFlat = linVel.x * fwd.x + linVel.z * fwd.z;
+      const lv = r.body.linvel();
+      if (fwdFlat > 4 && lv.y < RAMP_LAUNCH_VY) {
+        r.body.setLinvel({ x: lv.x, y: RAMP_LAUNCH_VY, z: lv.z }, true);
+      }
+    }
+    r.onRamp = onRampNow;
     if (r.grounded) {
       r.surfaceTag = this.mutators.has('all_ice') ? 'ice' : detectedSurface;
       if (up.y > 0.72) {
@@ -751,7 +907,11 @@ export class RapierTrackWorld {
       const axisErr = vecCross(up, nTarget);
       const tx = axisErr.x * tuning.uprightKp - angVel.x * tuning.uprightKd;
       const tz = axisErr.z * tuning.uprightKp - angVel.z * tuning.uprightKd;
-      r.body.applyTorqueImpulse({ x: tx * mass * 0.04 * dt, y: 0, z: tz * mass * 0.04 * dt }, true);
+      // Stronger self-righting while airborne (ramp jumps / hops) and an anti-tip
+      // assist once leaning past ~45° (pack pile-ups), unless knocked flying.
+      const tipAssist = up.y < 0.7 ? 6 : r.grounded ? 1 : 4;
+      const uprightScale = mass * 0.04 * tipAssist * dt;
+      r.body.applyTorqueImpulse({ x: tx * uprightScale, y: 0, z: tz * uprightScale }, true);
     }
 
     // Respawn if fell off edge / below killY / dropped far below last safe elevation / stuck
@@ -824,32 +984,41 @@ export class RapierTrackWorld {
     const fwdSpeed = linVel.x * fx + linVel.z * fz;
     const latSpeed = linVel.x * rx + linVel.z * rz;
 
-    if (r.grounded && r.spinTimer <= 0) {
-      let driveAccel = 0;
-      if (inp.throttle > 0 && fwdSpeed < topSpeed) {
-        driveAccel += inp.throttle * tuning.accel * (r.boosting ? 1.65 : 1.0);
-      } else if (inp.throttle === 0 && r.boosting && fwdSpeed < topSpeed) {
-        driveAccel += tuning.accel * 1.4;
+    if (r.spinTimer <= 0) {
+      if (r.grounded) {
+        let driveAccel = 0;
+        if (inp.throttle > 0 && fwdSpeed < topSpeed) {
+          driveAccel += inp.throttle * tuning.accel * (r.boosting ? 1.65 : 1.0);
+        } else if (inp.throttle === 0 && r.boosting && fwdSpeed < topSpeed) {
+          driveAccel += tuning.accel * 1.4;
+        }
+        if (inp.brake > 0) {
+          driveAccel -= inp.brake * (fwdSpeed > 0.5 ? tuning.brakeDecel : tuning.accel * 0.65);
+        }
+        const conveyor = surfSpec.conveyorSpeed ?? 0;
+        if (conveyor !== 0) {
+          driveAccel += (conveyor - fwdSpeed) * 2.4;
+        }
+        r.body.applyImpulse({ x: fx * driveAccel * mass * dt, y: 0, z: fz * driveAccel * mass * dt }, true);
       }
-      if (inp.brake > 0) {
-        driveAccel -= inp.brake * (fwdSpeed > 0.5 ? tuning.brakeDecel : tuning.accel * 0.65);
-      }
-      const conveyor = surfSpec.conveyorSpeed ?? 0;
-      if (conveyor !== 0) {
-        driveAccel += (conveyor - fwdSpeed) * 2.4;
-      }
-      r.body.applyImpulse({ x: fx * driveAccel * mass * dt, y: 0, z: fz * driveAccel * mass * dt }, true);
 
-      // Lateral grip removes side-slip (ice drifts, asphalt grips!)
-      const latKill = -latSpeed * tuning.lateralGrip * surfSpec.grip * dt;
-      r.body.applyImpulse({ x: rx * latKill * mass, y: 0, z: rz * latKill * mass }, true);
-
-      // Yaw steering torque proportional to forward motion
-      const steerDir = fwdSpeed < -0.5 ? -inp.steer : inp.steer;
-      const steerGain = Math.min(1, 0.45 + Math.abs(fwdSpeed) / 10);
-      const targetYawRate = -steerDir * tuning.steerRateRad * steerGain;
-      const yawErr = targetYawRate - angVel.y;
-      r.body.applyTorqueImpulse({ x: 0, y: yawErr * mass * 1.2 * dt, z: 0 }, true);
+      // Let track-relative lane steering own lateral velocity exclusively so body-right
+      // `latKill` never fights initial turn-in or stacks violently on counter-steer.
+      const laneSteered = this.applyLaneSteering(
+        r,
+        pos,
+        fx,
+        fz,
+        fwdSpeed,
+        dt,
+        tuning.steerRateRad,
+        surfSpec.grip,
+        r.grounded,
+      );
+      if (!laneSteered && r.grounded) {
+        const latKill = -latSpeed * tuning.lateralGrip * surfSpec.grip * dt;
+        r.body.applyImpulse({ x: rx * latKill * mass, y: 0, z: rz * latKill * mass }, true);
+      }
     }
 
     r.maxSpeedKmh = Math.max(r.maxSpeedKmh, Math.hypot(linVel.x, linVel.z) * 3.6);
@@ -866,6 +1035,190 @@ export class RapierTrackWorld {
               : 'sit';
   }
 
+  /**
+   * Nearest track sample to `p`, using the racer's cached index for an O(window)
+   * local search and falling back to a full scan when lost (spawn/respawn/shortcut).
+   */
+  trackFrameNear(r: SimRacerBody, p: Vec3): TrackFrameNear | null {
+    const samples = this.meta.samples;
+    const n = samples?.length ?? 0;
+    if (n < 8) return null;
+    const mirror = this.layoutVariant === 'mirror' ? -1 : 1;
+    const dir = this.layoutVariant === 'reverse' ? -1 : 1;
+    const posOf = (i: number): [number, number, number] =>
+      ((samples[i] as any).pos ?? (samples[i] as any).position ?? [0, 0, 0]) as [number, number, number];
+    const distSq = (i: number): number => {
+      const sp = posOf(i);
+      const dx = p.x - sp[0] * mirror;
+      const dz = p.z - sp[2];
+      return dx * dx + dz * dz;
+    };
+
+    let best = -1;
+    let bestD = Number.POSITIVE_INFINITY;
+    if (r.trackIdx >= 0 && r.trackIdx < n) {
+      const window = Math.min(48, Math.floor(n / 2));
+      for (let k = -window; k <= window; k += 1) {
+        const i = (((r.trackIdx + k) % n) + n) % n;
+        const d2 = distSq(i);
+        if (d2 < bestD) {
+          bestD = d2;
+          best = i;
+        }
+      }
+    }
+    if (best < 0 || bestD > 18 * 18) {
+      for (let i = 0; i < n; i += 1) {
+        const d2 = distSq(i);
+        if (d2 < bestD) {
+          bestD = d2;
+          best = i;
+        }
+      }
+    }
+    r.trackIdx = best;
+
+    const yawAt = (i: number): number => {
+      const smp = samples[((i % n) + n) % n] as any;
+      const t = (smp.tangent ?? smp.forward ?? [0, 0, 1]) as [number, number, number];
+      return Math.atan2(t[0] * mirror * dir, t[2] * dir);
+    };
+    // Smooth tangent across neighbouring samples so crossing a 2 m station never jitters desiredYaw.
+    let sx = 0;
+    let sz = 0;
+    for (let k = -1; k <= 2; k += 1) {
+      const smp = samples[(((best + dir * k) % n) + n) % n] as any;
+      const t = (smp.tangent ?? smp.forward ?? [0, 0, 1]) as [number, number, number];
+      sx += t[0] * mirror * dir;
+      sz += t[2] * dir;
+    }
+    const yaw = Math.atan2(sx, sz);
+    const span = 3;
+    const step = (this.meta.totalLength || n) / n;
+    const yawPerM = wrapAngle(yawAt(best + dir * span) - yawAt(best - dir * span)) / (2 * span * step);
+    const fwd: Vec3 = { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) };
+    const smp = samples[best] as any;
+    const roadWidth = Number(smp.roadWidth ?? smp.width) || 12;
+    const shoulder = Number(smp.shoulderWidth ?? this.meta.defaultShoulderWidth) || 0;
+    const sp = posOf(best);
+    return {
+      idx: best,
+      pos: { x: sp[0] * mirror, y: sp[1], z: sp[2] },
+      fwd,
+      right: { x: -fwd.z, y: 0, z: fwd.x },
+      yaw,
+      yawPerM,
+      halfWall: Math.max(1.5, roadWidth / 2 + shoulder - 0.45),
+    };
+  }
+
+  /**
+   * AI lane choice for lane steering: each AI keeps a deterministic preferred
+   * lane (spread across the road so the pack does not stack on the centerline)
+   * and steers towards it, releasing input once close so lane hold takes over.
+   * Returns null when no track spline is available.
+   */
+  aiLaneSteer(r: SimRacerBody): number | null {
+    const tf = this.trackFrameNear(r, r.body.translation());
+    if (!tf) return null;
+    let hash = 0;
+    for (let i = 0; i < r.id.length; i += 1) hash = (hash * 31 + r.id.charCodeAt(i)) | 0;
+    const lanes = [-0.5, 0.25, -0.15, 0.5, 0, -0.35, 0.35];
+    const preferred = lanes[Math.abs(hash) % lanes.length] * Math.max(0, tf.halfWall - 1.5);
+    const err = preferred - r.laneOffset;
+    if (Math.abs(err) < 0.35) return 0;
+    return clampNum(err * 0.6, -1, 1);
+  }
+
+  /**
+   * v1-style track-relative lane steering: heading follows the track tangent
+   * (corners are automatic); steering angles the bike sideways for a lane change
+   * and releasing holds the lane. Returns true when spline-based lane steering
+   * owned lateral velocity, false when falling back to raw yaw-rate steering.
+   */
+  private applyLaneSteering(
+    r: SimRacerBody,
+    pos: Vec3,
+    fx: number,
+    fz: number,
+    fwdSpeed: number,
+    dt: number,
+    fallbackSteerRate: number,
+    surfaceGrip: number,
+    grounded: boolean,
+  ): boolean {
+    const steerIn = clampNum(Number.isFinite(r.lastInput.steer) ? r.lastInput.steer : 0, -1, 1);
+    const tf = this.trackFrameNear(r, pos);
+    if (!tf) {
+      if (!grounded) return false;
+      const targetYawRate = -steerIn * fallbackSteerRate * Math.min(1, 0.45 + Math.abs(fwdSpeed) / 10);
+      const blend = 1 - Math.exp(-LANE_YAW_RESPONSE * dt);
+      const av = r.body.angvel();
+      r.body.setAngvel({ x: av.x, y: av.y + (targetYawRate - av.y) * blend, z: av.z }, true);
+      return false;
+    }
+
+    const dLat = (pos.x - tf.pos.x) * tf.right.x + (pos.z - tf.pos.z) * tf.right.z;
+    r.laneOffset = dLat;
+    const liveVel = r.body.linvel();
+    const vdNow = liveVel.x * tf.right.x + liveVel.z * tf.right.z;
+    const steering = Math.abs(steerIn) > LANE_STEER_DEADZONE;
+    if (steering) {
+      r.laneD = dLat;
+    } else if (r.wasLaneSteering || !Number.isFinite(r.laneD)) {
+      // Project slightly along current sideways velocity so short taps settle naturally instead of springing back.
+      r.laneD = dLat + vdNow * LANE_HOLD_LEAD_SEC;
+    }
+    r.wasLaneSteering = steering;
+    r.laneD = clampNum(r.laneD, -tf.halfWall, tf.halfWall);
+
+    let vdTarget = steering
+      ? steerIn * LANE_MAX_LAT_SPEED
+      : clampNum((r.laneD - dLat) * LANE_HOLD_GAIN, -LANE_HOLD_MAX_SPEED, LANE_HOLD_MAX_SPEED);
+
+    // Soft road-edge guard: outward steering fades out near the shoulder edge,
+    // and riders who slide past it get nudged gently back inside.
+    const edge = tf.halfWall;
+    if (vdTarget > 0 && dLat > edge - LANE_EDGE_SOFT_ZONE) {
+      vdTarget *= clampNum((edge - dLat) / LANE_EDGE_SOFT_ZONE, 0, 1);
+    } else if (vdTarget < 0 && dLat < -edge + LANE_EDGE_SOFT_ZONE) {
+      vdTarget *= clampNum((edge + dLat) / LANE_EDGE_SOFT_ZONE, 0, 1);
+    }
+    if (dLat > edge) vdTarget = Math.min(vdTarget, -LANE_EDGE_RETURN_SPEED);
+    else if (dLat < -edge) vdTarget = Math.max(vdTarget, LANE_EDGE_RETURN_SPEED);
+
+    const vRef = Math.max(LANE_SLIP_REF_SPEED, Math.abs(fwdSpeed));
+    const slip = clampNum(Math.atan2(vdTarget, vRef), -LANE_MAX_SLIP_RAD, LANE_MAX_SLIP_RAD);
+    // Turning towards screen-right decreases yaw = atan2(fx, fz).
+    const desiredYaw = tf.yaw - slip;
+    const curYaw = Math.atan2(fx, fz);
+    const err = wrapAngle(desiredYaw - curYaw);
+    const desiredRate =
+      tf.yawPerM * Math.max(0, fwdSpeed) +
+      clampNum(err * LANE_HEADING_GAIN, -LANE_MAX_YAW_CORRECTION, LANE_MAX_YAW_CORRECTION);
+    const yawRateScale = grounded ? 1 : LANE_AIR_RESPONSE_MULT;
+    const blend = 1 - Math.exp(-LANE_YAW_RESPONSE * yawRateScale * dt);
+    // Use the live angular velocity so upright/suspension impulses applied earlier
+    // this step (roll/pitch recovery) are preserved; only the yaw axis is steered.
+    const av = r.body.angvel();
+    r.body.setAngvel({ x: av.x, y: av.y + (desiredRate - av.y) * blend, z: av.z }, true);
+
+    // Direct track-relative sideways speed control (v1 parity: crisp turn-in,
+    // proportional counter-steer, and clean release damping; no conflicting latKill).
+    const reversing = steering && Math.abs(vdNow) > 0.05 && Math.sign(vdTarget) !== Math.sign(vdNow);
+    const baseLatRate = reversing
+      ? LANE_LAT_RESPONSE * (LANE_REVERSE_RESPONSE_BASE + LANE_REVERSE_RESPONSE_GAIN * Math.abs(steerIn))
+      : !steering
+        ? LANE_LAT_RESPONSE * LANE_HOLD_RESPONSE_MULT
+        : LANE_LAT_RESPONSE;
+    const latRate = baseLatRate * clampNum(surfaceGrip, 0.2, 1.1) * (grounded ? 1 : LANE_AIR_RESPONSE_MULT);
+    const latBlend = Math.min(1, latRate * dt);
+    const dv = (vdTarget - vdNow) * latBlend;
+    const mass = r.body.mass();
+    r.body.applyImpulse({ x: tf.right.x * dv * mass, y: 0, z: tf.right.z * dv * mass }, true);
+    return true;
+  }
+
   private respawnRacer(r: SimRacerBody): void {
     const safe = r.lastSafePos;
     r.body.setTranslation({ x: safe.x, y: safe.y + 1.0, z: safe.z }, true);
@@ -875,6 +1228,9 @@ export class RapierTrackWorld {
     r.uprightDownTimer = 0;
     r.stuckTimer = 0;
     r.spinTimer = 0;
+    r.trackIdx = -1;
+    r.laneD = Number.NaN;
+    r.wasLaneSteering = false;
   }
 
   private updateProgressAndRanks(): void {

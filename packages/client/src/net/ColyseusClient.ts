@@ -30,6 +30,9 @@ export interface InterpolatedRacerPose {
   qy: number;
   qz: number;
   qw: number;
+  vx: number;
+  vy: number;
+  vz: number;
   speed: number;
   steer: number;
   progressS: number;
@@ -59,7 +62,10 @@ interface PoseSample extends InterpolatedRacerPose {
 }
 
 const RECONNECT_KEY = 'cycle_racing_v2_reconnect_token';
-const INTERP_DELAY_MS = 75;
+/** Local racer stays ultra-responsive with bounded velocity extrapolation; remote racers stay smooth. */
+const LOCAL_INTERP_DELAY_MS = 16;
+const LOCAL_MAX_EXTRAP_MS = 45;
+const REMOTE_INTERP_DELAY_MS = 75;
 
 export interface ColyseusClientCallbacks {
   onWelcome(info: { playerId: string; sessionId: string; role: string; isHost: boolean }): void;
@@ -79,6 +85,7 @@ export class ColyseusClient {
   private readonly tmpQOut = new THREE.Quaternion();
   private lastUiPushMs = 0;
   private inputSeq = 0;
+  private localPlayerId: string | null = null;
 
   constructor(callbacks: ColyseusClientCallbacks, endpoint?: string) {
     const resolved =
@@ -121,8 +128,10 @@ export class ColyseusClient {
     }
 
     room.onMessage('welcome', (msg: any) => {
+      const playerId = String(msg.playerId ?? room.sessionId);
+      this.localPlayerId = playerId;
       this.callbacks.onWelcome({
-        playerId: String(msg.playerId ?? room.sessionId),
+        playerId,
         sessionId: String(msg.sessionId ?? room.sessionId),
         role: String(msg.role ?? 'racer'),
         isHost: msg.isHost === true,
@@ -187,6 +196,9 @@ export class ColyseusClient {
         qy: Number(r.qy) || 0,
         qz: Number(r.qz) || 0,
         qw: Number(r.qw) ?? 1,
+        vx: Number(r.vx) || 0,
+        vy: Number(r.vy) || 0,
+        vz: Number(r.vz) || 0,
         speed: Number(r.speed) || 0,
         steer: Number(r.steer) || 0,
         progressS: Number(r.progressS) || 0,
@@ -224,16 +236,28 @@ export class ColyseusClient {
   }
 
   getInterpolatedPoses(nowMs: number = performance.now()): InterpolatedRacerPose[] {
-    const renderTime = nowMs - INTERP_DELAY_MS;
     const out: InterpolatedRacerPose[] = [];
-    for (const buf of this.poseBuffers.values()) {
+    for (const [id, buf] of this.poseBuffers) {
       if (buf.length === 0) continue;
-      if (buf.length === 1 || renderTime >= buf[buf.length - 1].tMs) {
-        out.push(buf[buf.length - 1]);
+      const isLocal = this.localPlayerId !== null && id === this.localPlayerId;
+      const renderTime = nowMs - (isLocal ? LOCAL_INTERP_DELAY_MS : REMOTE_INTERP_DELAY_MS);
+      const last = buf[buf.length - 1];
+      if (buf.length === 1 || renderTime >= last.tMs) {
+        if (isLocal && renderTime > last.tMs) {
+          const extrapSec = Math.min(LOCAL_MAX_EXTRAP_MS, renderTime - last.tMs) / 1000;
+          out.push({
+            ...last,
+            x: last.x + last.vx * extrapSec,
+            y: last.y + last.vy * extrapSec,
+            z: last.z + last.vz * extrapSec,
+          });
+        } else {
+          out.push(last);
+        }
         continue;
       }
       let a = buf[0];
-      let b = buf[buf.length - 1];
+      let b = last;
       for (let i = 0; i < buf.length - 1; i += 1) {
         if (buf[i].tMs <= renderTime && buf[i + 1].tMs >= renderTime) {
           a = buf[i];
@@ -256,6 +280,9 @@ export class ColyseusClient {
         qy: this.tmpQOut.y,
         qz: this.tmpQOut.z,
         qw: this.tmpQOut.w,
+        vx: a.vx + (b.vx - a.vx) * t,
+        vy: a.vy + (b.vy - a.vy) * t,
+        vz: a.vz + (b.vz - a.vz) * t,
         speed: a.speed + (b.speed - a.speed) * t,
         steer: a.steer + (b.steer - a.steer) * t,
       });
@@ -407,5 +434,6 @@ export class ColyseusClient {
   leave(): void {
     void this.room?.leave(true);
     this.room = null;
+    this.localPlayerId = null;
   }
 }

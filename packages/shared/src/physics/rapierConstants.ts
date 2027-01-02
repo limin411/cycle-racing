@@ -68,6 +68,54 @@ export interface RapierVehicleTuning {
 
 export const RAPIER_DEFAULT_GRAVITY = -19.6;
 
+/**
+ * v1-style track-relative "lane" steering for the Rapier bodies (kid-friendly).
+ *
+ * The bike's heading automatically follows the track tangent, so corners take
+ * care of themselves. Steering input only angles the bike towards one side of
+ * the road (a lane change at up to `LANE_MAX_LAT_SPEED`); releasing the input
+ * holds the current lane and points the bike straight down the track again.
+ * Collisions, jumps, knockback spins and item physics remain fully physical.
+ */
+/**
+ * Full-input sideways lane-change speed relative to the track (m/s).
+ * Scaled up from v1's 6.5 m/s to preserve v1's ~20° cut angle at v2's 23.5 m/s cruise speed.
+ */
+export const LANE_MAX_LAT_SPEED = 8.5;
+/** Largest angle the bike may point away from the track tangent (rad, ~32°). */
+export const LANE_MAX_SLIP_RAD = 0.56;
+/** Reference forward speed floor used to convert lateral speed into a heading angle (m/s). */
+export const LANE_SLIP_REF_SPEED = 6;
+/** Steering inputs below this magnitude count as "released" (lane hold). */
+export const LANE_STEER_DEADZONE = 0.06;
+/** Lane-hold correction gain (1/s) and its max sideways speed (m/s). */
+export const LANE_HOLD_GAIN = 2.0;
+export const LANE_HOLD_MAX_SPEED = 2.0;
+/** Lead time (s) projecting `laneD` along `vd` on release so light taps settle without spring-back. */
+export const LANE_HOLD_LEAD_SEC = 0.06;
+/** Proportional heading gain (1/s) and yaw-rate correction cap (rad/s). */
+export const LANE_HEADING_GAIN = 7.0;
+export const LANE_MAX_YAW_CORRECTION = 3.5;
+/** How fast the body's yaw rate converges on the desired yaw rate (1/s). */
+export const LANE_YAW_RESPONSE = 22.0;
+/** How fast sideways (track-relative) speed converges on the lane target (1/s). */
+export const LANE_LAT_RESPONSE = 12.0;
+/** Release centering response multiplier (matches v1). */
+export const LANE_HOLD_RESPONSE_MULT = 1.45;
+/** Counter-steer response multipliers (matches v1: 1.2 + 0.65 * |steer|). */
+export const LANE_REVERSE_RESPONSE_BASE = 1.2;
+export const LANE_REVERSE_RESPONSE_GAIN = 0.65;
+/** Lateral response scale while airborne (hops/bumps/ramps still allow gentle lane shifts). */
+export const LANE_AIR_RESPONSE_MULT = 0.55;
+/** Launch ghosting duration (s) so packed riders can steer off the grid cleanly (matches v1). */
+export const RAPIER_LAUNCH_GRACE_SEC = 2.5;
+/** Distance inside the outer shoulder edge where outward steering fades out (m). */
+export const LANE_EDGE_SOFT_ZONE = 0.9;
+/** Inward speed used to nudge riders back once they pass the shoulder edge (m/s). */
+export const LANE_EDGE_RETURN_SPEED = 2.0;
+/** Upward speed given when a rider leaves a jump ramp lip while riding forwards (m/s). */
+export const RAMP_LAUNCH_VY = 7.0;
+
 export const RAPIER_FAIR_VEHICLE_TUNING: RapierVehicleTuning = {
   id: 'fair_default',
   massKg: 82,
