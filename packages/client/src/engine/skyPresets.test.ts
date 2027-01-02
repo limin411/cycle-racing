@@ -71,6 +71,7 @@ describe('sky/lighting presets', () => {
       'sky_candy',
       'snow_dusk',
       'sunny_day',
+      'water_sunny',
     ]);
     expect(SKY_PRESETS.neon_night.key).toBe('neon_night');
     expect(SKY_PRESETS.sunny_day.key).toBe('sunny_day');

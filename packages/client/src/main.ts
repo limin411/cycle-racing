@@ -594,6 +594,8 @@ async function main(): Promise<void> {
         ? room.config.trackId
         : room.activeTrackId || room.config.trackId;
     trackScene.setRoomVariant(room.config.layoutVariant ?? 'normal', room.config.mutators ?? []);
+    trackScene.setCrownState(room.crown ?? null);
+    ui.setCrownHud(room.crown ?? null, localPlayerId);
     ensureTrack(trackId);
   };
 
@@ -855,6 +857,15 @@ async function main(): Promise<void> {
         audio.play('boost_pad');
         input.vibrate(20);
       }
+    } else if (event.kind === 'crown_steal') {
+      const holderId = typeof payload.holderId === 'string' ? payload.holderId : '';
+      const holderName = net.room?.players.find((p) => p.id === holderId)?.name ?? '';
+      if (holderName) ui.showToast(t('toast.crownSteal', { name: holderName }), 'warn');
+      audio.play('lap_complete');
+      input.vibrate(30);
+    } else if (event.kind === 'sugar_pulse') {
+      ui.showToast(t('toast.sugarPulse'), 'info');
+      audio.play('shield_break');
     }
   });
 
@@ -882,6 +893,16 @@ async function main(): Promise<void> {
       }));
     trackScene.setPodiumShowcase(true, podiumEntries);
     tvOverlay?.setResults(result.rankings, result.awards, result.teamBattle);
+    if (result.highlightReplay && result.highlightReplay.frames.length >= 2) {
+      ui.showHighlightBanner(
+        result.highlightReplay.captionKey,
+        result.highlightReplay.focusPlayerName,
+        () => {
+          trackScene.setFocusRacer(null);
+        },
+      );
+      trackScene.setFocusRacer(result.highlightReplay.focusPlayerId);
+    }
   });
 
   net.onError((error) => {

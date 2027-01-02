@@ -10,7 +10,8 @@ export type SkyPresetKey =
   | 'forest_morning'
   | 'snow_dusk'
   | 'desert_noon'
-  | 'sky_candy';
+  | 'sky_candy'
+  | 'water_sunny';
 
 export interface SkyPresetConfig {
   key: SkyPresetKey;
@@ -255,6 +256,34 @@ export const SKY_PRESETS: Record<SkyPresetKey, SkyPresetConfig> = {
     bloomStrength: 0.17,
     bloomRadius: 0.36,
     bloomThreshold: 1.24,
+  },
+  water_sunny: {
+    key: 'water_sunny',
+    skyTop: 0x0ea5e9,
+    skyMid: 0x38bdf8,
+    skyHorizon: 0xbae6fd,
+    skyBottom: 0xe0f2fe,
+    skyOffset: 28,
+    skyExponent: 0.65,
+    sunColor: 0xfff8dc,
+    sunGlow: 16,
+    sunDirection: [0.42, 0.72, 0.55],
+    starIntensity: 0,
+    clearColor: 0x7dd3fc,
+    fogColor: 0xcffafe,
+    fogDensity: 0.00044,
+    hemiSky: 0xecfeff,
+    hemiGround: 0x22d3ee,
+    hemiIntensity: 0.74,
+    dirColor: 0xfff7e0,
+    dirIntensity: 3.15,
+    fillColor: 0x67e8f9,
+    fillIntensity: 0.45,
+    exposure: 1.0,
+    envIntensity: 0.76,
+    bloomStrength: 0.14,
+    bloomRadius: 0.30,
+    bloomThreshold: 1.28,
   },
 };
 

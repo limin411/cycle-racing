@@ -29,6 +29,12 @@ import {
   CORNER_CHARGE_ENERGY_PER_SEC,
   CROSSWIND_GUST_DURATION_SEC,
   CROSSWIND_GUST_RANGE_M,
+  CROWN_FRENZY_SEC,
+  CROWN_IMMUNITY_SEC,
+  CROWN_MATCH_SEC,
+  CROWN_STEAL_DD,
+  CROWN_STEAL_DS,
+  CROWN_TARGET_SCORE,
   DECOY_BOX_LIFETIME_SEC,
   DECOY_BOX_SPEED_MULT,
   DECOY_BOX_SPIN_SEC,
@@ -45,6 +51,8 @@ import {
   GHOST_MAX_FRAMES,
   GHOST_SAMPLE_HZ,
   GIANT_HAZARD_SCALE,
+  HIGHLIGHT_SAMPLE_HZ,
+  HIGHLIGHT_WINDOW_SEC,
   HOP_CLEAR_MIN_H,
   HOP_DODGE_DD,
   HOP_DODGE_DS,
@@ -59,6 +67,7 @@ import {
   MAP_VOTE_DURATION_MS,
   MAX_LAPS,
   MAX_RACERS,
+  MEGA_BUMP_SEC,
   MIN_LAPS,
   MUD_SLICK_HIT_DD,
   MUD_SLICK_LIFETIME_SEC,
@@ -67,7 +76,13 @@ import {
   PELOTON_BELL_SPEED,
   PELOTON_BELL_SPEED_MULT,
   PELOTON_BELL_SPIN_SEC,
+  SPRING_PAD_LAUNCH_VY,
+  SPRING_PAD_LIFETIME_SEC,
+  SPRING_PAD_SPIN_SEC,
   STATIC_TRACK_IDS,
+  SUGAR_PULSE_PUSH_VD,
+  SUGAR_PULSE_RANGE_DD,
+  SUGAR_PULSE_RANGE_DS,
   TICK_RATE,
   TEAM_COLORS,
   TRIPLE_DRINK_BURST_SEC,
@@ -105,9 +120,12 @@ import {
   type SeedRng,
   type BoxState,
   type C2SMessage,
+  type CrownState,
   type CupStandingRow,
   type CupState,
   type GhostFrame,
+  type HighlightFrame,
+  type HighlightReplay,
   type ItemId,
   type LayoutVariant,
   type MapVoteCandidate,
@@ -253,8 +271,12 @@ export class RoomManager {
   private mapVote: MapVoteState | undefined;
   private dodgeAwarded = new Map<string, Set<string>>();
   private obstacleHitCooldown = new Map<string, number>();
+  private crownState: CrownState | undefined;
+  private highlightAccMs = 0;
+  private highlightRing: HighlightFrame[] = [];
+  private bestHighlight: { score: number; captionKey: HighlightReplay['captionKey']; focusPlayerId: string; frames: HighlightFrame[] } | null = null;
   private rng: SeedRng = createSeedRng(1);
-  private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState; teamBattle?: TeamBattleSummary } | undefined;
+  private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState; teamBattle?: TeamBattleSummary; highlightReplay?: HighlightReplay } | undefined;
   private prevBoostPad = new Map<string, boolean>();
   private prevLap = new Map<string, number>();
   private prevFinished = new Map<string, boolean>();
@@ -424,6 +446,12 @@ export class RoomManager {
         ...this.mapVote,
         candidates: this.mapVote.candidates.map((c) => ({ ...c })),
         votes: { ...this.mapVote.votes },
+      };
+    }
+    if (this.crownState) {
+      state.crown = {
+        ...this.crownState,
+        scores: { ...this.crownState.scores },
       };
     }
     if (this.raceStartedAtServerTime !== undefined) {
@@ -1371,6 +1399,7 @@ export class RoomManager {
     this.worldItems = [];
     this.lastResult = undefined;
     this.activeCup = undefined;
+    this.crownState = undefined;
     this.finishDeadlineServerTime = undefined;
     this.raceStartedAtServerTime = undefined;
     this.startAtServerTime = undefined;
@@ -1874,6 +1903,10 @@ export class RoomManager {
     this.updateWorldHazards(stepServerTime, dt, meta);
     this.updateDynamicObstacles(stepServerTime, meta);
     this.updateMagnets();
+    this.recordHighlightFrame(dt);
+    if (this.config.mode === 'crown_chase') {
+      this.updateCrownChase(stepServerTime, dt, meta);
+    }
 
     // v0.4: Party Chaos periodic global event (crosswind storm / tailwind frenzy / banana rain).
     if (this.config.mode === 'party_chaos') {
@@ -2201,8 +2234,188 @@ export class RoomManager {
         });
         break;
       }
+      case 'mega_bump': {
+        racer.megaTimer = Math.max(racer.megaTimer, MEGA_BUMP_SEC);
+        racer.boostEnergy = Math.min(100, racer.boostEnergy + 20);
+        this.scoreHighlightMoment('air_chain', racer.id, 18);
+        break;
+      }
+      case 'item_swap': {
+        const candidates = this.racers.filter(
+          (cand) => cand.id !== racer.id && !cand.finished && cand.heldItem !== null,
+        );
+        if (candidates.length === 0) {
+          racer.superSprintTimer = Math.max(racer.superSprintTimer, 1.4);
+          break;
+        }
+        const target = candidates[Math.floor(this.rng() * candidates.length)]!;
+        const theirItem = target.heldItem;
+        const theirCharges = target.heldItemCharges;
+        target.heldItem = 'banana_peel';
+        target.heldItemCharges = 1;
+        racer.heldItem = theirItem;
+        racer.heldItemCharges = Math.max(1, theirCharges || 1);
+        this.broadcast({
+          type: 'event',
+          kind: 'item_roll_ready',
+          payload: { playerId: racer.id, itemId: theirItem },
+        });
+        break;
+      }
+      case 'spring_pad': {
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'spring_pad',
+          ownerId: racer.id,
+          s: (racer.s - 2.0 + total) % total,
+          d: racer.d,
+          h: 0,
+          v: 0,
+          expiresAtServerTime: stepServerTime + SPRING_PAD_LIFETIME_SEC * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        break;
+      }
+      case 'sugar_pulse': {
+        for (const rival of this.racers) {
+          if (rival.id === racer.id || rival.finished || rival.eliminated) continue;
+          const ds = Math.abs(shortestSignedDeltaS(racer.s, rival.s, total));
+          const dd = rival.d - racer.d;
+          if (ds > SUGAR_PULSE_RANGE_DS || Math.abs(dd) > SUGAR_PULSE_RANGE_DD) continue;
+          if (rival.shieldTimer > 0) {
+            rival.shieldTimer = 0;
+            rival.shieldBlocks += 1;
+            continue;
+          }
+          const pushSign = dd >= 0 ? 1 : -1;
+          rival.vd += pushSign * SUGAR_PULSE_PUSH_VD;
+          rival.v = Math.max(0, rival.v * 0.86);
+          if (this.crownState?.holderId === rival.id && stepServerTime >= this.crownState.immunityEndsAtServerTime) {
+            this.transferCrown(racer.id, stepServerTime);
+          }
+        }
+        this.broadcast({
+          type: 'event',
+          kind: 'sugar_pulse',
+          payload: { playerId: racer.id, s: Number(racer.s.toFixed(2)), d: Number(racer.d.toFixed(2)) },
+        });
+        this.scoreHighlightMoment('pileup', racer.id, 24);
+        break;
+      }
       default:
         break;
+    }
+  }
+
+  private recordHighlightFrame(dt: number): void {
+    const intervalMs = 1000 / HIGHLIGHT_SAMPLE_HZ;
+    this.highlightAccMs += dt * 1000;
+    if (this.highlightAccMs < intervalMs - 1e-6) return;
+    this.highlightAccMs -= intervalMs;
+    const frame: HighlightFrame = {
+      tMs: Math.round(this.raceClockMs),
+      racers: this.racers.map((r) => ({
+        id: r.id,
+        s: Math.round(r.s * 100) / 100,
+        d: Math.round(r.d * 100) / 100,
+        h: Math.round(Math.max(0, r.h) * 100) / 100,
+        steer: Math.round(r.steer * 100) / 100,
+        posture: r.posture,
+        spin: r.spinTimer > 0,
+      })),
+    };
+    this.highlightRing.push(frame);
+    const maxFrames = HIGHLIGHT_WINDOW_SEC * HIGHLIGHT_SAMPLE_HZ;
+    if (this.highlightRing.length > maxFrames) {
+      this.highlightRing.splice(0, this.highlightRing.length - maxFrames);
+    }
+  }
+
+  private scoreHighlightMoment(
+    captionKey: HighlightReplay['captionKey'],
+    focusPlayerId: string,
+    score: number,
+  ): void {
+    if (this.highlightRing.length < 10) return;
+    if (!this.bestHighlight || score >= this.bestHighlight.score) {
+      this.bestHighlight = {
+        score,
+        captionKey,
+        focusPlayerId,
+        frames: this.highlightRing.slice(-HIGHLIGHT_WINDOW_SEC * HIGHLIGHT_SAMPLE_HZ),
+      };
+    }
+  }
+
+  private transferCrown(newHolderId: string, serverTime: number): void {
+    if (!this.crownState) return;
+    const prevHolder = this.crownState.holderId;
+    this.crownState.holderId = newHolderId;
+    this.crownState.immunityEndsAtServerTime = serverTime + CROWN_IMMUNITY_SEC * 1000;
+    const holder = this.racerFor(newHolderId);
+    if (holder) {
+      this.crownState.s = holder.s;
+      this.crownState.d = holder.d;
+      this.crownState.h = holder.h;
+    }
+    this.broadcast({
+      type: 'event',
+      kind: 'crown_steal',
+      payload: {
+        holderId: newHolderId,
+        prevHolderId: prevHolder,
+        frenzy: this.crownState.frenzy,
+      },
+    });
+    this.scoreHighlightMoment('crown_steal', newHolderId, this.crownState.frenzy ? 48 : 28);
+  }
+
+  private updateCrownChase(stepServerTime: number, dt: number, meta: TrackMeta): void {
+    if (!this.crownState) return;
+    const remainingSec = Math.max(0, CROWN_MATCH_SEC - this.raceClockMs / 1000);
+    this.crownState.remainingSec = Number(remainingSec.toFixed(1));
+    this.crownState.frenzy = remainingSec <= CROWN_FRENZY_SEC;
+    const total = meta.totalLength;
+    const immune = stepServerTime < this.crownState.immunityEndsAtServerTime;
+
+    if (!this.crownState.holderId) {
+      for (const r of this.racers) {
+        const ds = Math.abs(shortestSignedDeltaS(r.s, this.crownState.s, total));
+        const dd = Math.abs(r.d - this.crownState.d);
+        if (ds <= CROWN_STEAL_DS && dd <= CROWN_STEAL_DD) {
+          this.transferCrown(r.id, stepServerTime);
+          break;
+        }
+      }
+    } else {
+      const holder = this.racerFor(this.crownState.holderId);
+      if (!holder) {
+        this.crownState.holderId = null;
+      } else {
+        this.crownState.s = holder.s;
+        this.crownState.d = holder.d;
+        this.crownState.h = holder.h;
+        const rate = this.crownState.frenzy ? 2 : 1;
+        holder.crownScore += rate * dt;
+        this.crownState.scores[holder.id] = Math.round(holder.crownScore);
+        if (!immune) {
+          for (const rival of this.racers) {
+            if (rival.id === holder.id) continue;
+            const ds = Math.abs(shortestSignedDeltaS(rival.s, holder.s, total));
+            const dd = Math.abs(rival.d - holder.d);
+            if (ds <= CROWN_STEAL_DS && dd <= CROWN_STEAL_DD) {
+              this.transferCrown(rival.id, stepServerTime);
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    const topScore = this.racers.reduce((max, r) => Math.max(max, r.crownScore), 0);
+    if (remainingSec <= 0 || topScore >= CROWN_TARGET_SCORE) {
+      this.enterResults(stepServerTime);
     }
   }
 
@@ -2332,7 +2545,8 @@ export class RoomManager {
           hazard.kind === 'banana_peel' ||
           hazard.kind === 'traffic_cone' ||
           hazard.kind === 'decoy_box' ||
-          hazard.kind === 'mud_slick';
+          hazard.kind === 'mud_slick' ||
+          hazard.kind === 'spring_pad';
         if (
           isGroundHazard &&
           victim.h >= HOP_CLEAR_MIN_H &&
@@ -2343,6 +2557,10 @@ export class RoomManager {
           continue;
         }
         if (ds > hazardHitDs || dd > effHitDd) continue;
+        if (victim.megaTimer > 0) {
+          consumed = true;
+          break;
+        }
         const itemId: ItemId = hazard.kind;
         if (victim.shieldTimer > 0) {
           victim.shieldTimer = 0;
@@ -2401,10 +2619,20 @@ export class RoomManager {
         } else if (hazard.kind === 'peloton_bell') {
           victim.spinTimer = PELOTON_BELL_SPIN_SEC;
           victim.v = Math.max(0, victim.v * PELOTON_BELL_SPEED_MULT);
+        } else if (hazard.kind === 'spring_pad') {
+          victim.airborne = true;
+          victim.vy = SPRING_PAD_LAUNCH_VY;
+          victim.h = Math.max(victim.h, 0.2);
+          victim.spinTimer = SPRING_PAD_SPIN_SEC;
+          this.scoreHighlightMoment('pileup', victim.id, 30);
         } else {
           victim.coneSlowTimer = CONE_SLOW_DURATION_SEC;
           victim.v = Math.max(0, victim.v * CONE_SPEED_MULT);
         }
+        if (this.crownState?.holderId === victim.id && stepServerTime >= this.crownState.immunityEndsAtServerTime) {
+          this.transferCrown(hazard.ownerId, stepServerTime);
+        }
+        this.scoreHighlightMoment('pileup', victim.id, 22);
         const attackerRacer = this.racerFor(hazard.ownerId);
         if (attackerRacer) attackerRacer.itemHits += 1;
         this.broadcast({
@@ -2486,7 +2714,10 @@ export class RoomManager {
     // Transfer host if the previous host is offline (e.g. disconnected just before finish).
     this.ensureHost(serverNow);
     const meta = this.metaForActiveTrack();
-    const ranked = rankRacers(this.racers, meta.totalLength);
+    const ranked =
+      this.config.mode === 'crown_chase'
+        ? [...this.racers].sort((a, b) => b.crownScore - a.crownScore || a.id.localeCompare(b.id))
+        : rankRacers(this.racers, meta.totalLength);
     let cupState: CupState | undefined;
     if (this.activeCup) {
       this.activeCup.lastRoundPoints.clear();
@@ -2543,11 +2774,29 @@ export class RoomManager {
     const teamBattle =
       this.config.mode === 'team_battle' ? computeTeamBattleScores(rankings) : undefined;
     const awards = computePartyAwards(ranked, (id) => this.recordForPlayer(id)?.player.name ?? id);
+    const hlSource = this.bestHighlight ?? (this.highlightRing.length >= 6
+      ? {
+          score: 1,
+          captionKey: 'photo_finish' as const,
+          focusPlayerId: ranked[0]?.id ?? this.racers[0]?.id ?? '',
+          frames: this.highlightRing.slice(-HIGHLIGHT_WINDOW_SEC * HIGHLIGHT_SAMPLE_HZ),
+        }
+      : null);
+    const highlightReplay: HighlightReplay | undefined = hlSource
+      ? {
+          captionKey: hlSource.captionKey,
+          focusPlayerId: hlSource.focusPlayerId,
+          focusPlayerName: this.recordForPlayer(hlSource.focusPlayerId)?.player.name ?? '',
+          sampleHz: HIGHLIGHT_SAMPLE_HZ,
+          frames: hlSource.frames,
+        }
+      : undefined;
     this.lastResult = {
       rankings,
       awards,
       ...(cupState ? { cup: cupState } : {}),
       ...(teamBattle ? { teamBattle } : {}),
+      ...(highlightReplay ? { highlightReplay } : {}),
     };
     this.snapshotAccMs = 0;
     this.broadcastRoomUpdate();
@@ -2557,6 +2806,7 @@ export class RoomManager {
       awards,
       ...(cupState ? { cup: cupState } : {}),
       ...(teamBattle ? { teamBattle } : {}),
+      ...(highlightReplay ? { highlightReplay } : {}),
     });
     if (this.config.mode === 'time_trial') {
       const bestHuman = rankings.find((row) => !row.isAi && row.finished && row.finishTimeMs !== null);
@@ -2658,6 +2908,22 @@ export class RoomManager {
     this.mapVote = undefined;
     this.dodgeAwarded.clear();
     this.obstacleHitCooldown.clear();
+    this.highlightAccMs = 0;
+    this.highlightRing = [];
+    this.bestHighlight = null;
+    this.crownState =
+      this.config.mode === 'crown_chase'
+        ? {
+            holderId: null,
+            s: 45,
+            d: 0,
+            h: 0.4,
+            immunityEndsAtServerTime: 0,
+            remainingSec: CROWN_MATCH_SEC,
+            frenzy: false,
+            scores: {},
+          }
+        : undefined;
     const meta = this.metaForActiveTrack();
     this.nextElimLap = 1;
     this.chaosTimerSec = 0;
@@ -2797,7 +3063,10 @@ export class RoomManager {
 
   private buildRacerSnapshots(now: number): RacerSnapshot[] {
     const meta = this.metaForActiveTrack();
-    const ranked = rankRacers(this.racers, meta.totalLength);
+    const ranked =
+      this.config.mode === 'crown_chase'
+        ? [...this.racers].sort((a, b) => b.crownScore - a.crownScore || a.id.localeCompare(b.id))
+        : rankRacers(this.racers, meta.totalLength);
     const rankById = new Map<string, number>();
     ranked.forEach((racer, idx) => rankById.set(racer.id, idx + 1));
     return this.racers.map((racer) => {
@@ -2852,6 +3121,8 @@ export class RoomManager {
         hopCooldownTimer: Number(racer.hopCooldownTimer.toFixed(3)),
         hopCount: racer.hopCount,
         perfectDodgeCount: racer.perfectDodgeCount,
+        megaTimer: Number(racer.megaTimer.toFixed(3)),
+        crownScore: Math.round(racer.crownScore),
       };
       if (racer.finished && racer.finishTimeMs !== undefined) {
         snapshot.finishTimeMs = Math.round(racer.finishTimeMs);

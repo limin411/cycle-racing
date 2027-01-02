@@ -62,7 +62,9 @@
     - 基于真实 OpenStreetMap（ODbL 1.0）海岸线/人才公园/内湖/后海楼群/春笋/春茧/深圳湾大桥轮廓，晴朗蓝天白昼 `shenzhen_day` 预设、单侧海湾着色器升级及 Ultra HD 4K/KTX2/RustFS 同步规划
 16. **[16-v1.2-implementation-plan.md](./16-v1.2-implementation-plan.md)** *(`v1.2` 飞跃派对：小跳手感、老图焕新与投票词条)*
     - 新增短冷却免费小跳避障、现有 7 条赛道地形/动态机关改造、镜像/反向跑法、趣味规则词条开关、大厅投票选图与 7 个新 Blender 机关/地表资产
-17. **[changelog/](../changelog/README.md)** *(变更留痕)*
+17. **[17-v1.3-implementation-plan.md](./17-v1.3-implementation-plan.md)** *(`v1.3` 抢冠乱斗、高光回放与水上乐园)*
+    - 新增抢皇冠大乱斗模式、赛后 5s 自动高光回放、4 种轻度搞怪新道具（10→14）、波波水上乐园新赛道（#8）、聚会三轮货运车（#6）及配套 Blender 资产
+18. **[changelog/](../changelog/README.md)** *(变更留痕)*
    - 方案历次评审、修订与关键决策的变更日志索引与登记规范
 
 > **变更留痕铁律**：每次对本方案目录（`README.md`、`01`~`04` 及后续新增文档）进行设计修订、契约调整或评审归档，**必须**同步在 [changelog/](../changelog/README.md) 新增一条变更记录并更新索引表。

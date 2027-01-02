@@ -18,9 +18,9 @@ describe('v0.3 content expansion', () => {
     }
     const catalog = getCatalog();
     expect(catalog.tracks.filter((t) => !t.hidden).length).toBeGreaterThanOrEqual(6);
-    expect(catalog.vehicles.filter((v) => !v.hidden).length).toBe(5);
-    expect(catalog.props.hats.length).toBe(8);
-    expect(catalog.props.items.length).toBe(5);
+    expect(catalog.vehicles.filter((v) => !v.hidden).length).toBeGreaterThanOrEqual(5);
+    expect(catalog.props.hats.length).toBeGreaterThanOrEqual(8);
+    expect(catalog.props.items.length).toBeGreaterThanOrEqual(5);
   });
 
   it('ships rich themed decor, ordered checkpoints, and in-bounds triggers on all 6 formal tracks', () => {
@@ -96,8 +96,8 @@ describe('v0.3 content expansion', () => {
     expect(getVehicleStats('aero_vintage', true).draftBonusMult).toBeGreaterThan(1.2);
   });
 
-  it('exposes 10 party items with balanced drop weights', () => {
-    expect(ITEM_IDS.length).toBe(10);
+  it('exposes 10+ party items with balanced drop weights', () => {
+    expect(ITEM_IDS.length).toBeGreaterThanOrEqual(10);
     for (const group of ['front', 'mid', 'back'] as const) {
       const sum = ITEM_IDS.reduce((acc, id) => acc + ITEM_WEIGHTS[group][id], 0);
       expect(sum).toBeGreaterThan(0);

@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-02
+
+### Added
+
+- **Crown Chase mode (`crown_chase`, 7th mode)**: Timed 90-second brawl around one radiant giant crown (`prop_giant_crown.glb` + light pillar beacon). Holding scores `+1/sec` (`2×` frenzy during final 20s); bumping or hitting the holder steals the crown with 1.5s steal immunity.
+- **5-second Auto Highlight Replay (`highlightReplay`)**: Server scores dramatic moments at 10 Hz (`pileup`, `photo_finish`, `crown_steal`, `air_chain`) and sends the top moment on race finish; clients show a captioned replay banner with a Skip button ahead of the 3D podium.
+- **4 new light-mischief party items (10 → 14)**: `mega_bump` (1.5× giant form with hazard immunity), `item_swap` (swap held item with another racer, never swapping rank), `spring_pad` (`item_spring_pad.glb` decoy bounce hazard), and `sugar_pulse` (radial bump shockwave).
+- **Splash Water Park track (`water_park`, 8th track)** & **Party Cargo Trike (`cargo_trike`, 6th bike)**: Complete Blender Stylized-PBR `.blend` assets, `water_sunny` sky preset, shallow-water strips & bounce pads, and full 3-locale i18n.
+
 ## [1.2.0] - 2027-01-02
 
 ### Added

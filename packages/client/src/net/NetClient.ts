@@ -32,6 +32,7 @@ import type {
   C2SMessage,
   CupState,
   EmoteId,
+  HighlightReplay,
   LayoutVariant,
   MutatorId,
   PartyAward,
@@ -66,6 +67,7 @@ export interface NetClientEvents {
     awards: PartyAward[];
     cup?: CupState;
     teamBattle?: TeamBattleSummary;
+    highlightReplay?: HighlightReplay;
   };
   error: Extract<S2CMessage, { type: 'error' }>;
   connectionState: { state: ConnectionState; detail?: string };
@@ -95,6 +97,8 @@ export interface NetRenderRacer {
   magnetTargetId?: string | null;
   crosswindTimer?: number;
   coneSlowTimer?: number;
+  megaTimer?: number;
+  crownScore?: number;
 }
 
 export interface NetClientOptions {
@@ -261,6 +265,8 @@ export function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta 
     crosswindTimer: finiteNumber(snapshot.crosswindTimer),
     coneSlowTimer: finiteNumber(snapshot.coneSlowTimer),
     mudSlowTimer: finiteNumber(snapshot.mudSlowTimer),
+    megaTimer: finiteNumber(snapshot.megaTimer),
+    crownScore: finiteNumber(snapshot.crownScore),
     drafting: snapshot.drafting === true,
     lastConsumedItemSeq: finiteNumber(snapshot.lastItemUseSeq),
     itemsUsed: 0,
@@ -1382,6 +1388,8 @@ export class NetClient {
           magnetTargetId: predicted.magnetTargetId,
           crosswindTimer: predicted.crosswindTimer,
           coneSlowTimer: predicted.coneSlowTimer,
+          megaTimer: predicted.megaTimer,
+          crownScore: predicted.crownScore,
         });
         continue;
       }
@@ -1415,6 +1423,8 @@ export class NetClient {
         magnetTargetId: nearest.magnetTargetId ?? null,
         crosswindTimer: nearest.crosswindTimer ?? 0,
         coneSlowTimer: nearest.coneSlowTimer ?? 0,
+        megaTimer: nearest.megaTimer ?? 0,
+        crownScore: nearest.crownScore ?? 0,
       });
     }
 

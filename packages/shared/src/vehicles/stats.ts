@@ -70,6 +70,13 @@ export const VEHICLE_STATS: Record<string, VehicleStats> = {
     landingEnergyMult: 0.95,
     collisionPushMult: 1.05,
   },
+  cargo_trike: {
+    topSpeedMult: 0.97,
+    offroadResist: 0.62,
+    draftBonusMult: 0.96,
+    landingEnergyMult: 1.0,
+    collisionPushMult: 0.52,
+  },
   graybox_road: { ...NEUTRAL_VEHICLE_STATS },
 };
 
@@ -103,6 +110,12 @@ export const VEHICLE_STAT_BARS: Record<string, VehicleStatBars> = {
     offroad: 38,
     air: 58,
     stability: 62,
+  },
+  cargo_trike: {
+    speed: 64,
+    offroad: 90,
+    air: 62,
+    stability: 99,
   },
   graybox_road: {
     speed: 70,

@@ -12,7 +12,8 @@ export type GameMode =
   | 'elimination'
   | 'team_battle'
   | 'party_chaos'
-  | 'time_trial';
+  | 'time_trial'
+  | 'crown_chase';
 export type TeamId = 'red' | 'blue';
 export type ChaosEventId = 'crosswind_storm' | 'tailwind_frenzy' | 'banana_rain';
 export type EmoteId = 'laugh' | 'cheer' | 'fire' | 'shock';
@@ -61,6 +62,41 @@ export interface MapVoteState {
   winnerId?: string;
 }
 
+// v1.3: Crown Chase mode state & 5-second auto highlight replay
+export interface CrownState {
+  holderId: string | null;
+  s: number;
+  d: number;
+  h: number;
+  immunityEndsAtServerTime: number;
+  remainingSec: number;
+  frenzy: boolean;
+  scores: Record<string, number>;
+}
+
+export interface HighlightRacerSample {
+  id: string;
+  s: number;
+  d: number;
+  h: number;
+  steer: number;
+  posture: Posture;
+  spin: boolean;
+}
+
+export interface HighlightFrame {
+  tMs: number;
+  racers: HighlightRacerSample[];
+}
+
+export interface HighlightReplay {
+  captionKey: 'pileup' | 'photo_finish' | 'crown_steal' | 'air_chain';
+  focusPlayerId: string;
+  focusPlayerName: string;
+  sampleHz: number;
+  frames: HighlightFrame[];
+}
+
 export interface TeamBattleSummary {
   red: number;
   blue: number;
@@ -106,7 +142,11 @@ export type ItemId =
   | 'peloton_bell'
   | 'decoy_box'
   | 'triple_drink'
-  | 'mud_slick';
+  | 'mud_slick'
+  | 'mega_bump'
+  | 'item_swap'
+  | 'spring_pad'
+  | 'sugar_pulse';
 
 export type DeviceType = 'pc' | 'mobile';
 
@@ -218,6 +258,8 @@ export interface RoomState {
   cup?: CupState;
   /** v1.2: active lobby map vote. */
   mapVote?: MapVoteState;
+  /** v1.3: active Crown Chase state. */
+  crown?: CrownState;
 }
 
 export interface RacerSnapshot {
@@ -280,11 +322,14 @@ export interface RacerSnapshot {
   hopCooldownTimer?: number;
   hopCount?: number;
   perfectDodgeCount?: number;
+  /** v1.3: mega bump & crown chase telemetry. */
+  megaTimer?: number;
+  crownScore?: number;
 }
 
 export interface WorldHazard {
   id: string;
-  kind: 'banana_peel' | 'traffic_cone' | 'decoy_box' | 'mud_slick' | 'peloton_bell';
+  kind: 'banana_peel' | 'traffic_cone' | 'decoy_box' | 'mud_slick' | 'peloton_bell' | 'spring_pad';
   ownerId: string;
   targetId?: string;
   s: number;
@@ -436,7 +481,9 @@ export type S2CMessage =
         | 'player_eliminated'
         | 'chaos_event'
         | 'hop_dodge'
-        | 'bounce_pad';
+        | 'bounce_pad'
+        | 'crown_steal'
+        | 'sugar_pulse';
       payload: Record<string, unknown>;
     }
   | {
@@ -445,6 +492,7 @@ export type S2CMessage =
       awards: PartyAward[];
       cup?: CupState;
       teamBattle?: TeamBattleSummary;
+      highlightReplay?: HighlightReplay;
     };
 
 // ---------------------------------------------------------------------------
@@ -466,6 +514,7 @@ export const GAME_MODES: readonly GameMode[] = [
   'team_battle',
   'party_chaos',
   'time_trial',
+  'crown_chase',
 ];
 export const DEFAULT_GP_TRACKS: readonly string[] = [
   'sunny_seaside',
@@ -509,7 +558,8 @@ export function isGameMode(value: unknown): value is GameMode {
     value === 'elimination' ||
     value === 'team_battle' ||
     value === 'party_chaos' ||
-    value === 'time_trial'
+    value === 'time_trial' ||
+    value === 'crown_chase'
   );
 }
 
@@ -578,6 +628,10 @@ export const ITEM_IDS: readonly ItemId[] = [
   'decoy_box',
   'triple_drink',
   'mud_slick',
+  'mega_bump',
+  'item_swap',
+  'spring_pad',
+  'sugar_pulse',
 ];
 
 export const POSTURES: readonly Posture[] = ['sit', 'sprint', 'tuck', 'air', 'spin', 'celebrate'];

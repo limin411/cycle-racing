@@ -253,6 +253,10 @@ const ITEM_ICONS: Record<ItemId, string> = {
   decoy_box: '❓',
   triple_drink: '🥤',
   mud_slick: '🟤',
+  mega_bump: '🫧',
+  item_swap: '🔁',
+  spring_pad: '🪩',
+  sugar_pulse: '💫',
 };
 
 const KNOWN_ITEM_IDS: readonly string[] = (() => {
@@ -691,6 +695,7 @@ const SHELL_HTML = `
         <span id="hud-boost-text" class="hud-boost-text">0</span>
       </div>
       <div id="hud-status" class="hud-status" hidden></div>
+      <div id="hud-crown" class="hud-crown-badge" hidden></div>
     </div>
 
     <div class="hud-top-right">
@@ -756,6 +761,12 @@ const SHELL_HTML = `
   <span class="spectator-text" data-i18n="spectator.banner"></span>
   <button type="button" id="spectator-cheer-btn" class="btn btn-small btn-ghost spectator-btn" data-i18n="spectator.cheer"></button>
   <button type="button" class="btn btn-small btn-primary spectator-btn" data-testid="cycle-spectator-btn" data-i18n="spectator.switch"></button>
+</div>
+
+<div id="highlight-banner" class="highlight-banner" hidden>
+  <span class="highlight-pill">🎬 <span data-i18n="highlight.title"></span></span>
+  <span id="highlight-caption" class="highlight-caption"></span>
+  <button id="highlight-skip-btn" type="button" class="btn btn-small btn-ghost" data-i18n="highlight.skip"></button>
 </div>
 
 <section id="results-panel" class="panel results-panel" data-i18n-aria="results.aria">
@@ -1020,6 +1031,9 @@ export class AppUI {
   private mapVoteTimerEl!: HTMLElement;
   private mapVoteStartBtn!: HTMLButtonElement;
   private mapVoteTickId: ReturnType<typeof setInterval> | null = null;
+  private crownHudBadge: HTMLElement | null = null;
+  private highlightBanner: HTMLElement | null = null;
+  private highlightTimer: ReturnType<typeof setTimeout> | null = null;
   private selectedMutators = new Set<MutatorId>();
   private lapsSelect!: CustomSelect;
   private fillSelect!: CustomSelect;
@@ -2590,6 +2604,44 @@ export class AppUI {
       row.append(lbl, track);
       this.vehicleStatBars.appendChild(row);
     }
+  }
+
+  public setCrownHud(crown: import('@cycle-racing/shared').CrownState | null, localId: string | null): void {
+    if (!this.crownHudBadge) this.crownHudBadge = this.root.querySelector('#hud-crown');
+    if (!this.crownHudBadge) return;
+    if (!crown || this.phase !== 'racing') {
+      this.crownHudBadge.hidden = true;
+      return;
+    }
+    this.crownHudBadge.hidden = false;
+    const myScore = localId ? (crown.scores[localId] ?? 0) : 0;
+    const frenzyTxt = crown.frenzy ? ` · ${t('crown.frenzy')}` : '';
+    this.crownHudBadge.textContent = `👑 ${Math.ceil(crown.remainingSec)}s · ${myScore} pt${frenzyTxt}`;
+    this.crownHudBadge.classList.toggle('is-frenzy', crown.frenzy);
+  }
+
+  public showHighlightBanner(captionKey: 'pileup' | 'photo_finish' | 'crown_steal' | 'air_chain', focusName: string, onDone: () => void): void {
+    if (!this.highlightBanner) this.highlightBanner = this.root.querySelector('#highlight-banner');
+    const cap = this.root.querySelector<HTMLElement>('#highlight-caption');
+    const skip = this.root.querySelector<HTMLButtonElement>('#highlight-skip-btn');
+    if (!this.highlightBanner || !cap || !skip) {
+      onDone();
+      return;
+    }
+    if (this.highlightTimer) clearTimeout(this.highlightTimer);
+    this.highlightBanner.hidden = false;
+    const title = t(`highlight.caption.${captionKey}` as MessageKey);
+    cap.textContent = focusName ? `${title} · ${focusName}` : title;
+    const finish = (): void => {
+      if (this.highlightTimer) {
+        clearTimeout(this.highlightTimer);
+        this.highlightTimer = null;
+      }
+      if (this.highlightBanner) this.highlightBanner.hidden = true;
+      onDone();
+    };
+    skip.onclick = finish;
+    this.highlightTimer = setTimeout(finish, 4800);
   }
 
   private renderLobby(): void {

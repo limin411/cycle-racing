@@ -420,6 +420,23 @@ export const en = {
   'toast.hopDodge': 'Nice Dodge! +{energy} Boost',
   'toast.bouncePad': 'BOING!',
   'hud.mysteryRolling': '???',
+  'mode.crown_chase': 'Crown Chase',
+  'item.mega_bump': 'Mega Soda',
+  'item.item_swap': 'Swap Box',
+  'item.spring_pad': 'Spring Pad',
+  'item.sugar_pulse': 'Sugar Pulse',
+  'track.water_park': 'Splash Water Park',
+  'vehicle.cargo_trike': 'Party Cargo Trike',
+  'crown.hudTitle': 'CROWN',
+  'crown.frenzy': '2× FRENZY!',
+  'toast.crownSteal': '{name} stole the Crown!',
+  'toast.sugarPulse': 'Sugar Pulse Wave!',
+  'highlight.title': 'HIGHLIGHT REPLAY',
+  'highlight.skip': 'Skip',
+  'highlight.caption.pileup': 'Wild Pileup!',
+  'highlight.caption.photo_finish': 'Photo Finish!',
+  'highlight.caption.crown_steal': 'Clutch Crown Steal!',
+  'highlight.caption.air_chain': 'Mega Ramp Showtime!',
 } as const;
 
 export type MessageKey = keyof typeof en;

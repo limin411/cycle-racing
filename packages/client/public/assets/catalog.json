@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-02T04:58:02.739Z",
+  "generatedAt": "2027-01-02T05:06:02.873Z",
   "vehicles": [
     {
       "id": "aero_vintage",
@@ -15,6 +15,13 @@
       "modelUrl": "/assets/vehicles/bmx_trick/vehicle.glb",
       "manifestUrl": "/assets/vehicles/bmx_trick/manifest.json",
       "triangles": 20260
+    },
+    {
+      "id": "cargo_trike",
+      "displayName": "聚会三轮货运车",
+      "modelUrl": "/assets/vehicles/cargo_trike/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/cargo_trike/manifest.json",
+      "triangles": 21352
     },
     {
       "id": "cruiser_fat",
@@ -119,6 +126,15 @@
       "totalLength": 1000.0571,
       "defaultLaps": 2,
       "skyPreset": "sunny_day"
+    },
+    {
+      "id": "water_park",
+      "displayName": "波波水上乐园",
+      "modelUrl": "/assets/tracks/water_park/track.glb",
+      "metaUrl": "/assets/tracks/water_park/meta.json",
+      "totalLength": 960.0312,
+      "defaultLaps": 2,
+      "skyPreset": "water_sunny"
     }
   ],
   "props": {
@@ -142,6 +158,10 @@
       {
         "id": "item_mud_slick",
         "modelUrl": "/assets/props/item_mud_slick.glb"
+      },
+      {
+        "id": "item_spring_pad",
+        "modelUrl": "/assets/props/item_spring_pad.glb"
       }
     ],
     "hats": [
@@ -218,6 +238,10 @@
       {
         "id": "prop_bounce_pad",
         "modelUrl": "/assets/props/prop_bounce_pad.glb"
+      },
+      {
+        "id": "prop_giant_crown",
+        "modelUrl": "/assets/props/prop_giant_crown.glb"
       },
       {
         "id": "prop_neon_barrier",

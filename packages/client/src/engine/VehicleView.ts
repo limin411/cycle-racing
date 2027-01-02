@@ -10,6 +10,7 @@ import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.j
 import {
   clamp,
   computeVehicleTransform,
+  lerp,
   shortestSignedDeltaS,
   wheelSpinDelta,
   type Posture,
@@ -32,6 +33,7 @@ export interface VehicleVisualState extends VehicleTransformInput {
   drafting?: boolean;
   magnetTargetId?: string | null;
   crosswindTimer?: number;
+  megaTimer?: number;
 }
 
 export interface VehicleViewOptions {
@@ -517,6 +519,11 @@ export class VehicleView {
       this.shieldMesh.scale.set(0.95 * pulse, 1.25 * pulse, 1.45 * pulse);
       this.shieldMaterial.opacity = 0.18 + Math.sin(this.shieldPhase * 6) * 0.05;
     }
+
+    // v1.3: mega_bump giant 1.5× scale transition.
+    const megaScale = (state.megaTimer ?? 0) > 0 ? 1.5 : 1.0;
+    const nextScale = lerp(this.root.scale.x, megaScale, Math.min(1, safeDt * 10));
+    this.root.scale.setScalar(nextScale);
 
     // Boost exhaust/slipstream glow cone (zero draw calls when cruising).
     const boostActive =

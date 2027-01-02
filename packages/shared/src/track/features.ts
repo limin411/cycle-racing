@@ -172,6 +172,19 @@ const BUILTIN_TRACK_FEATURES: Record<string, TrackFeatures> = {
       { id: 'sz_bounce_1', s: 685, d: 0.0, length: 3.2, width: 2.8, launchVy: 8.6, speedBoostMult: 1.18 },
     ],
   },
+  water_park: {
+    surfaces: [
+      { id: 'wp_water_1', kind: 'water', s: 170, d: 0.0, length: 36, width: 6.2, gripMult: 0.72, speedMult: 0.94 },
+      { id: 'wp_water_2', kind: 'water', s: 490, d: -2.0, length: 32, width: 4.8, gripMult: 0.72, speedMult: 0.92 },
+      { id: 'wp_water_3', kind: 'conveyor_fwd', s: 730, d: 2.2, length: 48, width: 3.2, gripMult: 0.94, speedMult: 1.08, pushSpeed: 3.4 },
+    ],
+    obstacles: [],
+    bouncePads: [
+      { id: 'wp_bounce_1', s: 295, d: -1.6, length: 3.2, width: 3.0, launchVy: 9.4, speedBoostMult: 1.2 },
+      { id: 'wp_bounce_2', s: 610, d: 1.6, length: 3.2, width: 3.0, launchVy: 9.4, speedBoostMult: 1.2 },
+      { id: 'wp_bounce_3', s: 860, d: 0.0, length: 3.2, width: 3.0, launchVy: 9.2, speedBoostMult: 1.22 },
+    ],
+  },
 };
 
 function transformZoneForVariant<T extends { s: number; d: number }>(

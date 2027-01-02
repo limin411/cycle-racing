@@ -32,6 +32,7 @@ describe('assets catalog & track meta loading', () => {
     expect(catalog.vehicles.map((v) => v.id)).toEqual([
       'aero_vintage',
       'bmx_trick',
+      'cargo_trike',
       'cruiser_fat',
       'graybox_road',
       'mountain_bike',
@@ -54,6 +55,7 @@ describe('assets catalog & track meta loading', () => {
       'sky_park',
       'snow_village',
       'sunny_seaside',
+      'water_park',
     ]);
     expect(catalog.tracks.find((t) => t.id === 'graybox_oval')).toMatchObject({
       defaultLaps: 2,
@@ -76,6 +78,7 @@ describe('assets catalog & track meta loading', () => {
       'item_cone',
       'item_decoy_box',
       'item_mud_slick',
+      'item_spring_pad',
     ]);
     expect(catalog.props.hats.map((p) => p.id)).toEqual([
       'hat_beanie',
@@ -98,6 +101,7 @@ describe('assets catalog & track meta loading', () => {
       'neon_sign',
       'pedestrian',
       'prop_bounce_pad',
+      'prop_giant_crown',
       'prop_neon_barrier',
       'prop_pendulum',
       'prop_rolling_log',

@@ -43,6 +43,7 @@ describe('v0.4 modes, ghost replay & team battle helpers', () => {
       'team_battle',
       'party_chaos',
       'time_trial',
+      'crown_chase',
     ]);
     for (const mode of GAME_MODES) expect(isGameMode(mode)).toBe(true);
     expect(isGameMode('unknown')).toBe(false);

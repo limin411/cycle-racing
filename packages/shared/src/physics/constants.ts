@@ -108,3 +108,26 @@ export const TURBO_MUTATOR_ENERGY_MULT = 1.6;
 export const GIANT_HAZARD_SCALE = 1.85;
 export const ALL_ICE_GRIP_MULT = 0.34;
 export const MAP_VOTE_DURATION_MS = 10_000;
+
+// ---------------------------------------------------------------------------
+// v1.3 — crown_chase mode, highlight replay & 4 light-mischief party items
+// ---------------------------------------------------------------------------
+export const CROWN_MATCH_SEC = 90;
+export const CROWN_FRENZY_SEC = 20;
+export const CROWN_IMMUNITY_SEC = 1.5;
+export const CROWN_STEAL_DS = 2.1;
+export const CROWN_STEAL_DD = 1.6;
+export const CROWN_TARGET_SCORE = 100;
+
+export const MEGA_BUMP_SEC = 5.5;
+export const MEGA_BUMP_SCALE = 1.5;
+export const MEGA_BUMP_SPEED_MULT = 1.1;
+export const SPRING_PAD_LIFETIME_SEC = 22;
+export const SPRING_PAD_LAUNCH_VY = 11.2;
+export const SPRING_PAD_SPIN_SEC = 0.65;
+export const SUGAR_PULSE_RANGE_DS = 9.0;
+export const SUGAR_PULSE_RANGE_DD = 5.5;
+export const SUGAR_PULSE_PUSH_VD = 11.0;
+
+export const HIGHLIGHT_WINDOW_SEC = 5;
+export const HIGHLIGHT_SAMPLE_HZ = 10;

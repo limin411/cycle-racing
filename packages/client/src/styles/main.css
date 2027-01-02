@@ -6708,3 +6708,47 @@ body.has-wechat-banner .global-actions {
   min-height: 56px;
 }
 
+/* v1.3 — crown chase badge & highlight replay banner */
+.hud-crown-badge {
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #facc15, #f59e0b);
+  border: 2px solid #1e293b;
+  color: #1e293b;
+  font-weight: 900;
+  font-size: 13px;
+  box-shadow: 0 2px 0 rgba(30, 41, 59, 0.35);
+}
+
+.hud-crown-badge.is-frenzy {
+  background: linear-gradient(135deg, #fb7185, #f59e0b);
+  color: #fff;
+}
+
+.highlight-banner {
+  position: fixed;
+  left: 50%;
+  top: 76px;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 2px solid #facc15;
+  color: #fff;
+  font-weight: 800;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.highlight-pill {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #facc15;
+  color: #0f172a;
+}
+

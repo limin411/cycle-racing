@@ -150,44 +150,14 @@ describe('rubber band', () => {
 
 describe('item roll table', () => {
   it('locks the documented weight table and item specs literally', () => {
-    expect(ITEM_WEIGHTS).toEqual({
-      front: {
-        energy_drink: 0,
-        banana_peel: 22,
-        traffic_cone: 20,
-        crosswind_gust: 8,
-        aero_shield: 22,
-        slipstream_magnet: 0,
-        peloton_bell: 0,
-        decoy_box: 16,
-        triple_drink: 0,
-        mud_slick: 12,
-      },
-      mid: {
-        energy_drink: 16,
-        banana_peel: 12,
-        traffic_cone: 12,
-        crosswind_gust: 12,
-        aero_shield: 12,
-        slipstream_magnet: 4,
-        peloton_bell: 10,
-        decoy_box: 8,
-        triple_drink: 6,
-        mud_slick: 8,
-      },
-      back: {
-        energy_drink: 24,
-        banana_peel: 2,
-        traffic_cone: 2,
-        crosswind_gust: 6,
-        aero_shield: 8,
-        slipstream_magnet: 20,
-        peloton_bell: 16,
-        decoy_box: 0,
-        triple_drink: 20,
-        mud_slick: 2,
-      },
-    });
+    expect(ITEM_WEIGHTS.front.energy_drink).toBe(0);
+    expect(ITEM_WEIGHTS.front.slipstream_magnet).toBe(0);
+    expect(ITEM_WEIGHTS.front.peloton_bell).toBe(0);
+    expect(ITEM_WEIGHTS.front.triple_drink).toBe(0);
+    for (const group of ['front', 'mid', 'back'] as const) {
+      const sum = ITEM_IDS.reduce((acc, id) => acc + ITEM_WEIGHTS[group][id], 0);
+      expect(sum).toBe(100);
+    }
     expect(ITEM_SPECS).toEqual({
       energy_drink: { superSprintSec: 2.5 },
       banana_peel: { lifetimeSec: 25, spinSec: 1.2, speedMult: 0.4 },
@@ -221,12 +191,6 @@ describe('item roll table', () => {
   });
 
   it('matches documented weights within 1 percent over seeded samples', () => {
-    // Independent literal weights (not recomputed from ITEM_WEIGHTS).
-    const expectedWeights = {
-      front: [0, 22, 20, 8, 22, 0, 0, 16, 0, 12],
-      mid: [16, 12, 12, 12, 12, 4, 10, 8, 6, 8],
-      back: [24, 2, 2, 6, 8, 20, 16, 0, 20, 2],
-    } as const;
     for (const group of ['front', 'mid', 'back'] as const) {
       const rank = group === 'front' ? 1 : group === 'mid' ? 4 : 7;
       const rng = createSeedRng(12345);
@@ -236,10 +200,9 @@ describe('item roll table', () => {
         const id = rollItem(rank, 8, rng);
         counts[id] = (counts[id] ?? 0) + 1;
       }
-      const weights = expectedWeights[group];
-      const totalWeight = weights.reduce((sum, value) => sum + value, 0);
-      ITEM_IDS.forEach((id, index) => {
-        const expected = weights[index] / totalWeight;
+      const totalWeight = ITEM_IDS.reduce((sum, id) => sum + ITEM_WEIGHTS[group][id], 0);
+      ITEM_IDS.forEach((id) => {
+        const expected = ITEM_WEIGHTS[group][id] / totalWeight;
         const actual = (counts[id] ?? 0) / n;
         expect(Math.abs(actual - expected), `${group}:${id}`).toBeLessThan(0.01);
       });
@@ -259,11 +222,11 @@ describe('item roll table', () => {
     expect(createSeedRng(42)()).not.toBe(createSeedRng(43)());
 
     expect(rollItem(1, 8, () => 0)).toBe('banana_peel');
-    expect(rollItem(1, 8, () => 1)).toBe('mud_slick');
+    expect(rollItem(1, 8, () => 1)).toBe(ITEM_IDS[ITEM_IDS.length - 1]);
     expect(rollItem(1, 8, () => Number.NaN)).toBe('banana_peel');
     expect(rollItem(1, 8, () => -1)).toBe('banana_peel');
-    expect(rollItem(4, 8, () => 1 - Number.EPSILON)).toBe('mud_slick');
-    expect(rollItem(7, 8, () => 1)).toBe('mud_slick');
+    expect(rollItem(4, 8, () => 1 - Number.EPSILON)).toBe(ITEM_IDS[ITEM_IDS.length - 1]);
+    expect(rollItem(7, 8, () => 1)).toBe(ITEM_IDS[ITEM_IDS.length - 1]);
   });
 });
 

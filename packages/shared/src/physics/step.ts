@@ -49,6 +49,7 @@ import {
   LANDING_ENERGY,
   LOW_GRAVITY_MULT,
   MAGNET_SPEED_MULT,
+  MEGA_BUMP_SPEED_MULT,
   MUD_SLICK_SPEED_MULT,
   OFFROAD_DECEL,
   OFFROAD_SPEED_MULT,
@@ -104,6 +105,10 @@ export interface RacerState {
   coneSlowTimer: number;
   /** v0.3: remaining seconds of mud_slick slowdown. */
   mudSlowTimer: number;
+  /** v1.3: remaining seconds of mega_bump giant form. */
+  megaTimer: number;
+  /** v1.3: accumulated score in crown_chase mode. */
+  crownScore: number;
   drafting: boolean;
   lastConsumedItemSeq: number;
   /** Party award statistics. */
@@ -225,6 +230,8 @@ function createEmptyRacer(id: string): RacerState {
     crosswindTimer: 0,
     coneSlowTimer: 0,
     mudSlowTimer: 0,
+    megaTimer: 0,
+    crownScore: 0,
     drafting: false,
     lastConsumedItemSeq: 0,
     itemsUsed: 0,
@@ -320,6 +327,7 @@ export function stepRacer(
   state.crosswindTimer = Math.max(0, state.crosswindTimer - dt);
   state.coneSlowTimer = Math.max(0, state.coneSlowTimer - dt);
   state.mudSlowTimer = Math.max(0, state.mudSlowTimer - dt);
+  state.megaTimer = Math.max(0, state.megaTimer - dt);
   state.hopCooldownTimer = Math.max(0, state.hopCooldownTimer - dt);
   state.hopBufferTimer = Math.max(0, state.hopBufferTimer - dt);
 
@@ -407,7 +415,11 @@ export function stepRacer(
   const magnetActive = state.magnetTimer > 0 && state.magnetTargetId !== null;
   const magnetMod = magnetActive ? MAGNET_SPEED_MULT : 1;
   const coneMod = state.coneSlowTimer > 0 ? CONE_SPEED_MULT : 1;
-  const mudMod = state.mudSlowTimer > 0 && !bypassOffroad && state.shieldTimer <= 0 ? MUD_SLICK_SPEED_MULT : 1;
+  const mudMod =
+    state.mudSlowTimer > 0 && !bypassOffroad && state.shieldTimer <= 0 && state.megaTimer <= 0
+      ? MUD_SLICK_SPEED_MULT
+      : 1;
+  const megaMod = state.megaTimer > 0 ? MEGA_BUMP_SPEED_MULT : 1;
   const target = stalled
     ? 0
     : Math.max(
@@ -419,6 +431,7 @@ export function stepRacer(
           surfaceSpeedMod *
           boostMod *
           turboMod *
+          megaMod *
           rubberBand *
           draft *
           magnetMod *

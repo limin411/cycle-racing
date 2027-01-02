@@ -25,6 +25,7 @@ import {
   transformTrackMetaForVariant,
   wrapArcLength,
   type BoxState,
+  type CrownState,
   type DynamicObstacle,
   type GhostReplay,
   type LayoutVariant,
@@ -116,6 +117,7 @@ export interface RacerRenderState {
   drafting?: boolean;
   magnetTargetId?: string | null;
   crosswindTimer?: number;
+  megaTimer?: number;
   pendingItem?: string | null;
   itemRollEndsAtServerTime?: number | null;
 }
@@ -391,7 +393,12 @@ export class TrackScene {
     decoy_box: [],
     mud_slick: [],
     peloton_bell: [],
+    spring_pad: [],
   };
+  private crownMesh: THREE.Group | null = null;
+  private crownBeacon: THREE.Mesh | null = null;
+  private crownState: CrownState | null = null;
+  private crownLoading = false;
   private readonly hazardTemplates: Partial<Record<WorldHazard['kind'], THREE.Object3D>> = {};
   private readonly hazardLoading = new Set<WorldHazard['kind']>();
   private magnetLine: THREE.Line | null = null;
@@ -1288,6 +1295,73 @@ export class TrackScene {
     this.featureOwnedMats.length = 0;
   }
 
+  setCrownState(crown: CrownState | null): void {
+    this.crownState = crown;
+    if (!crown) {
+      if (this.crownMesh) this.crownMesh.visible = false;
+      if (this.crownBeacon) this.crownBeacon.visible = false;
+      return;
+    }
+    if (!this.crownMesh && !this.crownLoading) {
+      this.crownLoading = true;
+      void this.assetManager
+        .loadProp('prop_giant_crown')
+        .then((prop) => {
+          this.crownLoading = false;
+          if (this.disposed) return;
+          const wrap = new THREE.Group();
+          const model = prop.scene.clone(true);
+          model.scale.setScalar(0.85);
+          wrap.add(model);
+          const beam = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.95, 1.45, 16, 16, 1, true),
+            new THREE.MeshBasicMaterial({
+              color: 0xfacc15,
+              transparent: true,
+              opacity: 0.22,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            }),
+          );
+          beam.position.y = 8;
+          this.crownBeacon = beam;
+          wrap.add(beam);
+          this.crownMesh = wrap;
+          this.scene.add(wrap);
+        })
+        .catch(() => {
+          this.crownLoading = false;
+        });
+    }
+  }
+
+  private updateCrownVisual(): void {
+    if (!this.crownMesh || !this.crownState || !this.meta || this.phase !== 'racing') {
+      if (this.crownMesh) this.crownMesh.visible = false;
+      return;
+    }
+    this.crownMesh.visible = true;
+    const bob = Math.sin(this.elapsed * 4.5) * 0.22;
+    if (this.crownState.holderId) {
+      const view = this.views.get(this.crownState.holderId);
+      if (view) {
+        this.crownMesh.position.set(view.root.position.x, view.root.position.y + 2.55 + bob, view.root.position.z);
+        this.crownMesh.rotation.y += 0.04;
+        if (this.crownBeacon) this.crownBeacon.visible = false;
+        return;
+      }
+    }
+    const sample = sampleTrack(this.meta, this.crownState.s);
+    this.crownMesh.position.set(
+      sample.pos[0] + sample.right[0] * this.crownState.d + sample.up[0] * (1.2 + bob),
+      sample.pos[1] + sample.right[1] * this.crownState.d + sample.up[1] * (1.2 + bob),
+      sample.pos[2] + sample.right[2] * this.crownState.d + sample.up[2] * (1.2 + bob),
+    );
+    this.crownMesh.rotation.y += 0.03;
+    if (this.crownBeacon) this.crownBeacon.visible = true;
+  }
+
   private updateDynamicObstacleVisuals(): void {
     if (this.dynamicObstacleNodes.length === 0) return;
     const t = this.featureClockSec ?? this.elapsed;
@@ -1341,7 +1415,7 @@ export class TrackScene {
     this.boxStates.clear();
     for (const view of this.hazardViews.values()) view.removeFromParent();
     this.hazardViews.clear();
-    for (const kind of ['banana_peel', 'traffic_cone', 'decoy_box', 'mud_slick', 'peloton_bell'] as const) {
+    for (const kind of ['banana_peel', 'traffic_cone', 'decoy_box', 'mud_slick', 'peloton_bell', 'spring_pad'] as const) {
       for (const view of this.hazardPools[kind]) {
         view.removeFromParent();
       }
@@ -1455,6 +1529,7 @@ export class TrackScene {
       drafting: racer.drafting === true,
       magnetTargetId: racer.magnetTargetId ?? null,
       crosswindTimer: racer.crosswindTimer ?? 0,
+      megaTimer: racer.megaTimer ?? 0,
     });
   }
 
@@ -1583,7 +1658,9 @@ export class TrackScene {
           ? 'item_decoy_box'
           : kind === 'mud_slick'
             ? 'item_mud_slick'
-            : 'item_cone';
+            : kind === 'spring_pad'
+              ? 'item_spring_pad'
+              : 'item_cone';
     this.hazardLoading.add(kind);
     void this.assetManager
       .loadProp(propId)
@@ -2154,6 +2231,7 @@ export class TrackScene {
         visual.drafting = target.drafting === true;
         visual.magnetTargetId = target.magnetTargetId ?? null;
         visual.crosswindTimer = target.crosswindTimer ?? 0;
+        visual.megaTimer = target.megaTimer ?? 0;
       } else {
         const deltaS = shortestSignedDeltaS(visual.s, target.s, meta.totalLength);
         visual.s = wrapArcLength(visual.s + deltaS * remoteSmoothing, meta.totalLength);
@@ -2171,6 +2249,7 @@ export class TrackScene {
         visual.drafting = target.drafting === true;
         visual.magnetTargetId = target.magnetTargetId ?? null;
         visual.crosswindTimer = target.crosswindTimer ?? 0;
+        visual.megaTimer = target.megaTimer ?? 0;
       }
       view.update(visual, dt);
     }
@@ -2499,6 +2578,7 @@ export class TrackScene {
     this.updateMagnetLine();
     this.updateBoxMatrices(this.elapsed);
     this.updateDynamicObstacleVisuals();
+    this.updateCrownVisual();
     this.updateDecorAnimation();
     this.updateCamera(dt);
     if (this.showcaseActive && this.phase === 'lobby') {

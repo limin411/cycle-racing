@@ -115,6 +115,10 @@ describe('protocol messages & constants', () => {
       'decoy_box',
       'triple_drink',
       'mud_slick',
+      'mega_bump',
+      'item_swap',
+      'spring_pad',
+      'sugar_pulse',
     ]);
   });
 });
