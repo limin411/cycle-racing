@@ -20,16 +20,20 @@ import {
   computeRampSurfaceH,
   computeRubberBand,
   DEFAULT_VEHICLE_ID as SHARED_DEFAULT_VEHICLE_ID,
+  getTrackFeatures,
   getTrackMeta,
   getVehicleStats,
   shortestSignedDeltaS,
   stepRacer,
+  transformTrackMetaForVariant,
   wrapArcLength,
 } from '@cycle-racing/shared';
 import type {
   C2SMessage,
   CupState,
   EmoteId,
+  LayoutVariant,
+  MutatorId,
   PartyAward,
   PlayerInput,
   Posture,
@@ -41,6 +45,7 @@ import type {
   S2CMessage,
   TeamBattleSummary,
   TeamId,
+  TrackFeatures,
   TrackMeta,
 } from '@cycle-racing/shared';
 
@@ -278,6 +283,12 @@ export function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta 
     lastLapMs: snapshot.lastLapMs ?? null,
     bestLapMs: snapshot.bestLapMs ?? null,
     airTrickCount: finiteNumber(snapshot.airTrickCount),
+    hopCooldownTimer: finiteNumber(snapshot.hopCooldownTimer),
+    hopBufferTimer: 0,
+    hopActive: false,
+    hopCount: finiteNumber(snapshot.hopCount),
+    perfectDodgeCount: finiteNumber(snapshot.perfectDodgeCount),
+    onBouncePad: false,
   };
   // Reconstruct internal jump/ramp/pad latches from the authoritative snapshot so
   // replaying pending inputs mid-air never collapses the predicted hop to h = 0.
@@ -365,6 +376,8 @@ export function buildPredictionStepOptions(
   elapsedMs: number,
   vehicleId = DEFAULT_VEHICLE_ID,
   vehicleStatsEnabled = false,
+  trackFeatures: TrackFeatures | null = null,
+  mutators: readonly MutatorId[] = [],
 ) {
   const field = latest.map((r) => ({ id: r.id, s: r.s, d: r.d, finished: r.finished }));
   const selfIdx = field.findIndex((r) => r.id === predicted.id);
@@ -397,6 +410,8 @@ export function buildPredictionStepOptions(
     rubberBand,
     magnetTargetD: magnetTarget ? magnetTarget.d : null,
     vehicleStats: getVehicleStats(vehicleId, vehicleStatsEnabled),
+    trackFeatures,
+    mutators,
   };
 }
 
@@ -856,6 +871,14 @@ export class NetClient {
     this.sendRaw({ type: 'return_to_lobby' });
   }
 
+  castVote(candidateId: string): void {
+    this.sendRaw({ type: 'cast_vote', candidateId });
+  }
+
+  startVote(): void {
+    this.sendRaw({ type: 'start_vote' });
+  }
+
   sendInput(input: PlayerInput): void {
     this.sendRaw({ type: 'input', data: input });
 
@@ -1172,9 +1195,17 @@ export class NetClient {
     if (Math.abs(this.visualErrorH) < 0.001) this.visualErrorH = 0;
   }
 
-  /** Shared options matching the authoritative server's Phase 2 & v0.2 modifiers. */
+  /** Shared options matching the authoritative server's Phase 2, v0.2 & v1.2 modifiers. */
   private predictionStepOptions(predicted: RacerState, meta: TrackMeta) {
     const localPlayer = this._room?.players.find((p) => p.id === this._playerId);
+    const trackId = this._room?.activeTrackId || this._room?.config?.trackId || DEFAULT_TRACK_ID;
+    const variant: LayoutVariant = this._room?.config?.layoutVariant ?? 'normal';
+    let features: TrackFeatures | null = null;
+    try {
+      features = getTrackFeatures(trackId, getTrackMeta(trackId), variant);
+    } catch {
+      features = null;
+    }
     return buildPredictionStepOptions(
       predicted,
       this.latestSnapshot?.racers ?? [],
@@ -1183,6 +1214,8 @@ export class NetClient {
       this.getRaceElapsedMs(),
       localPlayer?.vehicleId ?? SHARED_DEFAULT_VEHICLE_ID,
       this._room?.config.vehicleStatsEnabled === true,
+      features,
+      this._room?.config.mutators ?? [],
     );
   }
 
@@ -1204,11 +1237,12 @@ export class NetClient {
   private getActiveTrackMeta(): TrackMeta | null {
     const room = this._room;
     const trackId = room?.activeTrackId || room?.config?.trackId || DEFAULT_TRACK_ID;
+    const variant: LayoutVariant = room?.config?.layoutVariant ?? 'normal';
     try {
-      return getTrackMeta(trackId);
+      return transformTrackMetaForVariant(getTrackMeta(trackId), variant);
     } catch {
       try {
-        return getTrackMeta(DEFAULT_TRACK_ID);
+        return transformTrackMetaForVariant(getTrackMeta(DEFAULT_TRACK_ID), variant);
       } catch {
         return null;
       }

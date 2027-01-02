@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-02
+
+### Added
+
+- **Bunny-hop dodge (`hop`, free 1.0s cooldown)**: Added a single light skill action (`X` / `Z` / `L` on desktop, `HOP` button on mobile touch controls, `Y` / `RB` on gamepad) with input buffering that hops cleanly over bananas, cones, mud slicks, decoy boxes, and hoppable barriers/logs, awarding `+12` boost energy with a "Nice Dodge!" toast & chime.
+- **7-track interactive retrofits & 7 new Blender Stylized-PBR props**: Retrofitted all 7 formal tracks with deterministic surface zones (`ice`, `mud`, `water`, shortcut boost strips), dynamic obstacles (`prop_pendulum`, `prop_neon_barrier`, `prop_rolling_log`), and bounce pads (`prop_bounce_pad`, `prop_surface_ice`, `prop_surface_mud`, `prop_surface_water`) rendered identically from shared physics poses while leaving static road clearance intact.
+- **Mirror & Reverse track variants (`layoutVariant`)**: Pure shared spline & trigger transform with mirrored geometry winding correction and reverse ramp markers, expanding the 7 formal tracks into 21 distinct layouts.
+- **Party Mutators (`mutators`)**: Stackable lobby modifiers — `low_gravity`, `giant_hazards`, `turbo_boost`, `mystery_boxes`, `all_ice`, and `double_items` — synchronized across physics, server hazards, HUD, and 3D visuals.
+- **Lobby Map Voting**: Automatic 10-second 3-option vote (track + layout variant) after returning to lobby from results, with host start/override controls and live vote counts.
+
 ## [1.1.0] - 2027-01-02
 
 ### Added

@@ -90,3 +90,21 @@ export const PELOTON_BELL_SPEED = 29;
 export const PELOTON_BELL_SPIN_SEC = 0.95;
 export const PELOTON_BELL_SPEED_MULT = 0.55;
 export const PELOTON_BELL_MAX_SEC = 14;
+
+// ---------------------------------------------------------------------------
+// v1.2 — bunny-hop dodge, bounce pads & party mutators
+// ---------------------------------------------------------------------------
+export const HOP_COOLDOWN_SEC = 1.0;
+export const HOP_LAUNCH_VY = 5.4; // ~0.66m peak height, ~0.49s airtime under normal gravity
+export const HOP_BUFFER_SEC = 0.14;
+export const HOP_CLEAR_MIN_H = 0.28; // height threshold clearing ground hazards (banana/cone/mud)
+export const HOP_DODGE_ENERGY = 12;
+export const HOP_DODGE_DS = 2.0;
+export const HOP_DODGE_DD = 1.65;
+
+export const LOW_GRAVITY_MULT = 0.58;
+export const TURBO_MUTATOR_SPEED_MULT = 1.24;
+export const TURBO_MUTATOR_ENERGY_MULT = 1.6;
+export const GIANT_HAZARD_SCALE = 1.85;
+export const ALL_ICE_GRIP_MULT = 0.34;
+export const MAP_VOTE_DURATION_MS = 10_000;

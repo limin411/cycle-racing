@@ -419,6 +419,8 @@ async function main(): Promise<void> {
       net.setReady(ready);
     },
     onConfigChange: (config: RoomConfig) => net.updateRoomConfig(config),
+    onCastVote: (candidateId: string) => net.castVote(candidateId),
+    onStartVote: () => net.startVote(),
     onStartRace: () => {
       unlockAllAudio();
       audio.play('ui_start');
@@ -591,6 +593,7 @@ async function main(): Promise<void> {
       phase === 'lobby' || phase === 'countdown'
         ? room.config.trackId
         : room.activeTrackId || room.config.trackId;
+    trackScene.setRoomVariant(room.config.layoutVariant ?? 'normal', room.config.mutators ?? []);
     ensureTrack(trackId);
   };
 
@@ -839,6 +842,19 @@ async function main(): Promise<void> {
       if (eventId === 'crosswind_storm' || eventId === 'tailwind_frenzy' || eventId === 'banana_rain') {
         ui.showToast(t(`toast.chaos.${eventId}` as Parameters<typeof t>[0]), 'info');
       }
+    } else if (event.kind === 'hop_dodge') {
+      if (relevant) {
+        const energy = typeof payload.energy === 'number' ? Math.round(payload.energy) : 12;
+        ui.showToast(t('toast.hopDodge', { energy }), 'success');
+        audio.play('boost_pad');
+        input.vibrate(25);
+      }
+    } else if (event.kind === 'bounce_pad') {
+      if (relevant) {
+        ui.showToast(t('toast.bouncePad'), 'info');
+        audio.play('boost_pad');
+        input.vibrate(20);
+      }
     }
   });
 
@@ -1067,6 +1083,7 @@ async function main(): Promise<void> {
     const slowMo = nextSlowMoTimer(finishSlowMoRemaining, dt);
     finishSlowMoRemaining = slowMo.remaining;
     trackScene.setGhostElapsedMs(phase === 'racing' ? net.getRaceElapsedMs() : 0);
+    trackScene.setFeatureClock(phase === 'racing' ? net.getRaceElapsedMs() / 1000 : null);
     trackScene.renderFrame(dt * slowMo.scale, true);
     if (tvOverlay && (phase === 'racing' || phase === 'countdown')) {
       const snapNow = net.getLatestSnapshot();

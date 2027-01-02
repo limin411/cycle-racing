@@ -5,6 +5,8 @@
 
 export * from './protocol/messages.js';
 export * from './track/spline.js';
+export * from './track/variant.js';
+export * from './track/features.js';
 export * from './physics/constants.js';
 export * from './physics/step.js';
 export * from './physics/drafting.js';

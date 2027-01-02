@@ -44,12 +44,19 @@ import {
   FINISH_GRACE_SEC,
   GHOST_MAX_FRAMES,
   GHOST_SAMPLE_HZ,
+  GIANT_HAZARD_SCALE,
+  HOP_CLEAR_MIN_H,
+  HOP_DODGE_DD,
+  HOP_DODGE_DS,
+  HOP_DODGE_ENERGY,
   ITEM_BOX_PICKUP_DD,
   ITEM_BOX_PICKUP_DS,
   ITEM_BOX_RESPAWN_MS,
   ITEM_ROLL_DURATION_MS,
+  LAYOUT_VARIANTS,
   MAGNET_DURATION_SEC,
   MAGNET_RANGE_M,
+  MAP_VOTE_DURATION_MS,
   MAX_LAPS,
   MAX_RACERS,
   MIN_LAPS,
@@ -72,7 +79,9 @@ import {
   createSeedRng,
   createStartGrid,
   getCatalog,
+  getDynamicObstaclePose,
   getLobbyStartReadiness,
+  getTrackFeatures,
   getTrackMeta,
   getVehicleStats,
   isAiDifficulty,
@@ -80,6 +89,8 @@ import {
   isEmoteId,
   isGameMode,
   isHatUnlocked,
+  isLayoutVariant,
+  isMutatorId,
   isTeamId,
   pointsForRank,
   quantizeGhostFrame,
@@ -90,6 +101,7 @@ import {
   sampleTrack,
   shortestSignedDeltaS,
   stepRacer,
+  transformTrackMetaForVariant,
   type SeedRng,
   type BoxState,
   type C2SMessage,
@@ -97,6 +109,10 @@ import {
   type CupState,
   type GhostFrame,
   type ItemId,
+  type LayoutVariant,
+  type MapVoteCandidate,
+  type MapVoteState,
+  type MutatorId,
   type PartyAward,
   type PlayerInput,
   type PlayerRole,
@@ -234,6 +250,9 @@ export class RoomManager {
   private ghostBuffers = new Map<string, GhostFrame[]>();
   private hazardSeq = 0;
   private aiSeq = 0;
+  private mapVote: MapVoteState | undefined;
+  private dodgeAwarded = new Map<string, Set<string>>();
+  private obstacleHitCooldown = new Map<string, number>();
   private rng: SeedRng = createSeedRng(1);
   private lastResult: { rankings: RaceResultRow[]; awards: PartyAward[]; cup?: CupState; teamBattle?: TeamBattleSummary } | undefined;
   private prevBoostPad = new Map<string, boolean>();
@@ -325,6 +344,12 @@ export class RoomManager {
       case 'return_to_lobby':
         this.handleReturnToLobby(client, record);
         break;
+      case 'cast_vote':
+        this.handleCastVote(client, record, message);
+        break;
+      case 'start_vote':
+        this.handleStartVote(client, record);
+        break;
       case 'emote':
         this.handleEmote(client, record, message);
         break;
@@ -385,10 +410,22 @@ export class RoomManager {
       });
     const state: RoomState = {
       phase: this.phase,
-      config: { ...this.config, gpTracks: [...this.config.gpTracks] },
+      config: {
+        ...this.config,
+        gpTracks: [...this.config.gpTracks],
+        mutators: [...(this.config.mutators ?? [])],
+        layoutVariant: this.config.layoutVariant ?? 'normal',
+      },
       players,
       activeTrackId: this.activeTrackId,
     };
+    if (this.mapVote) {
+      state.mapVote = {
+        ...this.mapVote,
+        candidates: this.mapVote.candidates.map((c) => ({ ...c })),
+        votes: { ...this.mapVote.votes },
+      };
+    }
     if (this.raceStartedAtServerTime !== undefined) {
       state.raceStartedAtServerTime = this.raceStartedAtServerTime;
     }
@@ -826,6 +863,19 @@ export class RoomManager {
         : message.unlockAllCosmetics;
     const mode = message.mode === undefined ? this.config.mode : message.mode;
     const rawGpTracks = message.gpTracks === undefined ? this.config.gpTracks : message.gpTracks;
+    const rawVariant =
+      message.layoutVariant === undefined
+        ? (this.config.layoutVariant ?? 'normal')
+        : message.layoutVariant;
+    const rawMutators =
+      message.mutators === undefined ? (this.config.mutators ?? []) : message.mutators;
+    const variantValid = isLayoutVariant(rawVariant);
+    const mutatorsValid =
+      Array.isArray(rawMutators) &&
+      rawMutators.every((m) => isMutatorId(m));
+    const uniqueMutators: MutatorId[] = mutatorsValid
+      ? [...new Set(rawMutators as MutatorId[])]
+      : [];
     let trackValid = false;
     if (typeof trackId === 'string' && trackId.length > 0) {
       try {
@@ -870,7 +920,9 @@ export class RoomManager {
       typeof vehicleStatsEnabled !== 'boolean' ||
       (unlockAllCosmetics !== undefined && typeof unlockAllCosmetics !== 'boolean') ||
       !isGameMode(mode) ||
-      !gpTracksValid
+      !gpTracksValid ||
+      !variantValid ||
+      !mutatorsValid
     ) {
       this.sendError(client, 'invalid_room_config', 'Invalid room configuration values');
       return;
@@ -886,7 +938,106 @@ export class RoomManager {
       mode,
       gpTracks: sanitizedGpTracks,
       ...(unlockAllCosmetics !== undefined ? { unlockAllCosmetics } : {}),
+      layoutVariant: rawVariant as LayoutVariant,
+      mutators: uniqueMutators,
     };
+    this.broadcastRoomUpdate();
+  }
+
+  private handleStartVote(client: RoomClient, record: PlayerRecord | undefined): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room first');
+      return;
+    }
+    if (!record.player.isHost) {
+      this.sendError(client, 'not_host', 'Only the host can start a map vote');
+      return;
+    }
+    if (this.phase !== 'lobby') {
+      this.sendError(client, 'invalid_phase', 'Map vote is only available in the lobby');
+      return;
+    }
+    this.beginMapVote(this.now());
+  }
+
+  private handleCastVote(
+    client: RoomClient,
+    record: PlayerRecord | undefined,
+    message: Record<string, unknown>,
+  ): void {
+    if (!record) {
+      this.sendError(client, 'not_joined', 'Join the room before voting');
+      return;
+    }
+    if (this.phase !== 'lobby' || !this.mapVote || !this.mapVote.active) {
+      this.sendError(client, 'no_active_vote', 'No map vote is currently active');
+      return;
+    }
+    const candidateId = message.candidateId;
+    if (
+      typeof candidateId !== 'string' ||
+      !this.mapVote.candidates.some((c) => c.id === candidateId)
+    ) {
+      this.sendError(client, 'invalid_vote', 'Invalid vote candidate');
+      return;
+    }
+    this.mapVote.votes[record.id] = candidateId;
+    this.broadcastRoomUpdate();
+  }
+
+  private beginMapVote(now: number): void {
+    const publicTracks = getCatalog()
+      .tracks.filter((t) => t.hidden !== true)
+      .map((t) => t.id);
+    if (publicTracks.length === 0) return;
+    const pool = [...publicTracks];
+    const candidates: MapVoteCandidate[] = [];
+    const pickCount = Math.min(3, pool.length);
+    for (let i = 0; i < pickCount; i++) {
+      const idx = Math.floor(Math.random() * pool.length);
+      const trackId = pool.splice(idx, 1)[0]!;
+      const layoutVariant: LayoutVariant =
+        LAYOUT_VARIANTS[Math.floor(Math.random() * LAYOUT_VARIANTS.length)] ?? 'normal';
+      candidates.push({
+        id: `vote_${i + 1}`,
+        trackId,
+        layoutVariant,
+      });
+    }
+    this.mapVote = {
+      active: true,
+      endsAtServerTime: now + MAP_VOTE_DURATION_MS,
+      candidates,
+      votes: {},
+    };
+    this.broadcastRoomUpdate();
+  }
+
+  private checkMapVoteExpiry(now: number): void {
+    if (!this.mapVote || !this.mapVote.active) return;
+    if (now < this.mapVote.endsAtServerTime) return;
+    const counts = new Map<string, number>();
+    for (const c of this.mapVote.candidates) counts.set(c.id, 0);
+    for (const cid of Object.values(this.mapVote.votes)) {
+      if (counts.has(cid)) counts.set(cid, (counts.get(cid) ?? 0) + 1);
+    }
+    let best: MapVoteCandidate = this.mapVote.candidates[0]!;
+    let bestVotes = -1;
+    for (const c of this.mapVote.candidates) {
+      const v = counts.get(c.id) ?? 0;
+      if (v > bestVotes) {
+        bestVotes = v;
+        best = c;
+      }
+    }
+    this.mapVote.active = false;
+    this.mapVote.winnerId = best.id;
+    this.config = {
+      ...this.config,
+      trackId: best.trackId,
+      layoutVariant: best.layoutVariant,
+    };
+    this.activeTrackId = best.trackId;
     this.broadcastRoomUpdate();
   }
 
@@ -1224,7 +1375,7 @@ export class RoomManager {
     this.raceStartedAtServerTime = undefined;
     this.startAtServerTime = undefined;
     this.activeTrackId = this.config.trackId;
-    this.broadcastRoomUpdate();
+    this.beginMapVote(now);
   }
 
   private handleInput(
@@ -1246,6 +1397,7 @@ export class RoomManager {
     const throttle = data.throttle;
     const brake = data.brake;
     const boost = data.boost;
+    const hop = data.hop;
     const itemUseSeq = data.itemUseSeq;
     const isBit = (v: unknown) => v === 0 || v === 1;
     if (
@@ -1256,6 +1408,7 @@ export class RoomManager {
       !isBit(throttle) ||
       !isBit(brake) ||
       !isBit(boost) ||
+      (hop !== undefined && !isBit(hop)) ||
       typeof itemUseSeq !== 'number' ||
       !Number.isFinite(itemUseSeq) ||
       itemUseSeq < 0
@@ -1269,6 +1422,7 @@ export class RoomManager {
       throttle: throttle as 0 | 1,
       brake: brake as 0 | 1,
       boost: boost as 0 | 1,
+      ...(hop !== undefined ? { hop: hop as 0 | 1 } : {}),
       itemUseSeq,
     };
     // Countdown boost-start window: latch the first boost press timestamp.
@@ -1368,6 +1522,11 @@ export class RoomManager {
     let cursor = this.lastNowMs;
     const target = now;
     this.lastNowMs = now;
+
+    if (this.phase === 'lobby') {
+      this.checkMapVoteExpiry(target);
+      return;
+    }
 
     if (this.phase === 'countdown' && this.startAtServerTime !== undefined) {
       const goTime = this.startAtServerTime;
@@ -1572,14 +1731,25 @@ export class RoomManager {
         record?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
         this.config.vehicleStatsEnabled,
       );
+      const trackFeatures = this.featuresForActiveTrack();
+      const mutators = this.config.mutators ?? [];
       stepRacer(racer, input, meta, dt, laps, {
         elapsedMs: Math.round(this.raceClockMs),
         rubberBand,
         draft: draft.speedMult,
         magnetTargetD: magnetTarget ? magnetTarget.d : null,
         vehicleStats,
+        trackFeatures,
+        mutators,
       });
 
+      if (racer.stepTriggeredBouncePad) {
+        this.broadcast({
+          type: 'event',
+          kind: 'bounce_pad',
+          payload: { playerId: racer.id, s: Number(racer.s.toFixed(2)) },
+        });
+      }
       if (racer.stepTriggeredAirTrick) {
         this.broadcast({
           type: 'event',
@@ -1616,9 +1786,15 @@ export class RoomManager {
           const dd = Math.abs(racer.d - trig.d);
           if (ds > ITEM_BOX_PICKUP_DS || dd > ITEM_BOX_PICKUP_DD) continue;
           box.active = false;
-          const respawnMs =
+          const baseRespawnMs =
             this.config.mode === 'party_chaos' ? CHAOS_RESPAWN_MS : ITEM_BOX_RESPAWN_MS;
+          const respawnMs = (this.config.mutators ?? []).includes('double_items')
+            ? Math.max(1200, Math.round(baseRespawnMs * 0.5))
+            : baseRespawnMs;
           box.respawnAtServerTime = stepServerTime + respawnMs;
+          if ((this.config.mutators ?? []).includes('double_items')) {
+            racer.boostEnergy = Math.min(100, racer.boostEnergy + 10);
+          }
           const item =
             this.config.mode === 'party_chaos'
               ? rollChaosItem(this.rng)
@@ -1696,6 +1872,7 @@ export class RoomManager {
       },
     );
     this.updateWorldHazards(stepServerTime, dt, meta);
+    this.updateDynamicObstacles(stepServerTime, meta);
     this.updateMagnets();
 
     // v0.4: Party Chaos periodic global event (crosswind storm / tailwind frenzy / banana rain).
@@ -2042,10 +2219,83 @@ export class RoomManager {
     }
   }
 
+  private awardHopDodge(racer: RacerState, sourceKey: string): void {
+    let seen = this.dodgeAwarded.get(racer.id);
+    if (!seen) {
+      seen = new Set();
+      this.dodgeAwarded.set(racer.id, seen);
+    }
+    if (seen.has(sourceKey)) return;
+    seen.add(sourceKey);
+    racer.perfectDodgeCount += 1;
+    racer.boostEnergy = Math.min(100, racer.boostEnergy + HOP_DODGE_ENERGY);
+    this.broadcast({
+      type: 'event',
+      kind: 'hop_dodge',
+      payload: {
+        playerId: racer.id,
+        energy: HOP_DODGE_ENERGY,
+        dodgeCount: racer.perfectDodgeCount,
+      },
+    });
+  }
+
+  private updateDynamicObstacles(stepServerTime: number, meta: TrackMeta): void {
+    const features = this.featuresForActiveTrack();
+    if (!features.obstacles.length) return;
+    const total = meta.totalLength;
+    const timeSec = this.raceClockMs / 1000;
+    const giant = (this.config.mutators ?? []).includes('giant_hazards');
+    const scale = giant ? GIANT_HAZARD_SCALE : 1;
+    for (const obs of features.obstacles) {
+      const pose = getDynamicObstaclePose(obs, timeSec);
+      if (!pose.active) continue;
+      const hitDs = obs.kind === 'pendulum' ? 1.1 : 1.0;
+      const hitDd = (obs.width * 0.5 + 0.35) * (obs.kind === 'log' ? scale : 1);
+      for (const victim of this.racers) {
+        if (victim.finished || victim.eliminated) continue;
+        const ds = Math.abs(shortestSignedDeltaS(victim.s, obs.s, total));
+        const dd = Math.abs(victim.d - pose.d);
+        if (ds > hitDs && !(obs.hoppable && ds <= HOP_DODGE_DS && dd <= hitDd)) continue;
+        if (dd > hitDd) continue;
+        if (obs.hoppable && victim.h >= Math.max(HOP_CLEAR_MIN_H, pose.topH * 0.55)) {
+          this.awardHopDodge(victim, `obs:${obs.id}`);
+          continue;
+        }
+        if (ds > hitDs) continue;
+        if (victim.h > pose.topH || victim.h + 1.1 < pose.bottomH) continue;
+        const cdKey = `${victim.id}:${obs.id}`;
+        const lastHit = this.obstacleHitCooldown.get(cdKey) ?? -Infinity;
+        if (stepServerTime - lastHit < 1400) continue;
+        this.obstacleHitCooldown.set(cdKey, stepServerTime);
+        if (victim.shieldTimer > 0) {
+          victim.shieldTimer = 0;
+          victim.shieldBlocks += 1;
+          this.broadcast({
+            type: 'event',
+            kind: 'shield_break',
+            payload: { playerId: victim.id, victimId: victim.id, itemId: obs.kind },
+          });
+          continue;
+        }
+        if (victim.superSprintTimer > 0) continue;
+        victim.spinTimer = 0.85;
+        victim.v = Math.max(0, victim.v * 0.52);
+        this.broadcast({
+          type: 'event',
+          kind: 'item_hit',
+          payload: { victimId: victim.id, attackerId: null, itemId: obs.kind, blocked: false },
+        });
+      }
+    }
+  }
+
   private updateWorldHazards(stepServerTime: number, dt: number, meta: TrackMeta): void {
     const total = meta.totalLength;
-    const hazardHitDs = 1.2;
-    const hazardHitDd = 1.2;
+    const giant = (this.config.mutators ?? []).includes('giant_hazards');
+    const hScale = giant ? GIANT_HAZARD_SCALE : 1;
+    const hazardHitDs = 1.2 * (giant ? 1.45 : 1);
+    const hazardHitDd = 1.2 * hScale;
     for (const hazard of [...this.worldItems]) {
       if (stepServerTime >= hazard.expiresAtServerTime) {
         this.removeWorldHazard(hazard, true);
@@ -2071,13 +2321,27 @@ export class RoomManager {
         hazard.d += (target.d - hazard.d) * Math.min(1, 5.5 * dt);
       }
       let consumed = false;
-      const effHitDd = hazard.kind === 'mud_slick' ? MUD_SLICK_HIT_DD : hazardHitDd;
+      const effHitDd = hazard.kind === 'mud_slick' ? MUD_SLICK_HIT_DD * hScale : hazardHitDd;
       for (const victim of this.racers) {
         if (victim.finished) continue;
         if (victim.id === hazard.ownerId) continue;
         if (hazard.kind === 'peloton_bell' && victim.id !== hazard.targetId) continue;
         const ds = Math.abs(shortestSignedDeltaS(victim.s, hazard.s, total));
         const dd = Math.abs(victim.d - hazard.d);
+        const isGroundHazard =
+          hazard.kind === 'banana_peel' ||
+          hazard.kind === 'traffic_cone' ||
+          hazard.kind === 'decoy_box' ||
+          hazard.kind === 'mud_slick';
+        if (
+          isGroundHazard &&
+          victim.h >= HOP_CLEAR_MIN_H &&
+          ds <= Math.max(hazardHitDs, HOP_DODGE_DS) &&
+          dd <= Math.max(effHitDd, HOP_DODGE_DD)
+        ) {
+          this.awardHopDodge(victim, `haz:${hazard.id}`);
+          continue;
+        }
         if (ds > hazardHitDs || dd > effHitDd) continue;
         const itemId: ItemId = hazard.kind;
         if (victim.shieldTimer > 0) {
@@ -2390,8 +2654,11 @@ export class RoomManager {
   private beginCountdown(participants: PlayerRecord[], now: number, preserveCupAi = false): void {
     const cupTrackId = this.activeCup?.trackIds[this.activeCup.roundIndex];
     const chosenTrackId = cupTrackId ?? this.config.trackId;
-    const meta = getTrackMeta(chosenTrackId);
     this.activeTrackId = chosenTrackId;
+    this.mapVote = undefined;
+    this.dodgeAwarded.clear();
+    this.obstacleHitCooldown.clear();
+    const meta = this.metaForActiveTrack();
     this.nextElimLap = 1;
     this.chaosTimerSec = 0;
     this.ghostAccMs = 0;
@@ -2582,6 +2849,9 @@ export class RoomManager {
         lastLapMs: racer.lastLapMs,
         bestLapMs: racer.bestLapMs,
         airTrickCount: racer.airTrickCount,
+        hopCooldownTimer: Number(racer.hopCooldownTimer.toFixed(3)),
+        hopCount: racer.hopCount,
+        perfectDodgeCount: racer.perfectDodgeCount,
       };
       if (racer.finished && racer.finishTimeMs !== undefined) {
         snapshot.finishTimeMs = Math.round(racer.finishTimeMs);
@@ -2602,11 +2872,24 @@ export class RoomManager {
   }
 
   private metaForActiveTrack(): TrackMeta {
+    let raw: TrackMeta;
     try {
-      return getTrackMeta(this.activeTrackId || this.config.trackId || DEFAULT_TRACK_ID);
+      raw = getTrackMeta(this.activeTrackId || this.config.trackId || DEFAULT_TRACK_ID);
     } catch {
-      return getTrackMeta(DEFAULT_TRACK_ID);
+      raw = getTrackMeta(DEFAULT_TRACK_ID);
     }
+    return transformTrackMetaForVariant(raw, this.config.layoutVariant ?? 'normal');
+  }
+
+  private featuresForActiveTrack(): ReturnType<typeof getTrackFeatures> {
+    const id = this.activeTrackId || this.config.trackId || DEFAULT_TRACK_ID;
+    let raw: TrackMeta;
+    try {
+      raw = getTrackMeta(id);
+    } catch {
+      raw = getTrackMeta(DEFAULT_TRACK_ID);
+    }
+    return getTrackFeatures(id, raw, this.config.layoutVariant ?? 'normal');
   }
 }
 

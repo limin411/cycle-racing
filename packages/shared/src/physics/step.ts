@@ -6,7 +6,12 @@
  * (local prediction).
  */
 
-import type { ItemId, PlayerInput, Posture } from '../protocol/messages.js';
+import type { ItemId, MutatorId, PlayerInput, Posture } from '../protocol/messages.js';
+import {
+  findBouncePad,
+  findSurfaceZone,
+  type TrackFeatures,
+} from '../track/features.js';
 import {
   arcZoneProgress,
   clamp,
@@ -23,6 +28,7 @@ import {
 } from '../vehicles/stats.js';
 import {
   ACCEL_RATE,
+  ALL_ICE_GRIP_MULT,
   BASE_MAX_SPEED,
   BOOST_DRAIN_PER_SEC,
   BOOST_MIN_ENERGY,
@@ -37,7 +43,11 @@ import {
   CONE_SPEED_MULT,
   CROSSWIND_GUST_FORCE,
   GRAVITY,
+  HOP_BUFFER_SEC,
+  HOP_COOLDOWN_SEC,
+  HOP_LAUNCH_VY,
   LANDING_ENERGY,
+  LOW_GRAVITY_MULT,
   MAGNET_SPEED_MULT,
   MUD_SLICK_SPEED_MULT,
   OFFROAD_DECEL,
@@ -47,6 +57,8 @@ import {
   SLOPE_MAX_SPEED_DELTA,
   STEER_MAX_LAT_SPEED,
   STEER_RESPONSE,
+  TURBO_MUTATOR_ENERGY_MULT,
+  TURBO_MUTATOR_SPEED_MULT,
 } from './constants.js';
 
 export interface RacerState {
@@ -120,8 +132,16 @@ export interface RacerState {
   lastLapMs: number | null;
   bestLapMs: number | null;
   airTrickCount: number;
+  /** v1.2: bunny-hop dodge state & telemetry. */
+  hopCooldownTimer: number;
+  hopBufferTimer: number;
+  hopActive: boolean;
+  hopCount: number;
+  perfectDodgeCount: number;
+  onBouncePad: boolean;
   /** Transient single-step event hints consumed by RoomManager. */
   stepTriggeredAirTrick?: boolean;
+  stepTriggeredBouncePad?: boolean;
   stepLanded?: { energy: number; perfect: boolean } | null;
 }
 
@@ -136,6 +156,10 @@ export interface StepRacerOptions {
   magnetTargetD?: number | null;
   /** Optional light per-vehicle trait stats (defaults to NEUTRAL_VEHICLE_STATS). */
   vehicleStats?: Readonly<VehicleStats>;
+  /** v1.2: track interactive features (ice/mud/water/conveyor/bouncePads). */
+  trackFeatures?: TrackFeatures | null;
+  /** v1.2: active party rule mutators. */
+  mutators?: readonly MutatorId[];
 }
 
 const GRID_FIRST_ROW_OFFSET = 2.5;
@@ -223,7 +247,14 @@ function createEmptyRacer(id: string): RacerState {
     lastLapMs: null,
     bestLapMs: null,
     airTrickCount: 0,
+    hopCooldownTimer: 0,
+    hopBufferTimer: 0,
+    hopActive: false,
+    hopCount: 0,
+    perfectDodgeCount: 0,
+    onBouncePad: false,
     stepTriggeredAirTrick: false,
+    stepTriggeredBouncePad: false,
     stepLanded: null,
   };
 }
@@ -269,7 +300,13 @@ export function stepRacer(
   const prevS = state.s;
   const prevD = state.d;
   const vStats = options.vehicleStats ?? NEUTRAL_VEHICLE_STATS;
+  const mutators = options.mutators ?? [];
+  const lowGravity = mutators.includes('low_gravity');
+  const turboMutator = mutators.includes('turbo_boost');
+  const allIce = mutators.includes('all_ice');
+  const effGravity = GRAVITY * (lowGravity ? LOW_GRAVITY_MULT : 1);
   state.stepTriggeredAirTrick = false;
+  state.stepTriggeredBouncePad = false;
   state.stepLanded = null;
 
   // 1. Decrement action timers
@@ -283,6 +320,8 @@ export function stepRacer(
   state.crosswindTimer = Math.max(0, state.crosswindTimer - dt);
   state.coneSlowTimer = Math.max(0, state.coneSlowTimer - dt);
   state.mudSlowTimer = Math.max(0, state.mudSlowTimer - dt);
+  state.hopCooldownTimer = Math.max(0, state.hopCooldownTimer - dt);
+  state.hopBufferTimer = Math.max(0, state.hopBufferTimer - dt);
 
   // 2. Sample the track at current progress
   const sample = sampleTrack(meta, state.s);
@@ -313,8 +352,34 @@ export function stepRacer(
   if (boosting && state.superSprintTimer <= 0) {
     state.boostEnergy = Math.max(0, state.boostEnergy - BOOST_DRAIN_PER_SEC * dt);
   }
+  if (turboMutator && !state.finished) {
+    state.boostEnergy = clamp(state.boostEnergy + 12 * TURBO_MUTATOR_ENERGY_MULT * dt, 0, 100);
+  }
+
+  // 4b. v1.2 Bunny-hop input buffering (free short-cooldown dodge)
+  if (input.hop === 1 && !state.finished && !spinning && !stalled) {
+    state.hopBufferTimer = HOP_BUFFER_SEC;
+  }
+  if (
+    state.hopBufferTimer > 0 &&
+    state.hopCooldownTimer <= 0 &&
+    !state.airborne &&
+    !state.finished &&
+    !spinning &&
+    !stalled
+  ) {
+    state.hopBufferTimer = 0;
+    state.hopCooldownTimer = HOP_COOLDOWN_SEC;
+    state.airborne = true;
+    state.hopActive = true;
+    state.airTrickUsed = false;
+    state.vy = HOP_LAUNCH_VY * (lowGravity ? 0.92 : 1);
+    state.h = Math.max(state.h, 0.02);
+    state.hopCount += 1;
+  }
 
   // 5. Target top speed
+  const surface = findSurfaceZone(options.trackFeatures, state.s, state.d, meta.totalLength);
   const slopeMod = clamp(
     1 - sample.slope * (SLOPE_ACCEL_FACTOR / BASE_MAX_SPEED),
     1 - SLOPE_MAX_SPEED_DELTA,
@@ -328,7 +393,14 @@ export function stepRacer(
   const baseOffroadPenalty = 1 - OFFROAD_SPEED_MULT;
   const adjustedOffroadMult = 1 - baseOffroadPenalty * (1 - clamp(vStats.offroadResist, 0, 1));
   const offroadMod = offroad && !bypassOffroad ? adjustedOffroadMult : 1;
+  const surfaceSpeedMod =
+    surface && !state.airborne && !(bypassOffroad && surface.speedMult < 1) && !(state.shieldTimer > 0 && surface.speedMult < 1)
+      ? surface.speedMult < 1
+        ? 1 - (1 - surface.speedMult) * (1 - clamp(vStats.offroadResist, 0, 1) * 0.5)
+        : surface.speedMult
+      : 1;
   const boostMod = sprintActive ? BOOST_SPEED_MULT : 1;
+  const turboMod = turboMutator ? TURBO_MUTATOR_SPEED_MULT : 1;
   const rubberBand = sanitizeFinite(options.rubberBand ?? 1, 1);
   const rawDraft = sanitizeFinite(options.draft ?? 1, 1);
   const draft = applyDraftBonus(rawDraft, vStats);
@@ -338,16 +410,22 @@ export function stepRacer(
   const mudMod = state.mudSlowTimer > 0 && !bypassOffroad && state.shieldTimer <= 0 ? MUD_SLICK_SPEED_MULT : 1;
   const target = stalled
     ? 0
-    : BASE_MAX_SPEED *
-      vStats.topSpeedMult *
-      slopeMod *
-      offroadMod *
-      boostMod *
-      rubberBand *
-      draft *
-      magnetMod *
-      coneMod *
-      mudMod;
+    : Math.max(
+        0,
+        BASE_MAX_SPEED *
+          vStats.topSpeedMult *
+          slopeMod *
+          offroadMod *
+          surfaceSpeedMod *
+          boostMod *
+          turboMod *
+          rubberBand *
+          draft *
+          magnetMod *
+          coneMod *
+          mudMod +
+          (surface && !state.airborne && surface.pushSpeed ? surface.pushSpeed : 0),
+      );
 
   // 6. Longitudinal velocity update
   if (stalled || spinning) {
@@ -393,13 +471,18 @@ export function stepRacer(
     state.crosswindTimer <= 0 &&
     Math.abs(steer) < 1e-4 &&
     Math.abs(state.vd) > 0;
-  const latResponse = reversing
+  const gripMult = allIce
+    ? ALL_ICE_GRIP_MULT
+    : surface && !state.airborne
+      ? clamp(surface.gripMult, 0.2, 1.0)
+      : 1.0;
+  const latResponse = (reversing
     ? STEER_RESPONSE * (1.2 + 0.65 * Math.abs(steer))
     : centering
       ? STEER_RESPONSE * 1.45
-      : STEER_RESPONSE;
+      : STEER_RESPONSE) * gripMult;
   state.vd += (targetVd - state.vd) * Math.min(1, latResponse * dt);
-  if (centering && Math.abs(state.vd) < 0.04) state.vd = 0;
+  if (centering && gripMult >= 0.8 && Math.abs(state.vd) < 0.04) state.vd = 0;
   if (!locked && state.shieldTimer <= 0) {
     let windForce = 0;
     for (const trig of meta.triggers) {
@@ -498,19 +581,40 @@ export function stepRacer(
   }
   state.onBoostPad = onBoostPad;
 
+  // 10b. v1.2 Bounce pads launch racers upward with a small speed kick.
+  const bouncePad = !state.airborne ? findBouncePad(options.trackFeatures, state.s, state.d, meta.totalLength) : null;
+  if (bouncePad) {
+    if (!state.onBouncePad) {
+      state.onBouncePad = true;
+      state.airborne = true;
+      state.hopActive = false;
+      state.airTrickUsed = false;
+      state.vy = bouncePad.launchVy;
+      state.h = Math.max(state.h, 0.05);
+      if (bouncePad.speedBoostMult && bouncePad.speedBoostMult > 1) {
+        state.v = Math.max(state.v, BASE_MAX_SPEED * bouncePad.speedBoostMult);
+      }
+      state.stepTriggeredBouncePad = true;
+    }
+  } else {
+    state.onBouncePad = false;
+  }
+
   // 11. JUMP_RAMP surface elevation, launch, gravity and air tricks
   const rampNow = findRamp(meta, state.s, state.d);
   const rampPrev = findRamp(meta, prevS, prevD);
   const rampSurfaceNow = rampNow ? rampNow.surfaceH : 0;
   if (state.airborne) {
-    state.vy -= GRAVITY * dt;
+    state.vy -= effGravity * dt;
     state.h += state.vy * dt;
     if (state.h <= rampSurfaceNow) {
       state.h = rampSurfaceNow;
       state.vy = 0;
       state.airborne = false;
+      const wasHop = state.hopActive;
+      state.hopActive = false;
       state.onRamp = rampNow !== null;
-      if (rampNow === null) {
+      if (rampNow === null && !wasHop) {
         // Landing always grants +25 (scaled by vehicle landingEnergyMult);
         // an air trick performed during this jump adds +15 perfect-landing bonus.
         const baseEnergy = Math.round(LANDING_ENERGY * vStats.landingEnergyMult);
@@ -525,6 +629,7 @@ export function stepRacer(
   } else if (rampNow) {
     state.onRamp = true;
     state.airborne = false;
+    state.hopActive = false;
     state.vy = 0;
     state.h = rampSurfaceNow;
     if (!rampPrev) state.airTrickUsed = false;
@@ -532,18 +637,20 @@ export function stepRacer(
     state.onRamp = false;
     if (rampPrev && state.v > 0.1) {
       state.airborne = true;
+      state.hopActive = false;
       state.vy = rampPrev.launchVy;
       state.h = Math.max(state.h, rampPrev.surfaceH);
       state.airTrickUsed = false;
     } else {
       state.airborne = false;
+      state.hopActive = false;
       state.vy = 0;
       state.h = 0;
     }
   }
   if (state.airborne) {
     state.airTimeTotal += dt;
-    if (state.h > AIR_TRICK_MIN_HEIGHT && boostPressed && !state.airTrickUsed) {
+    if (state.h > AIR_TRICK_MIN_HEIGHT && boostPressed && !state.airTrickUsed && !state.hopActive) {
       state.airTrickUsed = true;
       state.airTrickCount += 1;
       state.stepTriggeredAirTrick = true;

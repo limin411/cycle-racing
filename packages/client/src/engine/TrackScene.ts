@@ -13,18 +13,26 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import {
+  GIANT_HAZARD_SCALE,
   clamp,
   computeVehicleTransform,
+  getDynamicObstaclePose,
+  getTrackFeatures,
   interpolateGhostFrame,
   lerp,
   sampleTrack,
   shortestSignedDeltaS,
+  transformTrackMetaForVariant,
   wrapArcLength,
   type BoxState,
+  type DynamicObstacle,
   type GhostReplay,
+  type LayoutVariant,
+  type MutatorId,
   type PlayerRole,
   type Posture,
   type RoomPhase,
+  type TrackFeatures,
   type TrackInstance,
   type TrackMeta,
   type WorldHazard,
@@ -341,6 +349,25 @@ export class TrackScene {
   private tvCameraMode: 'auto' | 'chase' | 'duel' | 'aerial' | 'hero' = 'auto';
   private tvDirectorTimer = 0;
   private tvDirectorIndex = 0;
+  private layoutVariant: LayoutVariant = 'normal';
+  private mutators: MutatorId[] = [];
+  private rawMeta: TrackMeta | null = null;
+  private activeFeatures: TrackFeatures | null = null;
+  private featureClockSec: number | null = null;
+  private readonly featureGroup = new THREE.Group();
+  private readonly featureClonedGeos: THREE.BufferGeometry[] = [];
+  private readonly featureOwnedMats: THREE.Material[] = [];
+  private readonly mirrorClonedGeos: THREE.BufferGeometry[] = [];
+  private readonly dynamicObstacleNodes: Array<{
+    obs: DynamicObstacle;
+    root: THREE.Group;
+    animNode: THREE.Object3D | null;
+    basePos: THREE.Vector3;
+    right: THREE.Vector3;
+    up: THREE.Vector3;
+    tangent: THREE.Vector3;
+  }> = [];
+  private readonly mysteryBoxColor = new THREE.Color(0x9333ea);
   private ghostReplay: GhostReplay | null = null;
   private ghostMesh: THREE.Group | null = null;
   private ghostElapsedMs = 0;
@@ -855,8 +882,10 @@ export class TrackScene {
     return this.meta;
   }
 
-  async loadTrack(trackId: string): Promise<void> {
+  async loadTrack(trackId: string, layoutVariant?: LayoutVariant): Promise<void> {
     if (this.disposed) return;
+    if (layoutVariant) this.layoutVariant = layoutVariant;
+    const activeVariant = this.layoutVariant;
     const generation = ++this.loadGeneration;
     const asset = await this.assetManager.loadTrack(trackId);
     if (this.disposed || generation !== this.loadGeneration) return;
@@ -870,7 +899,10 @@ export class TrackScene {
     this.attachedHats.clear();
     this.pendingViews.clear();
     this.trackId = trackId;
-    this.meta = asset.meta;
+    this.rawMeta = asset.meta;
+    const variantMeta = transformTrackMetaForVariant(asset.meta, activeVariant);
+    this.meta = variantMeta;
+    this.activeFeatures = getTrackFeatures(trackId, asset.meta, activeVariant);
     this.applySkyPreset(asset.meta.skyPreset);
     this.lastCameraTargetId = null;
 
@@ -882,6 +914,33 @@ export class TrackScene {
     root.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
+      if (activeVariant === 'mirror' && mesh.geometry) {
+        const cloned = mesh.geometry.clone();
+        const pos = cloned.getAttribute('position');
+        if (pos) {
+          for (let i = 0; i < pos.count; i++) pos.setX(i, -pos.getX(i));
+          pos.needsUpdate = true;
+        }
+        const norm = cloned.getAttribute('normal');
+        if (norm) {
+          for (let i = 0; i < norm.count; i++) norm.setX(i, -norm.getX(i));
+          norm.needsUpdate = true;
+        }
+        const idx = cloned.getIndex();
+        if (idx) {
+          for (let i = 0; i + 2 < idx.count; i += 3) {
+            const b = idx.getX(i + 1);
+            const c = idx.getX(i + 2);
+            idx.setX(i + 1, c);
+            idx.setX(i + 2, b);
+          }
+          idx.needsUpdate = true;
+        }
+        cloned.computeBoundingBox();
+        cloned.computeBoundingSphere();
+        mesh.geometry = cloned;
+        this.mirrorClonedGeos.push(cloned);
+      }
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -935,7 +994,7 @@ export class TrackScene {
     this.scene.add(root);
 
     // Instanced decoration props: ONE InstancedMesh per (prop_id, mesh).
-    const instancesByProp = asset.meta.instances ?? {};
+    const instancesByProp = variantMeta.instances ?? {};
     for (const propId of Object.keys(instancesByProp)) {
       const instances = instancesByProp[propId];
       if (!instances || instances.length === 0) continue;
@@ -1006,7 +1065,7 @@ export class TrackScene {
     // Item box definitions + one InstancedMesh pool synced with BoxState[].
     this.boxDefs = [];
     let boxIndex = 0;
-    for (const trigger of asset.meta.triggers) {
+    for (const trigger of variantMeta.triggers) {
       if (trigger.type !== 'ITEM_BOX') continue;
       boxIndex += 1;
       this.boxDefs.push({
@@ -1051,7 +1110,205 @@ export class TrackScene {
     }
 
     if (this.disposed || generation !== this.loadGeneration) return;
+    await this.mountTrackFeatures(variantMeta, generation);
+    if (this.disposed || generation !== this.loadGeneration) return;
     this.resize();
+  }
+
+  setRoomVariant(layoutVariant: LayoutVariant, mutators: readonly MutatorId[] = []): void {
+    const nextVariant: LayoutVariant = layoutVariant || 'normal';
+    const variantChanged = nextVariant !== this.layoutVariant;
+    this.layoutVariant = nextVariant;
+    this.mutators = [...mutators];
+    if (variantChanged && this.trackId && !this.disposed) {
+      void this.loadTrack(this.trackId, nextVariant);
+    }
+  }
+
+  setFeatureClock(seconds: number | null): void {
+    this.featureClockSec = seconds !== null && Number.isFinite(seconds) ? seconds : null;
+  }
+
+  private async mountTrackFeatures(meta: TrackMeta, generation: number): Promise<void> {
+    this.clearTrackFeatures();
+    const features = this.activeFeatures;
+    if (!features) return;
+    this.featureGroup.name = 'TrackFeatures_v12';
+    this.scene.add(this.featureGroup);
+
+    const basisMat = new THREE.Matrix4();
+    const orientToSample = (obj: THREE.Object3D, sample: ReturnType<typeof sampleTrack>, d: number, yLift = 0): void => {
+      obj.position.set(
+        sample.pos[0] + sample.right[0] * d + sample.up[0] * yLift,
+        sample.pos[1] + sample.right[1] * d + sample.up[1] * yLift,
+        sample.pos[2] + sample.right[2] * d + sample.up[2] * yLift,
+      );
+      const r = new THREE.Vector3(sample.right[0], sample.right[1], sample.right[2]).normalize();
+      const u = new THREE.Vector3(sample.up[0], sample.up[1], sample.up[2]).normalize();
+      const f = new THREE.Vector3(sample.tangent[0], sample.tangent[1], sample.tangent[2]).normalize();
+      basisMat.makeBasis(r, u, f);
+      obj.quaternion.setFromRotationMatrix(basisMat);
+    };
+
+    const loadPropSafe = async (id: string): Promise<THREE.Object3D | null> => {
+      try {
+        const asset = await this.assetManager.loadProp(id);
+        return asset.scene;
+      } catch (error) {
+        console.warn(`[TrackScene] feature prop "${id}" unavailable`, error);
+        return null;
+      }
+    };
+
+    // 1. Surfaces (ice / mud / water using Blender props; conveyor shortcut strips using shader deck).
+    for (const zone of features.surfaces) {
+      const sample = sampleTrack(meta, zone.s);
+      if (zone.kind === 'conveyor_fwd' || zone.kind === 'conveyor_rev') {
+        const geo = new THREE.PlaneGeometry(zone.width, zone.length);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshStandardMaterial({
+          color: zone.kind === 'conveyor_fwd' ? 0x10b981 : 0xf97316,
+          emissive: zone.kind === 'conveyor_fwd' ? 0x059669 : 0xea580c,
+          emissiveIntensity: 0.72,
+          roughness: 0.28,
+          transparent: true,
+          opacity: 0.78,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        orientToSample(mesh, sample, zone.d, 0.05);
+        this.featureGroup.add(mesh);
+        this.featureClonedGeos.push(geo);
+        this.featureOwnedMats.push(mat);
+        continue;
+      }
+      const propId =
+        zone.kind === 'ice'
+          ? 'prop_surface_ice'
+          : zone.kind === 'mud'
+            ? 'prop_surface_mud'
+            : 'prop_surface_water';
+      const tpl = await loadPropSafe(propId);
+      if (this.disposed || generation !== this.loadGeneration) return;
+      if (!tpl) continue;
+      const node = tpl.clone(true);
+      orientToSample(node, sample, zone.d, 0.018);
+      node.scale.set(zone.width, 1, zone.length);
+      this.featureGroup.add(node);
+    }
+
+    // 2. Bounce pads.
+    if (features.bouncePads.length > 0) {
+      const tpl = await loadPropSafe('prop_bounce_pad');
+      if (this.disposed || generation !== this.loadGeneration) return;
+      if (tpl) {
+        for (const pad of features.bouncePads) {
+          const sample = sampleTrack(meta, pad.s);
+          const node = tpl.clone(true);
+          orientToSample(node, sample, pad.d, 0.01);
+          const sx = Math.max(0.8, pad.width / 2.6);
+          const sz = Math.max(0.8, pad.length / 2.6);
+          node.scale.set(sx, 1, sz);
+          this.featureGroup.add(node);
+        }
+      }
+    }
+
+    // 3. Dynamic obstacles (pendulum, neon barrier, rolling log).
+    for (const obs of features.obstacles) {
+      const propId =
+        obs.kind === 'pendulum'
+          ? 'prop_pendulum'
+          : obs.kind === 'barrier'
+            ? 'prop_neon_barrier'
+            : 'prop_rolling_log';
+      const tpl = await loadPropSafe(propId);
+      if (this.disposed || generation !== this.loadGeneration) return;
+      if (!tpl) continue;
+      const sample = sampleTrack(meta, obs.s);
+      const root = new THREE.Group();
+      orientToSample(root, sample, obs.d, 0);
+      const clone = tpl.clone(true);
+      let animNode: THREE.Object3D | null = null;
+      if (obs.kind === 'pendulum') {
+        const arm = clone.getObjectByName('Pendulum_Arm');
+        if (arm) {
+          const pivot = new THREE.Group();
+          pivot.position.set(0, 5.4, 0);
+          arm.parent?.remove(arm);
+          arm.position.y -= 5.4;
+          pivot.add(arm);
+          clone.add(pivot);
+          animNode = pivot;
+        }
+      } else if (obs.kind === 'barrier') {
+        animNode = clone.getObjectByName('Barrier_Bar') ?? null;
+      } else if (obs.kind === 'log') {
+        animNode = clone;
+      }
+      root.add(clone);
+      this.featureGroup.add(root);
+      this.dynamicObstacleNodes.push({
+        obs,
+        root,
+        animNode,
+        basePos: new THREE.Vector3(sample.pos[0], sample.pos[1], sample.pos[2]),
+        right: new THREE.Vector3(sample.right[0], sample.right[1], sample.right[2]).normalize(),
+        up: new THREE.Vector3(sample.up[0], sample.up[1], sample.up[2]).normalize(),
+        tangent: new THREE.Vector3(sample.tangent[0], sample.tangent[1], sample.tangent[2]).normalize(),
+      });
+    }
+
+    // 4. Reverse-mode visual ramp direction cue (glowing spring pad at new ramp entry).
+    if (this.layoutVariant === 'reverse') {
+      const padTpl = await loadPropSafe('prop_bounce_pad');
+      if (this.disposed || generation !== this.loadGeneration) return;
+      if (padTpl) {
+        for (const trig of meta.triggers) {
+          if (trig.type !== 'JUMP_RAMP') continue;
+          const entryS = wrapArcLength(trig.s - (trig.length ?? 5) * 0.5, meta.totalLength);
+          const sample = sampleTrack(meta, entryS);
+          const marker = padTpl.clone(true);
+          orientToSample(marker, sample, trig.d, 0.02);
+          marker.scale.set(0.95, 0.65, 0.95);
+          this.featureGroup.add(marker);
+        }
+      }
+    }
+  }
+
+  private clearTrackFeatures(): void {
+    this.dynamicObstacleNodes.length = 0;
+    while (this.featureGroup.children.length > 0) {
+      this.featureGroup.remove(this.featureGroup.children[0]!);
+    }
+    this.featureGroup.removeFromParent();
+    for (const g of this.featureClonedGeos) g.dispose();
+    this.featureClonedGeos.length = 0;
+    for (const m of this.featureOwnedMats) m.dispose();
+    this.featureOwnedMats.length = 0;
+  }
+
+  private updateDynamicObstacleVisuals(): void {
+    if (this.dynamicObstacleNodes.length === 0) return;
+    const t = this.featureClockSec ?? this.elapsed;
+    const giant = this.mutators.includes('giant_hazards');
+    for (const entry of this.dynamicObstacleNodes) {
+      const pose = getDynamicObstaclePose(entry.obs, t);
+      if (entry.obs.kind === 'pendulum' && entry.animNode) {
+        entry.animNode.rotation.z = pose.angle;
+      } else if (entry.obs.kind === 'barrier' && entry.animNode) {
+        entry.animNode.position.y = pose.topH - entry.obs.height;
+      } else if (entry.obs.kind === 'log') {
+        entry.root.position.set(
+          entry.basePos.x + entry.right.x * pose.d,
+          entry.basePos.y + entry.right.y * pose.d,
+          entry.basePos.z + entry.right.z * pose.d,
+        );
+        const s = giant ? GIANT_HAZARD_SCALE : 1;
+        entry.root.scale.set(s, s, s);
+        if (entry.animNode) entry.animNode.rotation.x = pose.roll;
+      }
+    }
   }
 
   private clearTrack(): void {
@@ -1059,6 +1316,11 @@ export class TrackScene {
       this.trackRoot.removeFromParent();
       this.trackRoot = null;
     }
+    for (const g of this.mirrorClonedGeos) g.dispose();
+    this.mirrorClonedGeos.length = 0;
+    this.clearTrackFeatures();
+    this.rawMeta = null;
+    this.activeFeatures = null;
     for (const instanced of this.instancedMeshes) {
       instanced.removeFromParent();
       instanced.dispose();
@@ -1244,6 +1506,9 @@ export class TrackScene {
       }
       const sample = sampleTrack(this.meta, item.s);
       const lift = kind === 'banana_peel' ? 0.08 : kind === 'peloton_bell' ? 0.95 : 0.01;
+      const giantScale =
+        this.mutators.includes('giant_hazards') && kind !== 'peloton_bell' ? GIANT_HAZARD_SCALE : 1;
+      view.scale.set(giantScale, giantScale, giantScale);
       view.position.set(
         sample.pos[0] + sample.right[0] * item.d + sample.up[0] * (item.h + lift),
         sample.pos[1] + sample.right[1] * item.d + sample.up[1] * (item.h + lift),
@@ -1427,6 +1692,20 @@ export class TrackScene {
 
   private updateBoxMatrices(time: number): void {
     if (this.boxInstancedList.length === 0 || !this.meta) return;
+    const mystery = this.mutators.includes('mystery_boxes');
+    for (const instanced of this.boxInstancedList) {
+      const mats = Array.isArray(instanced.material) ? instanced.material : [instanced.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std && std.isMeshStandardMaterial && std.emissive) {
+          if (!std.userData._origEmissive) {
+            std.userData._origEmissive = std.emissive.clone();
+          }
+          if (mystery) std.emissive.copy(this.mysteryBoxColor);
+          else std.emissive.copy(std.userData._origEmissive as THREE.Color);
+        }
+      }
+    }
     for (let index = 0; index < this.boxDefs.length; index++) {
       const def = this.boxDefs[index];
       const active = this.boxStates.get(def.id) ?? true;
@@ -2219,6 +2498,7 @@ export class TrackScene {
     this.updateVehicles(dt);
     this.updateMagnetLine();
     this.updateBoxMatrices(this.elapsed);
+    this.updateDynamicObstacleVisuals();
     this.updateDecorAnimation();
     this.updateCamera(dt);
     if (this.showcaseActive && this.phase === 'lobby') {

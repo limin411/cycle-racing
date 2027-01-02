@@ -18,9 +18,9 @@ export interface InputManagerOptions {
   container?: HTMLElement | null;
 }
 
-type KeyGroup = 'left' | 'right' | 'throttle' | 'brake' | 'boost' | 'lookback' | 'item';
+type KeyGroup = 'left' | 'right' | 'throttle' | 'brake' | 'boost' | 'hop' | 'lookback' | 'item';
 
-type TouchAction = 'steer-left' | 'steer-right' | 'brake' | 'item' | 'boost';
+type TouchAction = 'steer-left' | 'steer-right' | 'brake' | 'item' | 'boost' | 'hop';
 type TouchPointerKind = TouchAction | 'joystick';
 
 interface TouchPointerState {
@@ -35,6 +35,7 @@ const KEY_GROUPS: Record<KeyGroup, readonly string[]> = {
   throttle: ['KeyW', 'ArrowUp'],
   brake: ['KeyS', 'ArrowDown'],
   boost: ['ShiftLeft', 'ShiftRight', 'Shift', 'KeyJ', 'KeyK'],
+  hop: ['KeyX', 'KeyZ', 'KeyL'],
   lookback: ['KeyC', 'KeyB'],
   item: ['Space', 'KeyE', 'Enter', 'NumpadEnter'],
 };
@@ -47,12 +48,13 @@ const GAME_KEYS: ReadonlySet<string> = new Set<string>([
   ...KEY_GROUPS.throttle,
   ...KEY_GROUPS.brake,
   ...KEY_GROUPS.boost,
+  ...KEY_GROUPS.hop,
   ...KEY_GROUPS.lookback,
   ...KEY_GROUPS.item,
   TOGGLE_AUTO_KEY,
 ]);
 
-const TOUCH_ACTIONS: readonly TouchAction[] = ['steer-left', 'steer-right', 'brake', 'item', 'boost'];
+const TOUCH_ACTIONS: readonly TouchAction[] = ['steer-left', 'steer-right', 'brake', 'item', 'boost', 'hop'];
 
 /** Smooth yet responsive arcade keyboard steering rates (0 -> 1 in ~83 ms, crisp reversal). */
 const STEER_TURN_RATE_PER_SEC = 12;
@@ -176,6 +178,7 @@ export class InputManager {
   // Gamepad
   private gamepadSteer = 0;
   private gamepadBoost = false;
+  private gamepadHop = false;
   private gamepadBrake = false;
   private gamepadItemPressed = false;
 
@@ -190,6 +193,7 @@ export class InputManager {
   private touchSteerEngaged = false;
   private touchBrakeActive = false;
   private touchBoostActive = false;
+  private touchHopActive = false;
   private itemPulseTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Audio
@@ -464,9 +468,10 @@ export class InputManager {
       return !!b && (b.pressed === true || (typeof b.value === 'number' && b.value > 0.5));
     };
 
-    // A / RT => boost hold; B / LT => optional brake.
+    // A / RT => boost hold; B / LT => optional brake; Y / RB => bunny-hop.
     this.gamepadBoost = button(0)?.pressed === true || (button(7)?.value ?? 0) > 0.5;
     this.gamepadBrake = pressed(1) || pressed(6);
+    this.gamepadHop = pressed(3) || pressed(5);
 
     // X / LB => item use, rising edge only (no repeat while held).
     const itemPressed = pressed(2) || pressed(4);
@@ -534,6 +539,7 @@ export class InputManager {
     let right = false;
     let brake = false;
     let boost = false;
+    let hop = false;
     for (const pointer of this.touchPointers.values()) {
       switch (pointer.kind) {
         case 'steer-left':
@@ -547,6 +553,9 @@ export class InputManager {
           break;
         case 'boost':
           boost = true;
+          break;
+        case 'hop':
+          hop = true;
           break;
         case 'item':
         case 'joystick':
@@ -565,6 +574,7 @@ export class InputManager {
     }
     this.touchBrakeActive = brake;
     this.touchBoostActive = boost;
+    this.touchHopActive = hop;
     this.syncTouchVisuals();
   }
 
@@ -807,12 +817,15 @@ export class InputManager {
       this.isHeldGroup('brake') || this.gamepadBrake || this.touchBrakeActive ? 1 : 0;
     const boost: 0 | 1 =
       this.isHeldGroup('boost') || this.gamepadBoost || this.touchBoostActive ? 1 : 0;
+    const hop: 0 | 1 =
+      this.isHeldGroup('hop') || this.gamepadHop || this.touchHopActive ? 1 : 0;
     return {
       seq,
       steer: clamp(this.steer, -1, 1),
       throttle,
       brake,
       boost,
+      hop,
       itemUseSeq: this.itemUseSeq,
     };
   }

@@ -20,6 +20,7 @@ describe('InputManager (pure logic, no DOM)', () => {
       throttle: 1,
       brake: 0,
       boost: 0,
+      hop: 0,
       itemUseSeq: 0,
     });
 

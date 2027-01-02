@@ -17,6 +17,50 @@ export type TeamId = 'red' | 'blue';
 export type ChaosEventId = 'crosswind_storm' | 'tailwind_frenzy' | 'banana_rain';
 export type EmoteId = 'laugh' | 'cheer' | 'fire' | 'shock';
 
+// v1.2: track layout variants, party mutators & lobby map voting
+export type MutatorId =
+  | 'low_gravity'
+  | 'giant_hazards'
+  | 'turbo_boost'
+  | 'mystery_boxes'
+  | 'all_ice'
+  | 'double_items';
+
+export const MUTATOR_IDS: readonly MutatorId[] = [
+  'low_gravity',
+  'giant_hazards',
+  'turbo_boost',
+  'mystery_boxes',
+  'all_ice',
+  'double_items',
+];
+
+export function isMutatorId(value: unknown): value is MutatorId {
+  return (
+    value === 'low_gravity' ||
+    value === 'giant_hazards' ||
+    value === 'turbo_boost' ||
+    value === 'mystery_boxes' ||
+    value === 'all_ice' ||
+    value === 'double_items'
+  );
+}
+
+export interface MapVoteCandidate {
+  id: string;
+  trackId: string;
+  layoutVariant: 'normal' | 'mirror' | 'reverse';
+}
+
+export interface MapVoteState {
+  active: boolean;
+  endsAtServerTime: number;
+  candidates: MapVoteCandidate[];
+  /** playerId -> candidateId */
+  votes: Record<string, string>;
+  winnerId?: string;
+}
+
 export interface TeamBattleSummary {
   red: number;
   blue: number;
@@ -88,6 +132,8 @@ export interface PlayerInput {
   brake: 0 | 1;
   /** 1 = ground sprint / countdown boost start / airborne trick (h > 0.3m). */
   boost: 0 | 1;
+  /** v1.2: 1 = bunny-hop dodge (optional for backward compatibility). */
+  hop?: 0 | 1;
   /** Monotonic item-use sequence; the server consumes each value idempotently. */
   itemUseSeq: number;
 }
@@ -110,6 +156,10 @@ export interface RoomConfig {
   gpTracks: string[];
   /** v0.3: unlock all cosmetic hats for instant party access (default true). */
   unlockAllCosmetics?: boolean;
+  /** v1.2: track layout variant (normal / mirror / reverse). */
+  layoutVariant?: 'normal' | 'mirror' | 'reverse';
+  /** v1.2: stackable party rule mutators. */
+  mutators?: MutatorId[];
 }
 
 export interface CupStandingRow {
@@ -166,6 +216,8 @@ export interface RoomState {
   finishDeadlineServerTime?: number;
   /** v0.2: active or completed Grand Prix cup snapshot. */
   cup?: CupState;
+  /** v1.2: active lobby map vote. */
+  mapVote?: MapVoteState;
 }
 
 export interface RacerSnapshot {
@@ -224,6 +276,10 @@ export interface RacerSnapshot {
   lastLapMs?: number | null;
   bestLapMs?: number | null;
   airTrickCount?: number;
+  /** v1.2: bunny-hop dodge state & telemetry. */
+  hopCooldownTimer?: number;
+  hopCount?: number;
+  perfectDodgeCount?: number;
 }
 
 export interface WorldHazard {
@@ -306,12 +362,16 @@ export type C2SMessage =
       mode?: GameMode;
       gpTracks?: string[];
       unlockAllCosmetics?: boolean;
+      layoutVariant?: 'normal' | 'mirror' | 'reverse';
+      mutators?: MutatorId[];
     }
   | { type: 'start_race' }
   | { type: 'cancel_countdown' }
   | { type: 'host_kick'; targetPlayerId: string }
   | { type: 'rematch' }
   | { type: 'return_to_lobby' }
+  | { type: 'cast_vote'; candidateId: string }
+  | { type: 'start_vote' }
   | { type: 'emote'; emoteId: EmoteId; bell?: boolean }
   | { type: 'cheer'; targetPlayerId: string }
   | { type: 'set_team'; targetPlayerId?: string; team: TeamId }
@@ -374,7 +434,9 @@ export type S2CMessage =
         | 'player_kicked'
         | 'leader_warning'
         | 'player_eliminated'
-        | 'chaos_event';
+        | 'chaos_event'
+        | 'hop_dodge'
+        | 'bounce_pad';
       payload: Record<string, unknown>;
     }
   | {
@@ -432,6 +494,8 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   vehicleStatsEnabled: true,
   mode: DEFAULT_GAME_MODE,
   gpTracks: [...DEFAULT_GP_TRACKS],
+  layoutVariant: 'normal',
+  mutators: [],
 };
 
 export function isAiDifficulty(value: unknown): value is AiDifficulty {

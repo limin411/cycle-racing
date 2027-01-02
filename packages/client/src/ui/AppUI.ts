@@ -14,6 +14,8 @@ import {
   GAME_MODES,
   ITEM_IDS,
   HAT_UNLOCKS,
+  LAYOUT_VARIANTS,
+  MUTATOR_IDS,
   getLobbyStartReadiness,
   getVehicleStatBars,
   isHatUnlocked,
@@ -24,6 +26,9 @@ import {
   type EmoteId,
   type GameMode,
   type ItemId,
+  type LayoutVariant,
+  type MapVoteState,
+  type MutatorId,
   type PartyAward,
   type Posture,
   type RaceResultRow,
@@ -96,6 +101,8 @@ export interface AppUIHandlers {
   onUpdateProfile?(patch: { name?: string; color?: string; hatId?: string }): void;
   onReady(ready: boolean): void;
   onConfigChange(config: RoomConfig): void;
+  onCastVote?(candidateId: string): void;
+  onStartVote?(): void;
   onStartRace(): void;
   onCancelCountdown?(): void;
   onHostKick?(targetPlayerId: string): void;
@@ -434,6 +441,8 @@ function configKey(config: RoomConfig): string {
     config.unlockAllCosmetics !== false ? '1' : '0',
     config.mode,
     (config.gpTracks ?? []).join(','),
+    config.layoutVariant ?? 'normal',
+    [...(config.mutators ?? [])].sort().join(','),
   ].join('|');
 }
 
@@ -572,6 +581,10 @@ const SHELL_HTML = `
             <span class="config-label" data-i18n="lobby.track"></span>
             <button id="track-select" type="button" class="select-input"></button>
           </label>
+          <label class="config-field" for="variant-select">
+            <span class="config-label" data-i18n="lobby.layoutVariant"></span>
+            <button id="variant-select" type="button" class="select-input"></button>
+          </label>
           <label class="config-field" for="laps-select">
             <span class="config-label" data-i18n="lobby.laps"></span>
             <button id="laps-select" type="button" class="select-input"></button>
@@ -600,7 +613,22 @@ const SHELL_HTML = `
             <input id="unlock-all-cosmetics-toggle" type="checkbox" checked />
             <span data-i18n="lobby.unlockAllCosmeticsToggle"></span>
           </label>
+          <div class="mutators-field">
+            <span class="config-label" data-i18n="lobby.mutatorsTitle"></span>
+            <div id="mutators-grid" class="mutators-grid">
+              ${MUTATOR_IDS.map((m) => `<button type="button" class="mutator-chip" data-mutator-id="${m}" data-i18n="mutator.${m}"></button>`).join('')}
+            </div>
+          </div>
         </div>
+      </div>
+
+      <div id="map-vote-card" class="glass-card map-vote-card" hidden>
+        <div class="map-vote-head">
+          <h3 class="card-title" data-i18n="vote.title"></h3>
+          <span id="map-vote-timer" class="card-hint"></span>
+          <button id="map-vote-start-btn" type="button" class="btn btn-small btn-ghost" data-i18n="vote.start" hidden></button>
+        </div>
+        <div id="map-vote-grid" class="map-vote-grid"></div>
       </div>
 
       <div id="config-summary" class="glass-card config-summary">
@@ -621,6 +649,8 @@ const SHELL_HTML = `
         <span class="pc-hint-item"><span class="kbd-pair"><kbd>W</kbd><kbd>S</kbd></span><span data-i18n="hint.gasBrake"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
         <span class="pc-hint-item is-accent-boost"><kbd>Shift</kbd><span data-i18n="hint.boostStart"></span></span>
+        <span class="pc-hint-sep" aria-hidden="true"></span>
+        <span class="pc-hint-item"><kbd>X</kbd><span data-i18n="hint.hop"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
         <span class="pc-hint-item is-accent-item"><kbd>Space</kbd><span data-i18n="hint.item"></span></span>
         <span class="pc-hint-sep" aria-hidden="true"></span>
@@ -847,6 +877,7 @@ const SHELL_HTML = `
   </div>
   <div class="touch-cluster touch-cluster-right">
     <button type="button" class="touch-btn brake-btn" data-touch-action="brake" data-i18n="touch.brake"></button>
+    <button type="button" class="touch-btn hop-btn" data-touch-action="hop" data-i18n="touch.hop"></button>
     <button type="button" class="touch-btn item-btn" data-touch-action="item" data-i18n="touch.item"></button>
     <button type="button" class="touch-btn boost-btn" data-touch-action="boost" data-i18n="touch.boost"></button>
   </div>
@@ -982,6 +1013,14 @@ export class AppUI {
   private hostConfigEl!: HTMLElement;
   private modeSelect!: CustomSelect;
   private trackSelect!: CustomSelect;
+  private variantSelect!: CustomSelect;
+  private mutatorsGrid!: HTMLElement;
+  private mapVoteCard!: HTMLElement;
+  private mapVoteGrid!: HTMLElement;
+  private mapVoteTimerEl!: HTMLElement;
+  private mapVoteStartBtn!: HTMLButtonElement;
+  private mapVoteTickId: ReturnType<typeof setInterval> | null = null;
+  private selectedMutators = new Set<MutatorId>();
   private lapsSelect!: CustomSelect;
   private fillSelect!: CustomSelect;
   private aiDifficultySelect!: CustomSelect;
@@ -1482,6 +1521,10 @@ export class AppUI {
     if (this.rankDeltaTimer !== null) window.clearTimeout(this.rankDeltaTimer);
     if (this.effectTimer !== null) window.clearTimeout(this.effectTimer);
     this.miniMap?.dispose();
+    if (this.mapVoteTickId !== null) {
+      clearInterval(this.mapVoteTickId);
+      this.mapVoteTickId = null;
+    }
     if (this.copyFeedbackTimer !== null) {
       window.clearTimeout(this.copyFeedbackTimer);
       this.copyFeedbackTimer = null;
@@ -1621,6 +1664,12 @@ export class AppUI {
     this.hostConfigEl = requireEl<HTMLElement>(this.root, '#host-config');
     this.modeSelect = this.createCustomSelect('#mode-select');
     this.trackSelect = this.createCustomSelect('#track-select');
+    this.variantSelect = this.createCustomSelect('#variant-select');
+    this.mutatorsGrid = requireEl<HTMLElement>(this.root, '#mutators-grid');
+    this.mapVoteCard = requireEl<HTMLElement>(this.root, '#map-vote-card');
+    this.mapVoteGrid = requireEl<HTMLElement>(this.root, '#map-vote-grid');
+    this.mapVoteTimerEl = requireEl<HTMLElement>(this.root, '#map-vote-timer');
+    this.mapVoteStartBtn = requireEl<HTMLButtonElement>(this.root, '#map-vote-start-btn');
     this.lapsSelect = this.createCustomSelect('#laps-select');
     this.fillSelect = this.createCustomSelect('#fill-select');
     this.aiDifficultySelect = this.createCustomSelect('#ai-difficulty-select');
@@ -1908,6 +1957,15 @@ export class AppUI {
             value: track.id,
             label: getTrackName(track.id, track.displayName),
           })),
+    );
+
+    setWithPreserve(
+      this.variantSelect,
+      LAYOUT_VARIANTS.map((v) => ({
+        value: v,
+        label: t(`variant.${v}` as MessageKey),
+      })),
+      'normal',
     );
 
     setWithPreserve(
@@ -2225,6 +2283,7 @@ export class AppUI {
     const onConfigControlChange = (): void => this.emitConfigChange();
     this.modeSelect.onChange(onConfigControlChange);
     this.trackSelect.onChange(onConfigControlChange);
+    this.variantSelect.onChange(onConfigControlChange);
     this.lapsSelect.onChange(onConfigControlChange);
     this.fillSelect.onChange(onConfigControlChange);
     this.aiDifficultySelect.onChange(onConfigControlChange);
@@ -2232,6 +2291,25 @@ export class AppUI {
     this.rubberbandToggle.addEventListener('change', onConfigControlChange);
     this.vehicleStatsToggle.addEventListener('change', onConfigControlChange);
     this.unlockAllCosmeticsToggle.addEventListener('change', onConfigControlChange);
+    this.mutatorsGrid.addEventListener('click', (event) => {
+      const btn = (event.target instanceof Element ? event.target : null)?.closest<HTMLButtonElement>('[data-mutator-id]');
+      if (!btn) return;
+      const id = btn.dataset.mutatorId as MutatorId | undefined;
+      if (!id || !MUTATOR_IDS.includes(id)) return;
+      if (this.selectedMutators.has(id)) this.selectedMutators.delete(id);
+      else this.selectedMutators.add(id);
+      this.syncMutatorButtons();
+      this.emitConfigChange();
+    });
+    this.mapVoteStartBtn.addEventListener('click', () => {
+      this.handlers.onStartVote?.();
+    });
+    this.mapVoteGrid.addEventListener('click', (event) => {
+      const btn = (event.target instanceof Element ? event.target : null)?.closest<HTMLButtonElement>('[data-candidate-id]');
+      if (!btn) return;
+      const cid = btn.dataset.candidateId;
+      if (cid) this.handlers.onCastVote?.(cid);
+    });
 
     this.lobbyGarageToggle.addEventListener('click', () => {
       const open = this.lobbyGarage.hidden;
@@ -2528,6 +2606,7 @@ export class AppUI {
     this.renderLanInfo();
     this.syncVehicleSelect(localPlayer);
     this.syncConfigControls();
+    this.renderMapVote(this.room?.mapVote ?? null, isHost);
 
     this.hostConfigEl.hidden = !isHost;
     this.configSummaryEl.hidden = isHost;
@@ -2737,6 +2816,10 @@ export class AppUI {
       this.getModeLabel(config.mode ?? DEFAULT_GAME_MODE),
     );
     this.syncSelectValue(this.trackSelect, config.trackId, config.trackId || t('lobby.defaultTrack'));
+    const variant: LayoutVariant = config.layoutVariant ?? 'normal';
+    this.syncSelectValue(this.variantSelect, variant, t(`variant.${variant}` as MessageKey));
+    this.selectedMutators = new Set<MutatorId>(config.mutators ?? []);
+    this.syncMutatorButtons();
     this.syncSelectValue(
       this.lapsSelect,
       String(config.laps),
@@ -2834,6 +2917,10 @@ export class AppUI {
         : (base.aiDifficulty ?? DEFAULT_AI_DIFFICULTY);
     const modeValue = this.modeSelect.value;
     const mode: GameMode = GAME_MODES.includes(modeValue as GameMode) ? (modeValue as GameMode) : 'single';
+    const rawVariant = this.variantSelect.value;
+    const layoutVariant: LayoutVariant = LAYOUT_VARIANTS.includes(rawVariant as LayoutVariant)
+      ? (rawVariant as LayoutVariant)
+      : 'normal';
     return {
       trackId,
       laps,
@@ -2845,7 +2932,76 @@ export class AppUI {
       unlockAllCosmetics: this.unlockAllCosmeticsToggle.checked,
       mode,
       gpTracks: this.tracks.length > 0 ? this.tracks.map((tr) => tr.id) : [...DEFAULT_GP_TRACKS],
+      layoutVariant,
+      mutators: [...this.selectedMutators],
     };
+  }
+
+  private syncMutatorButtons(): void {
+    const chips = this.mutatorsGrid.querySelectorAll<HTMLButtonElement>('[data-mutator-id]');
+    for (const chip of chips) {
+      const id = chip.dataset.mutatorId as MutatorId | undefined;
+      const active = id ? this.selectedMutators.has(id) : false;
+      chip.classList.toggle('is-active', active);
+      chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+
+  private renderMapVote(vote: MapVoteState | null, isHost: boolean): void {
+    const showCard = Boolean(vote) || isHost;
+    this.mapVoteCard.hidden = !showCard;
+    this.mapVoteStartBtn.hidden = !isHost;
+    if (this.mapVoteTickId !== null) {
+      clearInterval(this.mapVoteTickId);
+      this.mapVoteTickId = null;
+    }
+    this.mapVoteGrid.innerHTML = '';
+    if (!vote) {
+      this.mapVoteTimerEl.textContent = '';
+      return;
+    }
+    const counts = new Map<string, number>();
+    for (const cid of Object.values(vote.votes)) {
+      counts.set(cid, (counts.get(cid) ?? 0) + 1);
+    }
+    const myVote = this.localPlayerId ? vote.votes[this.localPlayerId] : undefined;
+    for (const c of vote.candidates) {
+      const track = this.tracks.find((tr) => tr.id === c.trackId);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'vote-option-btn';
+      if (myVote === c.id) btn.classList.add('is-selected');
+      if (!vote.active && vote.winnerId === c.id) btn.classList.add('is-winner');
+      btn.disabled = !vote.active;
+      btn.dataset.candidateId = c.id;
+
+      const title = document.createElement('span');
+      title.textContent = getTrackName(c.trackId, track?.displayName ?? c.trackId);
+      const badge = document.createElement('span');
+      badge.className = 'vote-option-variant';
+      badge.textContent = t(`variant.${c.layoutVariant}` as MessageKey);
+      const count = document.createElement('span');
+      count.className = 'vote-option-count';
+      count.textContent = t('vote.votes', { count: counts.get(c.id) ?? 0 });
+      btn.append(title, badge, count);
+      this.mapVoteGrid.appendChild(btn);
+    }
+    const updateTimer = (): void => {
+      if (!vote.active) {
+        const winner = vote.candidates.find((c) => c.id === vote.winnerId);
+        const wTrack = winner ? this.tracks.find((tr) => tr.id === winner.trackId) : undefined;
+        this.mapVoteTimerEl.textContent = winner
+          ? t('vote.winner', { track: getTrackName(winner.trackId, wTrack?.displayName ?? winner.trackId) })
+          : '';
+        return;
+      }
+      const left = Math.max(0, Math.ceil((vote.endsAtServerTime - Date.now()) / 1000));
+      this.mapVoteTimerEl.textContent = t('vote.countdown', { sec: left });
+    };
+    updateTimer();
+    if (vote.active) {
+      this.mapVoteTickId = setInterval(updateTimer, 500);
+    }
   }
 
   private emitConfigChange(): void {
@@ -3118,6 +3274,8 @@ export class AppUI {
       this.hudCache.itemRollPct = rollPct;
       const activeItem = itemSlot.itemId;
       const meta = getItemMeta(activeItem);
+      const isMystery = (this.room?.config.mutators ?? []).includes('mystery_boxes');
+      const hideDuringRoll = isMystery && itemSlot.mode === 'rolling';
       if (itemSlot.mode === 'ready' && meta && activeItem) {
         const displayLabel = itemSlot.charges > 1 ? `${meta.label} ×${itemSlot.charges}` : meta.label;
         this.hudItem.classList.remove('is-empty', 'is-rolling');
@@ -3139,11 +3297,14 @@ export class AppUI {
         this.pcHintItem.classList.add('is-rolling');
         this.touchItemBtn.classList.remove('has-item');
         this.touchItemBtn.classList.add('is-rolling');
-        this.pcHintItemIcon.textContent = meta.icon;
-        this.hudItem.dataset.itemId = activeItem;
-        this.hudItemIcon.textContent = meta.icon;
-        this.hudItemLabel.textContent = t('hud.rolling');
-        this.hudItem.setAttribute('aria-label', t('hud.rollingAria', { item: meta.label }));
+        this.pcHintItemIcon.textContent = hideDuringRoll ? '❓' : meta.icon;
+        this.hudItem.dataset.itemId = hideDuringRoll ? '' : activeItem;
+        this.hudItemIcon.textContent = hideDuringRoll ? '❓' : meta.icon;
+        this.hudItemLabel.textContent = hideDuringRoll ? t('hud.mysteryRolling') : t('hud.rolling');
+        this.hudItem.setAttribute(
+          'aria-label',
+          hideDuringRoll ? t('hud.mysteryRolling') : t('hud.rollingAria', { item: meta.label }),
+        );
         this.hudItem.style.setProperty('--roll-progress', `${rollPct}%`);
       } else {
         this.hudItem.classList.add('is-empty');

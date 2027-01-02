@@ -6598,3 +6598,113 @@ body.has-wechat-banner .global-actions {
   color: #475569;
 }
 
+/* v1.2 — mutators, map vote banner & mobile hop button */
+.mutators-field {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mutators-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mutator-chip {
+  appearance: none;
+  border: 2px solid rgba(30, 41, 59, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  color: #1e293b;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.mutator-chip:hover {
+  transform: translateY(-1px);
+}
+
+.mutator-chip.is-active {
+  background: linear-gradient(135deg, #fb7185, #f59e0b);
+  border-color: #1e293b;
+  color: #fff;
+  box-shadow: 0 2px 0 rgba(30, 41, 59, 0.35);
+}
+
+.map-vote-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.map-vote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.map-vote-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .map-vote-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vote-option-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 2px solid rgba(30, 41, 59, 0.25);
+  background: rgba(255, 255, 255, 0.86);
+  color: #0f172a;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.vote-option-btn.is-selected {
+  border-color: #0ea5e9;
+  background: #e0f2fe;
+  box-shadow: 0 3px 0 rgba(14, 165, 233, 0.35);
+}
+
+.vote-option-btn.is-winner {
+  border-color: #16a34a;
+  background: #dcfce7;
+}
+
+.vote-option-variant {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.vote-option-count {
+  font-size: 11px;
+  color: #475569;
+}
+
+.touch-btn.hop-btn {
+  background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+  color: #fff;
+  font-weight: 900;
+  min-width: 56px;
+  min-height: 56px;
+}
+

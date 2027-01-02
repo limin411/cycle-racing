@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-02T03:58:43.937Z",
+  "generatedAt": "2027-01-02T04:58:02.739Z",
   "vehicles": [
     {
       "id": "aero_vintage",
@@ -214,6 +214,34 @@
       {
         "id": "pedestrian",
         "modelUrl": "/assets/props/pedestrian.glb"
+      },
+      {
+        "id": "prop_bounce_pad",
+        "modelUrl": "/assets/props/prop_bounce_pad.glb"
+      },
+      {
+        "id": "prop_neon_barrier",
+        "modelUrl": "/assets/props/prop_neon_barrier.glb"
+      },
+      {
+        "id": "prop_pendulum",
+        "modelUrl": "/assets/props/prop_pendulum.glb"
+      },
+      {
+        "id": "prop_rolling_log",
+        "modelUrl": "/assets/props/prop_rolling_log.glb"
+      },
+      {
+        "id": "prop_surface_ice",
+        "modelUrl": "/assets/props/prop_surface_ice.glb"
+      },
+      {
+        "id": "prop_surface_mud",
+        "modelUrl": "/assets/props/prop_surface_mud.glb"
+      },
+      {
+        "id": "prop_surface_water",
+        "modelUrl": "/assets/props/prop_surface_water.glb"
       },
       {
         "id": "rock",

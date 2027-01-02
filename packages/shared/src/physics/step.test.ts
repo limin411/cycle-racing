@@ -82,6 +82,8 @@ describe('protocol messages & constants', () => {
       vehicleStatsEnabled: true,
       mode: 'single',
       gpTracks: ['sunny_seaside', 'neon_city', 'forest_trail', 'snow_village'],
+      layoutVariant: 'normal',
+      mutators: [],
     });
   });
 
