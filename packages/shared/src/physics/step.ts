@@ -740,8 +740,10 @@ export function resolveRacerCollisions(
       b.vd += push * sepSign * bPushMult;
       // Gentle positional depenetration prevents racers/AI from visibly phasing
       // through one another during dense pack starts.
-      const halfRoadA = sampleTrack(meta, a.s).roadWidth * 0.5 + 1.2;
-      const halfRoadB = sampleTrack(meta, b.s).roadWidth * 0.5 + 1.2;
+      const sampA = sampleTrack(meta, a.s);
+      const sampB = sampleTrack(meta, b.s);
+      const halfRoadA = sampA.roadWidth * 0.5 + sampA.shoulderWidth;
+      const halfRoadB = sampB.roadWidth * 0.5 + sampB.shoulderWidth;
       const sepPos = Math.min(0.18, (COLLISION_DD - Math.abs(dd)) * 0.25);
       const aPosMult = aPushMult / (aPushMult + bPushMult);
       const bPosMult = bPushMult / (aPushMult + bPushMult);

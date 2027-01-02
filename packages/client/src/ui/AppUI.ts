@@ -2195,6 +2195,10 @@ export class AppUI {
     if (this.disposed) return;
     if (event.key === 'Escape') {
       if (closeAnyOpenCustomSelect()) return;
+      if (this.recordsModal?.isOpen()) {
+        this.recordsModal.setOpen(false);
+        return;
+      }
       if (this.settingsOpen) this.setSettingsOpen(false);
       return;
     }
@@ -3126,7 +3130,16 @@ export class AppUI {
     this.lanUrl.textContent = url || t('lan.urlFallback');
     this.copyLanBtn.disabled = !url;
 
-    this.lanNotice.textContent = t('lan.notice', { port: info.port || 3000 });
+    let displayPort: number | string = info.port || 3000;
+    if (url) {
+      try {
+        const parsed = new URL(url);
+        displayPort = parsed.port || (parsed.protocol === 'https:' ? 443 : 80);
+      } catch {
+        // Keep backend port fallback when URL is malformed.
+      }
+    }
+    this.lanNotice.textContent = t('lan.notice', { port: displayPort });
 
     const candidates = toArray<unknown>(info.candidates as unknown).filter(
       (value): value is string => typeof value === 'string' && value.trim().length > 0,

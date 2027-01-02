@@ -82,6 +82,7 @@ import {
   SPRING_PAD_LAUNCH_VY,
   SPRING_PAD_LIFETIME_SEC,
   SPRING_PAD_SPIN_SEC,
+  START_COLLISION_GRACE_MS,
   STATIC_TRACK_IDS,
   SUGAR_PULSE_PUSH_VD,
   SUGAR_PULSE_RANGE_DD,
@@ -1884,6 +1885,7 @@ export class RoomManager {
       this.prevFinished.set(racer.id, racer.finished);
     }
 
+    const launchGrace = this.raceClockMs < START_COLLISION_GRACE_MS;
     resolveRacerCollisions(
       this.racers,
       meta,
@@ -1895,6 +1897,7 @@ export class RoomManager {
         );
       },
       (a, b) => {
+        if (launchGrace) return true;
         if (this.config.mode === 'time_trial') return true;
         if (this.config.mode === 'team_battle') {
           const ta = this.recordForPlayer(a.id)?.player.team;
@@ -2768,7 +2771,10 @@ export class RoomManager {
         profileId: record?.profileId,
         name: record?.player.name ?? racer.id,
         color: record?.player.color ?? TEAM_COLORS[0],
-        vehicleId: record?.player.vehicleId ?? '',
+        vehicleId: resolveEffectiveVehicleId(
+          this.activeTrackId,
+          record?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
+        ),
         hatId: record?.player.hatId ?? DEFAULT_HAT_ID,
         rank,
         finishTimeMs: racer.finished ? Math.round(racer.finishTimeMs ?? 0) : null,

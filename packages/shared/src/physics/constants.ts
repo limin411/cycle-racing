@@ -27,6 +27,7 @@ export const COLLISION_DS = 1.9; // m (longitudinal collision threshold)
 export const COLLISION_DD = 0.75; // m (lateral collision threshold)
 export const COLLISION_DH = 1.2; // m (vertical collision threshold)
 export const COLLISION_PUSH_VD = 4.5; // m/s (gentle lateral collision push velocity)
+export const START_COLLISION_GRACE_MS = 2500; // ms (launch ghosting so racers can steer full lock from the grid)
 export const FINISH_GRACE_SEC = 15.0; // seconds (round end countdown after first finisher)
 export const DISCONNECT_TIMEOUT_SEC = 10.0; // seconds (disconnect AI takeover / host migration timeout)
 

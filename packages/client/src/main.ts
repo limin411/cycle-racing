@@ -901,7 +901,7 @@ async function main(): Promise<void> {
         playerId: row.playerId,
         name: row.name,
         vehicleId: resolveEffectiveVehicleId(
-          trackScene.getTrackId(),
+          net.room?.activeTrackId || net.room?.config.trackId || trackScene.getTrackId(),
           row.vehicleId || defaultVehicleId,
         ),
         color: row.color || '#E63946',
