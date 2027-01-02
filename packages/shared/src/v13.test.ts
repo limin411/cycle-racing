@@ -13,9 +13,9 @@ import {
 } from './index.js';
 
 describe('v1.3 crown_chase, 4 new items, water_park & cargo_trike', () => {
-  it('registers crown_chase mode and 14 party items across drop tables', () => {
+  it('registers crown_chase mode and 14+ party items across drop tables', () => {
     expect(GAME_MODES).toContain('crown_chase');
-    expect(ITEM_IDS).toHaveLength(14);
+    expect(ITEM_IDS.length).toBeGreaterThanOrEqual(14);
     for (const id of ['mega_bump', 'item_swap', 'spring_pad', 'sugar_pulse'] as const) {
       expect(ITEM_IDS).toContain(id);
       const sum = ITEM_WEIGHTS.front[id] + ITEM_WEIGHTS.mid[id] + ITEM_WEIGHTS.back[id];

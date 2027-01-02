@@ -118,6 +118,7 @@ export interface RacerRenderState {
   magnetTargetId?: string | null;
   crosswindTimer?: number;
   megaTimer?: number;
+  ghostTimer?: number;
   pendingItem?: string | null;
   itemRollEndsAtServerTime?: number | null;
 }
@@ -1530,6 +1531,7 @@ export class TrackScene {
       magnetTargetId: racer.magnetTargetId ?? null,
       crosswindTimer: racer.crosswindTimer ?? 0,
       megaTimer: racer.megaTimer ?? 0,
+      ghostTimer: racer.ghostTimer ?? 0,
     });
   }
 
@@ -2232,6 +2234,7 @@ export class TrackScene {
         visual.magnetTargetId = target.magnetTargetId ?? null;
         visual.crosswindTimer = target.crosswindTimer ?? 0;
         visual.megaTimer = target.megaTimer ?? 0;
+        visual.ghostTimer = target.ghostTimer ?? 0;
       } else {
         const deltaS = shortestSignedDeltaS(visual.s, target.s, meta.totalLength);
         visual.s = wrapArcLength(visual.s + deltaS * remoteSmoothing, meta.totalLength);
@@ -2250,6 +2253,7 @@ export class TrackScene {
         visual.magnetTargetId = target.magnetTargetId ?? null;
         visual.crosswindTimer = target.crosswindTimer ?? 0;
         visual.megaTimer = target.megaTimer ?? 0;
+        visual.ghostTimer = target.ghostTimer ?? 0;
       }
       view.update(visual, dt);
     }

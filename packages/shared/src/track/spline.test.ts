@@ -34,8 +34,10 @@ describe('assets catalog & track meta loading', () => {
       'bmx_trick',
       'cargo_trike',
       'cruiser_fat',
+      'folding_pocket',
       'graybox_road',
       'mountain_bike',
+      'recumbent_bullet',
       'road_bike',
     ]);
     expect(catalog.vehicles.find((v) => v.id === 'road_bike')).toMatchObject({
@@ -55,7 +57,9 @@ describe('assets catalog & track meta loading', () => {
       'sky_park',
       'snow_village',
       'sunny_seaside',
+      'toy_factory',
       'water_park',
+      'west_lake',
     ]);
     expect(catalog.tracks.find((t) => t.id === 'graybox_oval')).toMatchObject({
       defaultLaps: 2,

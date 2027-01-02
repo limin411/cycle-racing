@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-02T05:06:02.873Z",
+  "generatedAt": "2027-01-02T05:12:57.242Z",
   "vehicles": [
     {
       "id": "aero_vintage",
@@ -31,6 +31,13 @@
       "triangles": 20260
     },
     {
+      "id": "folding_pocket",
+      "displayName": "灵巧小折叠车",
+      "modelUrl": "/assets/vehicles/folding_pocket/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/folding_pocket/manifest.json",
+      "triangles": 20540
+    },
+    {
       "id": "graybox_road",
       "displayName": "灰盒公路车",
       "modelUrl": "/assets/vehicles/graybox_road/vehicle.glb",
@@ -44,6 +51,13 @@
       "modelUrl": "/assets/vehicles/mountain_bike/vehicle.glb",
       "manifestUrl": "/assets/vehicles/mountain_bike/manifest.json",
       "triangles": 20260
+    },
+    {
+      "id": "recumbent_bullet",
+      "displayName": "低趴破风躺车",
+      "modelUrl": "/assets/vehicles/recumbent_bullet/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/recumbent_bullet/manifest.json",
+      "triangles": 15180
     },
     {
       "id": "road_bike",
@@ -128,6 +142,15 @@
       "skyPreset": "sunny_day"
     },
     {
+      "id": "toy_factory",
+      "displayName": "发条玩具工厂",
+      "modelUrl": "/assets/tracks/toy_factory/track.glb",
+      "metaUrl": "/assets/tracks/toy_factory/meta.json",
+      "totalLength": 1040.0343,
+      "defaultLaps": 2,
+      "skyPreset": "toy_workshop"
+    },
+    {
       "id": "water_park",
       "displayName": "波波水上乐园",
       "modelUrl": "/assets/tracks/water_park/track.glb",
@@ -135,6 +158,15 @@
       "totalLength": 960.0312,
       "defaultLaps": 2,
       "skyPreset": "water_sunny"
+    },
+    {
+      "id": "west_lake",
+      "displayName": "西湖风韵环湖道",
+      "modelUrl": "/assets/tracks/west_lake/track.glb",
+      "metaUrl": "/assets/tracks/west_lake/meta.json",
+      "totalLength": 1160.0328,
+      "defaultLaps": 2,
+      "skyPreset": "west_lake_day"
     }
   ],
   "props": {

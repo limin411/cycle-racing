@@ -34,6 +34,7 @@ export interface VehicleVisualState extends VehicleTransformInput {
   magnetTargetId?: string | null;
   crosswindTimer?: number;
   megaTimer?: number;
+  ghostTimer?: number;
 }
 
 export interface VehicleViewOptions {
@@ -524,6 +525,31 @@ export class VehicleView {
     const megaScale = (state.megaTimer ?? 0) > 0 ? 1.5 : 1.0;
     const nextScale = lerp(this.root.scale.x, megaScale, Math.min(1, safeDt * 10));
     this.root.scale.setScalar(nextScale);
+
+    // v1.4: ghost_soda translucent phase-through shimmer.
+    const ghostActive = (state.ghostTimer ?? 0) > 0;
+    this.model.visible = ghostActive ? Math.floor(this.boostPhase * 18) % 2 === 0 || true : true;
+    this.root.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || m === this.shadow || m === this.shieldMesh || m === this.boostCone) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        if (ghostActive) {
+          if (mat.userData._origOpacity === undefined) {
+            mat.userData._origOpacity = mat.opacity;
+            mat.userData._origTransparent = mat.transparent;
+          }
+          mat.transparent = true;
+          mat.opacity = 0.42;
+        } else if (mat.userData._origOpacity !== undefined) {
+          mat.opacity = mat.userData._origOpacity as number;
+          mat.transparent = Boolean(mat.userData._origTransparent);
+          delete mat.userData._origOpacity;
+          delete mat.userData._origTransparent;
+        }
+      }
+    });
 
     // Boost exhaust/slipstream glow cone (zero draw calls when cruising).
     const boostActive =

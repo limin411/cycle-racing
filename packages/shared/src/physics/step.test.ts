@@ -119,6 +119,8 @@ describe('protocol messages & constants', () => {
       'item_swap',
       'spring_pad',
       'sugar_pulse',
+      'magnet_confetti',
+      'ghost_soda',
     ]);
   });
 });

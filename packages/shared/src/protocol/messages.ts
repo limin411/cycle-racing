@@ -146,7 +146,9 @@ export type ItemId =
   | 'mega_bump'
   | 'item_swap'
   | 'spring_pad'
-  | 'sugar_pulse';
+  | 'sugar_pulse'
+  | 'magnet_confetti'
+  | 'ghost_soda';
 
 export type DeviceType = 'pc' | 'mobile';
 
@@ -325,6 +327,8 @@ export interface RacerSnapshot {
   /** v1.3: mega bump & crown chase telemetry. */
   megaTimer?: number;
   crownScore?: number;
+  /** v1.4: ghost_soda phase-through timer. */
+  ghostTimer?: number;
 }
 
 export interface WorldHazard {
@@ -632,6 +636,63 @@ export const ITEM_IDS: readonly ItemId[] = [
   'item_swap',
   'spring_pad',
   'sugar_pulse',
+  'magnet_confetti',
+  'ghost_soda',
+];
+
+// v1.4: one-click lobby party presets
+export interface PartyPreset {
+  id: 'icebreaker' | 'chaos_night' | 'pro_cup' | 'tv_crown';
+  mode: GameMode;
+  trackId: string;
+  laps: number;
+  layoutVariant: 'normal' | 'mirror' | 'reverse';
+  mutators: MutatorId[];
+  vehicleStatsEnabled: boolean;
+  itemsEnabled: boolean;
+}
+
+export const PARTY_PRESETS: readonly PartyPreset[] = [
+  {
+    id: 'icebreaker',
+    mode: 'single',
+    trackId: 'sunny_seaside',
+    laps: 2,
+    layoutVariant: 'normal',
+    mutators: ['low_gravity'],
+    vehicleStatsEnabled: false,
+    itemsEnabled: true,
+  },
+  {
+    id: 'chaos_night',
+    mode: 'party_chaos',
+    trackId: 'toy_factory',
+    laps: 2,
+    layoutVariant: 'normal',
+    mutators: ['giant_hazards', 'double_items'],
+    vehicleStatsEnabled: true,
+    itemsEnabled: true,
+  },
+  {
+    id: 'pro_cup',
+    mode: 'grand_prix',
+    trackId: 'west_lake',
+    laps: 2,
+    layoutVariant: 'mirror',
+    mutators: ['turbo_boost'],
+    vehicleStatsEnabled: true,
+    itemsEnabled: true,
+  },
+  {
+    id: 'tv_crown',
+    mode: 'crown_chase',
+    trackId: 'water_park',
+    laps: 2,
+    layoutVariant: 'normal',
+    mutators: ['low_gravity', 'mystery_boxes'],
+    vehicleStatsEnabled: false,
+    itemsEnabled: true,
+  },
 ];
 
 export const POSTURES: readonly Posture[] = ['sit', 'sprint', 'tuck', 'air', 'spin', 'celebrate'];

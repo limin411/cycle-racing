@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-02
+
+### Added
+
+- **West Lake Loop (`west_lake`, 9th track)** & **Clockwork Toy Factory (`toy_factory`, 10th track)**: Complete Stylized-PBR Blender tracks with pagoda/pavilion lake landmarks, giant brass clockwork gears & building blocks, opposing forward/reverse conveyor belts, pendulums, barrier gates, bounce pads, and custom sky presets (`west_lake_day`, `toy_workshop`).
+- **2 new bikes (6 → 8 formal vehicles)**: `recumbent_bullet` (low aero top-speed & draft bonus with rear tail fairing) and `folding_pocket` (nimble compact frame with folding latch & high air-landing energy).
+- **2 new party items (14 → 16)**: `magnet_confetti` (`+45` energy & short burst) and `ghost_soda` (3.5s translucent phase-through across racers, obstacles, mud, and shoulders).
+- **One-click Party Presets**: 4 curated lobby preset chips (`Icebreaker`, `Chaos Night`, `Pro Cup`, `TV Crown Brawl`) configuring mode, track, variant, mutators, and fair-play toggles instantly.
+
 ## [1.3.0] - 2027-01-02
 
 ### Added

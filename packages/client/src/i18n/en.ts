@@ -437,6 +437,17 @@ export const en = {
   'highlight.caption.photo_finish': 'Photo Finish!',
   'highlight.caption.crown_steal': 'Clutch Crown Steal!',
   'highlight.caption.air_chain': 'Mega Ramp Showtime!',
+  'item.magnet_confetti': 'Confetti Cannon',
+  'item.ghost_soda': 'Ghost Soda',
+  'track.west_lake': 'West Lake Loop',
+  'track.toy_factory': 'Clockwork Toy Factory',
+  'vehicle.recumbent_bullet': 'Aero Recumbent',
+  'vehicle.folding_pocket': 'Pocket Folder',
+  'lobby.presetsTitle': 'One-Click Party Presets',
+  'preset.icebreaker': 'Icebreaker',
+  'preset.chaos_night': 'Chaos Night',
+  'preset.pro_cup': 'Pro Cup',
+  'preset.tv_crown': 'TV Crown Brawl',
 } as const;
 
 export type MessageKey = keyof typeof en;

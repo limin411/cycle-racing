@@ -185,6 +185,33 @@ const BUILTIN_TRACK_FEATURES: Record<string, TrackFeatures> = {
       { id: 'wp_bounce_3', s: 860, d: 0.0, length: 3.2, width: 3.0, launchVy: 9.2, speedBoostMult: 1.22 },
     ],
   },
+  west_lake: {
+    surfaces: [
+      { id: 'wl_water_1', kind: 'water', s: 240, d: 2.3, length: 32, width: 3.8, gripMult: 0.72, speedMult: 0.78 },
+      { id: 'wl_water_2', kind: 'water', s: 760, d: -2.2, length: 30, width: 3.8, gripMult: 0.72, speedMult: 0.78 },
+    ],
+    obstacles: [],
+    bouncePads: [
+      { id: 'wl_bounce_1', s: 470, d: 0.0, length: 3.2, width: 2.8, launchVy: 8.6, speedBoostMult: 1.18 },
+      { id: 'wl_bounce_2', s: 940, d: 0.0, length: 3.2, width: 2.8, launchVy: 8.6, speedBoostMult: 1.18 },
+    ],
+  },
+  toy_factory: {
+    surfaces: [
+      { id: 'tf_belt_1', kind: 'conveyor_fwd', s: 165, d: -2.4, length: 54, width: 3.0, gripMult: 0.95, speedMult: 1.08, pushSpeed: 4.0 },
+      { id: 'tf_belt_2', kind: 'conveyor_rev', s: 165, d: 2.4, length: 42, width: 3.0, gripMult: 0.85, speedMult: 0.92, pushSpeed: -2.6 },
+      { id: 'tf_belt_3', kind: 'conveyor_fwd', s: 650, d: 2.4, length: 58, width: 3.0, gripMult: 0.95, speedMult: 1.08, pushSpeed: 4.2 },
+    ],
+    obstacles: [
+      { id: 'tf_pend_1', kind: 'pendulum', s: 360, d: 0.0, width: 1.9, height: 2.2, periodSec: 2.9, phase: 0.0, ampD: 3.2, hoppable: false },
+      { id: 'tf_bar_1', kind: 'barrier', s: 520, d: 0.0, width: 3.8, height: 1.1, periodSec: 3.1, phase: 1.2, ampD: 0, hoppable: true },
+      { id: 'tf_pend_2', kind: 'pendulum', s: 850, d: 0.0, width: 1.9, height: 2.2, periodSec: 2.7, phase: 1.8, ampD: 3.2, hoppable: false },
+    ],
+    bouncePads: [
+      { id: 'tf_bounce_1', s: 280, d: 0.0, length: 3.2, width: 3.0, launchVy: 9.4, speedBoostMult: 1.22 },
+      { id: 'tf_bounce_2', s: 750, d: 0.0, length: 3.2, width: 3.0, launchVy: 9.4, speedBoostMult: 1.22 },
+    ],
+  },
 };
 
 function transformZoneForVariant<T extends { s: number; d: number }>(

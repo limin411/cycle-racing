@@ -99,6 +99,7 @@ export interface NetRenderRacer {
   coneSlowTimer?: number;
   megaTimer?: number;
   crownScore?: number;
+  ghostTimer?: number;
 }
 
 export interface NetClientOptions {
@@ -267,6 +268,7 @@ export function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta 
     mudSlowTimer: finiteNumber(snapshot.mudSlowTimer),
     megaTimer: finiteNumber(snapshot.megaTimer),
     crownScore: finiteNumber(snapshot.crownScore),
+    ghostTimer: finiteNumber(snapshot.ghostTimer),
     drafting: snapshot.drafting === true,
     lastConsumedItemSeq: finiteNumber(snapshot.lastItemUseSeq),
     itemsUsed: 0,
@@ -838,6 +840,8 @@ export class NetClient {
       unlockAllCosmetics: config.unlockAllCosmetics,
       mode: config.mode,
       gpTracks: config.gpTracks,
+      layoutVariant: config.layoutVariant ?? 'normal',
+      mutators: config.mutators ?? [],
     });
   }
 
@@ -1390,6 +1394,7 @@ export class NetClient {
           coneSlowTimer: predicted.coneSlowTimer,
           megaTimer: predicted.megaTimer,
           crownScore: predicted.crownScore,
+          ghostTimer: predicted.ghostTimer,
         });
         continue;
       }
@@ -1425,6 +1430,7 @@ export class NetClient {
         coneSlowTimer: nearest.coneSlowTimer ?? 0,
         megaTimer: nearest.megaTimer ?? 0,
         crownScore: nearest.crownScore ?? 0,
+        ghostTimer: nearest.ghostTimer ?? 0,
       });
     }
 

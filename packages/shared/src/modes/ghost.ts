@@ -28,19 +28,21 @@ export const CHAOS_EVENTS: readonly ChaosEventId[] = [
 /** High-energy weights used when RoomConfig.mode === 'party_chaos'. */
 export const CHAOS_ITEM_WEIGHTS: Record<ItemId, number> = {
   energy_drink: 6,
-  banana_peel: 10,
+  banana_peel: 8,
   traffic_cone: 6,
-  crosswind_gust: 10,
+  crosswind_gust: 8,
   aero_shield: 4,
   slipstream_magnet: 6,
-  peloton_bell: 10,
-  decoy_box: 8,
+  peloton_bell: 8,
+  decoy_box: 6,
   triple_drink: 8,
   mud_slick: 6,
   mega_bump: 8,
   item_swap: 6,
   spring_pad: 6,
   sugar_pulse: 6,
+  magnet_confetti: 4,
+  ghost_soda: 4,
 };
 
 export function rollChaosItem(rng: () => number): ItemId {

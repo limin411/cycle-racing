@@ -16,6 +16,7 @@ import {
   HAT_UNLOCKS,
   LAYOUT_VARIANTS,
   MUTATOR_IDS,
+  PARTY_PRESETS,
   getLobbyStartReadiness,
   getVehicleStatBars,
   isHatUnlocked,
@@ -257,6 +258,8 @@ const ITEM_ICONS: Record<ItemId, string> = {
   item_swap: '🔁',
   spring_pad: '🪩',
   sugar_pulse: '💫',
+  magnet_confetti: '🎊',
+  ghost_soda: '👻',
 };
 
 const KNOWN_ITEM_IDS: readonly string[] = (() => {
@@ -576,6 +579,12 @@ const SHELL_HTML = `
 
       <div id="host-config" class="glass-card host-config" hidden>
         <h3 class="card-title" data-i18n="lobby.hostConfigTitle"></h3>
+        <div class="presets-bar">
+          <span class="config-label" data-i18n="lobby.presetsTitle"></span>
+          <div id="party-presets-grid" class="mutators-grid">
+            ${PARTY_PRESETS.map((p) => `<button type="button" class="preset-chip" data-preset-id="${p.id}" data-i18n="preset.${p.id}"></button>`).join('')}
+          </div>
+        </div>
         <div class="config-grid">
           <label class="config-field" for="mode-select">
             <span class="config-label" data-i18n="lobby.mode"></span>
@@ -2314,6 +2323,27 @@ export class AppUI {
       else this.selectedMutators.add(id);
       this.syncMutatorButtons();
       this.emitConfigChange();
+    });
+    const presetsGrid = this.root.querySelector<HTMLElement>('#party-presets-grid');
+    presetsGrid?.addEventListener('click', (event) => {
+      if (!this.isLocalHost()) return;
+      const btn = (event.target instanceof Element ? event.target : null)?.closest<HTMLButtonElement>('[data-preset-id]');
+      const pid = btn?.dataset.presetId;
+      const preset = PARTY_PRESETS.find((p) => p.id === pid);
+      if (!preset) return;
+      const base = this.readConfigFromControls();
+      const next: RoomConfig = {
+        ...base,
+        mode: preset.mode,
+        trackId: this.tracks.some((tr) => tr.id === preset.trackId) ? preset.trackId : base.trackId,
+        laps: preset.laps,
+        layoutVariant: preset.layoutVariant,
+        mutators: [...preset.mutators],
+        vehicleStatsEnabled: preset.vehicleStatsEnabled,
+        itemsEnabled: preset.itemsEnabled,
+      };
+      this.pendingConfig = { ...next };
+      this.handlers.onConfigChange({ ...next });
     });
     this.mapVoteStartBtn.addEventListener('click', () => {
       this.handlers.onStartVote?.();

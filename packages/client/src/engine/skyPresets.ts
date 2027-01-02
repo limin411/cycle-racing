@@ -11,7 +11,9 @@ export type SkyPresetKey =
   | 'snow_dusk'
   | 'desert_noon'
   | 'sky_candy'
-  | 'water_sunny';
+  | 'water_sunny'
+  | 'west_lake_day'
+  | 'toy_workshop';
 
 export interface SkyPresetConfig {
   key: SkyPresetKey;
@@ -284,6 +286,62 @@ export const SKY_PRESETS: Record<SkyPresetKey, SkyPresetConfig> = {
     bloomStrength: 0.14,
     bloomRadius: 0.30,
     bloomThreshold: 1.28,
+  },
+  west_lake_day: {
+    key: 'west_lake_day',
+    skyTop: 0x3b82a6,
+    skyMid: 0x7cb9c9,
+    skyHorizon: 0xdff5ec,
+    skyBottom: 0xe8f5ef,
+    skyOffset: 28,
+    skyExponent: 0.66,
+    sunColor: 0xfff5dc,
+    sunGlow: 14,
+    sunDirection: [0.46, 0.56, 0.68],
+    starIntensity: 0,
+    clearColor: 0xc2e5dc,
+    fogColor: 0xddf2eb,
+    fogDensity: 0.00072,
+    hemiSky: 0xf0fdf4,
+    hemiGround: 0x4d7c6a,
+    hemiIntensity: 0.72,
+    dirColor: 0xfff0cc,
+    dirIntensity: 2.75,
+    fillColor: 0xa7f3d0,
+    fillIntensity: 0.44,
+    exposure: 0.98,
+    envIntensity: 0.66,
+    bloomStrength: 0.12,
+    bloomRadius: 0.30,
+    bloomThreshold: 1.32,
+  },
+  toy_workshop: {
+    key: 'toy_workshop',
+    skyTop: 0x3b82f6,
+    skyMid: 0x818cf8,
+    skyHorizon: 0xfde68a,
+    skyBottom: 0xfef3c7,
+    skyOffset: 28,
+    skyExponent: 0.62,
+    sunColor: 0xfff4c2,
+    sunGlow: 16,
+    sunDirection: [-0.38, 0.70, 0.60],
+    starIntensity: 0.08,
+    clearColor: 0xfde68a,
+    fogColor: 0xfef3c7,
+    fogDensity: 0.00048,
+    hemiSky: 0xfffbeb,
+    hemiGround: 0xf59e0b,
+    hemiIntensity: 0.78,
+    dirColor: 0xfff5d6,
+    dirIntensity: 3.05,
+    fillColor: 0xf472b6,
+    fillIntensity: 0.46,
+    exposure: 1.0,
+    envIntensity: 0.72,
+    bloomStrength: 0.16,
+    bloomRadius: 0.34,
+    bloomThreshold: 1.24,
   },
 };
 

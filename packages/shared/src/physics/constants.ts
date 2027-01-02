@@ -131,3 +131,10 @@ export const SUGAR_PULSE_PUSH_VD = 11.0;
 
 export const HIGHLIGHT_WINDOW_SEC = 5;
 export const HIGHLIGHT_SAMPLE_HZ = 10;
+
+// ---------------------------------------------------------------------------
+// v1.4 — ghost_soda & magnet_confetti items
+// ---------------------------------------------------------------------------
+export const GHOST_SODA_SEC = 3.5;
+export const CONFETTI_ENERGY_BONUS = 45;
+export const CONFETTI_BURST_SEC = 1.3;

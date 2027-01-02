@@ -6752,3 +6752,28 @@ body.has-wechat-banner .global-actions {
   color: #0f172a;
 }
 
+/* v1.4 — one-click party presets */
+.presets-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.preset-chip {
+  appearance: none;
+  border: 2px solid #1e293b;
+  background: linear-gradient(135deg, #a78bfa, #38bdf8);
+  color: #fff;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgba(30, 41, 59, 0.35);
+}
+
+.preset-chip:hover {
+  transform: translateY(-1px);
+}
+

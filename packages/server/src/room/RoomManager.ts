@@ -26,6 +26,8 @@ import {
   CONE_SLOW_DURATION_SEC,
   CONE_SPEED_MULT,
   CONE_TRAVEL_DISTANCE,
+  CONFETTI_BURST_SEC,
+  CONFETTI_ENERGY_BONUS,
   CORNER_CHARGE_ENERGY_PER_SEC,
   CROSSWIND_GUST_DURATION_SEC,
   CROSSWIND_GUST_RANGE_M,
@@ -50,6 +52,7 @@ import {
   FINISH_GRACE_SEC,
   GHOST_MAX_FRAMES,
   GHOST_SAMPLE_HZ,
+  GHOST_SODA_SEC,
   GIANT_HAZARD_SCALE,
   HIGHLIGHT_SAMPLE_HZ,
   HIGHLIGHT_WINDOW_SEC,
@@ -2303,6 +2306,15 @@ export class RoomManager {
         this.scoreHighlightMoment('pileup', racer.id, 24);
         break;
       }
+      case 'magnet_confetti': {
+        racer.boostEnergy = Math.min(100, racer.boostEnergy + CONFETTI_ENERGY_BONUS);
+        racer.startBurstTimer = Math.max(racer.startBurstTimer, CONFETTI_BURST_SEC);
+        break;
+      }
+      case 'ghost_soda': {
+        racer.ghostTimer = Math.max(racer.ghostTimer, GHOST_SODA_SEC);
+        break;
+      }
       default:
         break;
     }
@@ -2491,7 +2503,7 @@ export class RoomManager {
           });
           continue;
         }
-        if (victim.superSprintTimer > 0) continue;
+        if (victim.superSprintTimer > 0 || victim.ghostTimer > 0) continue;
         victim.spinTimer = 0.85;
         victim.v = Math.max(0, victim.v * 0.52);
         this.broadcast({
@@ -2557,6 +2569,7 @@ export class RoomManager {
           continue;
         }
         if (ds > hazardHitDs || dd > effHitDd) continue;
+        if (victim.ghostTimer > 0) continue;
         if (victim.megaTimer > 0) {
           consumed = true;
           break;
@@ -3123,6 +3136,7 @@ export class RoomManager {
         perfectDodgeCount: racer.perfectDodgeCount,
         megaTimer: Number(racer.megaTimer.toFixed(3)),
         crownScore: Math.round(racer.crownScore),
+        ghostTimer: Number(racer.ghostTimer.toFixed(3)),
       };
       if (racer.finished && racer.finishTimeMs !== undefined) {
         snapshot.finishTimeMs = Math.round(racer.finishTimeMs);

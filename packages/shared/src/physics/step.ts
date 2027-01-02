@@ -109,6 +109,8 @@ export interface RacerState {
   megaTimer: number;
   /** v1.3: accumulated score in crown_chase mode. */
   crownScore: number;
+  /** v1.4: ghost_soda phase-through timer. */
+  ghostTimer: number;
   drafting: boolean;
   lastConsumedItemSeq: number;
   /** Party award statistics. */
@@ -232,6 +234,7 @@ function createEmptyRacer(id: string): RacerState {
     mudSlowTimer: 0,
     megaTimer: 0,
     crownScore: 0,
+    ghostTimer: 0,
     drafting: false,
     lastConsumedItemSeq: 0,
     itemsUsed: 0,
@@ -328,6 +331,7 @@ export function stepRacer(
   state.coneSlowTimer = Math.max(0, state.coneSlowTimer - dt);
   state.mudSlowTimer = Math.max(0, state.mudSlowTimer - dt);
   state.megaTimer = Math.max(0, state.megaTimer - dt);
+  state.ghostTimer = Math.max(0, state.ghostTimer - dt);
   state.hopCooldownTimer = Math.max(0, state.hopCooldownTimer - dt);
   state.hopBufferTimer = Math.max(0, state.hopBufferTimer - dt);
 
@@ -400,7 +404,7 @@ export function stepRacer(
   const bypassOffroad = sprintActive;
   const baseOffroadPenalty = 1 - OFFROAD_SPEED_MULT;
   const adjustedOffroadMult = 1 - baseOffroadPenalty * (1 - clamp(vStats.offroadResist, 0, 1));
-  const offroadMod = offroad && !bypassOffroad ? adjustedOffroadMult : 1;
+  const offroadMod = offroad && !bypassOffroad && state.ghostTimer <= 0 ? adjustedOffroadMult : 1;
   const surfaceSpeedMod =
     surface && !state.airborne && !(bypassOffroad && surface.speedMult < 1) && !(state.shieldTimer > 0 && surface.speedMult < 1)
       ? surface.speedMult < 1
@@ -416,7 +420,7 @@ export function stepRacer(
   const magnetMod = magnetActive ? MAGNET_SPEED_MULT : 1;
   const coneMod = state.coneSlowTimer > 0 ? CONE_SPEED_MULT : 1;
   const mudMod =
-    state.mudSlowTimer > 0 && !bypassOffroad && state.shieldTimer <= 0 && state.megaTimer <= 0
+    state.mudSlowTimer > 0 && !bypassOffroad && state.shieldTimer <= 0 && state.megaTimer <= 0 && state.ghostTimer <= 0
       ? MUD_SLICK_SPEED_MULT
       : 1;
   const megaMod = state.megaTimer > 0 ? MEGA_BUMP_SPEED_MULT : 1;
@@ -716,8 +720,8 @@ export function resolveRacerCollisions(
     for (let j = i + 1; j < count; j++) {
       const b = racers[j];
       if (shouldSkipPair?.(a, b)) continue;
-      // Energy-drink super sprint ignores light racer collisions.
-      if (a.superSprintTimer > 0 || b.superSprintTimer > 0) continue;
+      // Energy-drink super sprint or ghost_soda ignores light racer collisions.
+      if (a.superSprintTimer > 0 || b.superSprintTimer > 0 || a.ghostTimer > 0 || b.ghostTimer > 0) continue;
       // Racers on different laps (e.g. lapped traffic) do not collide.
       if (a.lap !== b.lap) continue;
       const ds = shortestSignedDeltaS(a.s, b.s, total);

@@ -77,6 +77,20 @@ export const VEHICLE_STATS: Record<string, VehicleStats> = {
     landingEnergyMult: 1.0,
     collisionPushMult: 0.52,
   },
+  recumbent_bullet: {
+    topSpeedMult: 1.045,
+    offroadResist: 0.0,
+    draftBonusMult: 1.32,
+    landingEnergyMult: 0.92,
+    collisionPushMult: 1.08,
+  },
+  folding_pocket: {
+    topSpeedMult: 0.975,
+    offroadResist: 0.40,
+    draftBonusMult: 1.04,
+    landingEnergyMult: 1.35,
+    collisionPushMult: 0.90,
+  },
   graybox_road: { ...NEUTRAL_VEHICLE_STATS },
 };
 
@@ -116,6 +130,18 @@ export const VEHICLE_STAT_BARS: Record<string, VehicleStatBars> = {
     offroad: 90,
     air: 62,
     stability: 99,
+  },
+  recumbent_bullet: {
+    speed: 99,
+    offroad: 34,
+    air: 54,
+    stability: 58,
+  },
+  folding_pocket: {
+    speed: 66,
+    offroad: 80,
+    air: 99,
+    stability: 70,
   },
   graybox_road: {
     speed: 70,
