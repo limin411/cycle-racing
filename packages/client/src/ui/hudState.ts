@@ -1,5 +1,5 @@
 /** Pure HUD state helpers (06-phase2 §5 T2.6) kept separate from DOM code. */
-import { ITEM_ROLL_DURATION_MS, type ItemId, type RoomPhase } from '@cycle-racing/shared';
+import { ITEM_ROLL_DURATION_MS, type AnyItemId, type RoomPhase } from '@cycle-racing/shared';
 
 /** Format milliseconds as `MM:SS.cc` (e.g. `01:04.28`). */
 export function formatRaceTimeMs(ms: number | null | undefined): string {
@@ -22,7 +22,7 @@ export type ItemSlotMode = 'empty' | 'rolling' | 'ready';
 
 export interface ItemSlotState {
   mode: ItemSlotMode;
-  itemId: ItemId | null;
+  itemId: AnyItemId | null;
   charges: number;
   rolling: boolean;
   remainingMs: number;
@@ -33,8 +33,8 @@ export interface ItemSlotState {
 }
 
 export function computeItemSlotState(
-  heldItem: ItemId | null,
-  pendingItem: ItemId | null,
+  heldItem: AnyItemId | null,
+  pendingItem: AnyItemId | null,
   itemRollEndsAtServerTime: number | null | undefined,
   serverNow: number,
   heldItemCharges = 1,

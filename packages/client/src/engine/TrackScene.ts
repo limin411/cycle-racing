@@ -120,6 +120,13 @@ export interface RacerRenderState {
   crosswindTimer?: number;
   megaTimer?: number;
   ghostTimer?: number;
+  heldItem?: string | null;
+  empLockTimer?: number;
+  transAmTimer?: number;
+  ifieldTimer?: number;
+  funnelTimer?: number;
+  funnelCharges?: number;
+  stealthTimer?: number;
   pendingItem?: string | null;
   itemRollEndsAtServerTime?: number | null;
 }
@@ -195,12 +202,15 @@ void main() {
     // Deep cinematic orbital space sky: subtle Milky Way dust lane + 3-layer spectral pinprick stars
     if (spaceBoost > 0.5) {
       vec3 nd = normalize(vSkyDirection);
-      float band = exp(-pow((nd.y * 0.82 + nd.x * 0.36 - nd.z * 0.28) * 4.2, 2.0));
+      float band = exp(-pow((nd.y * 0.82 + nd.x * 0.36 - nd.z * 0.28) * 3.8, 2.0));
       float w1 = 0.5 + 0.5 * sin(nd.x * 6.5 + sin(nd.z * 4.8) * 1.9) * cos(nd.y * 8.2 - nd.z * 3.7);
       float w2 = 0.5 + 0.5 * sin(nd.z * 11.3 - cos(nd.x * 7.1) * 1.4) * sin(nd.y * 12.6 + nd.x * 4.4);
-      vec3 dustCol = mix(vec3(0.025, 0.075, 0.18), vec3(0.09, 0.06, 0.14), w1);
-      dustCol = mix(dustCol, vec3(0.11, 0.085, 0.075), w2 * 0.32);
-      sky += dustCol * band * (0.35 + 0.28 * w2);
+      vec3 dustCol = mix(vec3(0.03, 0.14, 0.34), vec3(0.24, 0.08, 0.28), w1);
+      dustCol = mix(dustCol, vec3(0.06, 0.24, 0.28), w2 * 0.45);
+      sky += dustCol * band * (0.58 + 0.42 * w2);
+      // Secondary vivid cosmic nebula cloud off the starboard horizon
+      float neb = pow(max(0.0, dot(nd, normalize(vec3(-0.62, 0.34, -0.71)))), 4.5);
+      sky += mix(vec3(0.18, 0.05, 0.26), vec3(0.04, 0.22, 0.38), w1) * neb * (0.52 + 0.35 * w2);
       // Faint dense background star dust
       vec2 sg0 = vec2(atan(nd.z, nd.x) * 310.0 + 3.1, asin(clamp(nd.y, -1.0, 1.0)) * 310.0 + 9.4);
       vec2 c0 = floor(sg0);
@@ -429,7 +439,23 @@ export class TrackScene {
     mud_slick: [],
     peloton_bell: [],
     spring_pad: [],
+    bazooka_rocket: [],
+    space_mine: [],
+    gravity_well: [],
+    decoy_pod: [],
   };
+  private readonly combatFxGroup = new THREE.Group();
+  private readonly combatFxItems: Array<{
+    mesh: THREE.Object3D;
+    ttl: number;
+    maxTtl: number;
+    kind: 'explosion' | 'ring' | 'beam' | 'emp';
+    targetRadius: number;
+  }> = [];
+  private readonly battleAmbienceGroup = new THREE.Group();
+  private readonly battleBeams: Array<{ mesh: THREE.Mesh; ttl: number; maxTtl: number }> = [];
+  private readonly patrolShips: Array<{ mesh: THREE.Group; radius: number; angle: number; speed: number; height: number }> = [];
+  private battleSpawnTimer = 0.6;
   private crownMesh: THREE.Group | null = null;
   private crownBeacon: THREE.Mesh | null = null;
   private crownState: CrownState | null = null;
@@ -1118,9 +1144,10 @@ export class TrackScene {
     }
     if (this.boxDefs.length > 0) {
       try {
-        await this.assetManager.loadProp('item_box');
+        const boxPropId = this.trackId === 'space_colony' ? 'prop_space_item_pod' : 'item_box';
+        await this.assetManager.loadProp(boxPropId);
         if (this.disposed || generation !== this.loadGeneration) return;
-        const boxAsset = this.assetManager.getPropTemplate('item_box');
+        const boxAsset = this.assetManager.getPropTemplate(boxPropId);
         boxAsset.scene.updateMatrixWorld(true);
         const boxMeshes: THREE.Mesh[] = [];
         boxAsset.scene.traverse((object) => {
@@ -1208,13 +1235,24 @@ export class TrackScene {
       if (zone.kind === 'conveyor_fwd' || zone.kind === 'conveyor_rev') {
         const geo = new THREE.PlaneGeometry(zone.width, zone.length);
         geo.rotateX(-Math.PI / 2);
+        const isSpace = this.trackId === 'space_colony';
         const mat = new THREE.MeshStandardMaterial({
-          color: zone.kind === 'conveyor_fwd' ? 0x10b981 : 0xf97316,
-          emissive: zone.kind === 'conveyor_fwd' ? 0x059669 : 0xea580c,
-          emissiveIntensity: 0.72,
-          roughness: 0.28,
+          color:
+            zone.kind === 'conveyor_fwd'
+              ? isSpace
+                ? 0x0ea5e9
+                : 0x10b981
+              : 0xf97316,
+          emissive:
+            zone.kind === 'conveyor_fwd'
+              ? isSpace
+                ? 0x0284c7
+                : 0x059669
+              : 0xea580c,
+          emissiveIntensity: isSpace ? 1.1 : 0.72,
+          roughness: 0.24,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.82,
         });
         const mesh = new THREE.Mesh(geo, mat);
         orientToSample(mesh, sample, zone.d, 0.05);
@@ -1223,9 +1261,12 @@ export class TrackScene {
         this.featureOwnedMats.push(mat);
         continue;
       }
+      const isSpace = this.trackId === 'space_colony';
       const propId =
         zone.kind === 'ice'
-          ? 'prop_surface_ice'
+          ? isSpace
+            ? 'prop_space_cryo_deck'
+            : 'prop_surface_ice'
           : zone.kind === 'mud'
             ? 'prop_surface_mud'
             : 'prop_surface_water';
@@ -1238,9 +1279,10 @@ export class TrackScene {
       this.featureGroup.add(node);
     }
 
-    // 2. Bounce pads.
+    // 2. Bounce pads (maglev catapult pad on space_colony!).
     if (features.bouncePads.length > 0) {
-      const tpl = await loadPropSafe('prop_bounce_pad');
+      const bouncePropId = this.trackId === 'space_colony' ? 'prop_space_bounce_pad' : 'prop_bounce_pad';
+      const tpl = await loadPropSafe(bouncePropId);
       if (this.disposed || generation !== this.loadGeneration) return;
       if (tpl) {
         for (const pad of features.bouncePads) {
@@ -1255,13 +1297,18 @@ export class TrackScene {
       }
     }
 
-    // 3. Dynamic obstacles (pendulum, neon barrier, rolling log).
+    // 3. Dynamic obstacles (space-themed on space_colony!).
     for (const obs of features.obstacles) {
+      const isSpace = this.trackId === 'space_colony';
       const propId =
         obs.kind === 'pendulum'
-          ? 'prop_pendulum'
+          ? isSpace
+            ? 'prop_space_pendulum'
+            : 'prop_pendulum'
           : obs.kind === 'barrier'
-            ? 'prop_neon_barrier'
+            ? isSpace
+              ? 'prop_space_barrier'
+              : 'prop_neon_barrier'
             : 'prop_rolling_log';
       const tpl = await loadPropSafe(propId);
       if (this.disposed || generation !== this.loadGeneration) return;
@@ -1450,7 +1497,24 @@ export class TrackScene {
     this.boxStates.clear();
     for (const view of this.hazardViews.values()) view.removeFromParent();
     this.hazardViews.clear();
-    for (const kind of ['banana_peel', 'traffic_cone', 'decoy_box', 'mud_slick', 'peloton_bell', 'spring_pad'] as const) {
+    this.clearBattleAmbience();
+    if (this.trackId === 'space_colony') {
+      this.setupBattleAmbience();
+    }
+    this.combatFxGroup.name = 'MechaCombatVfx';
+    this.scene.add(this.combatFxGroup);
+    for (const kind of [
+      'banana_peel',
+      'traffic_cone',
+      'decoy_box',
+      'mud_slick',
+      'peloton_bell',
+      'spring_pad',
+      'bazooka_rocket',
+      'space_mine',
+      'gravity_well',
+      'decoy_pod',
+    ] as const) {
       for (const view of this.hazardPools[kind]) {
         view.removeFromParent();
       }
@@ -1571,6 +1635,13 @@ export class TrackScene {
       crosswindTimer: racer.crosswindTimer ?? 0,
       megaTimer: racer.megaTimer ?? 0,
       ghostTimer: racer.ghostTimer ?? 0,
+      heldItem: (racer.heldItem ?? null) as VehicleVisualState['heldItem'],
+      empLockTimer: racer.empLockTimer ?? 0,
+      transAmTimer: racer.transAmTimer ?? 0,
+      ifieldTimer: racer.ifieldTimer ?? 0,
+      funnelTimer: racer.funnelTimer ?? 0,
+      funnelCharges: racer.funnelCharges ?? 0,
+      stealthTimer: racer.stealthTimer ?? 0,
     });
   }
 
@@ -1621,9 +1692,20 @@ export class TrackScene {
         this.hazardViews.set(item.id, view);
       }
       const sample = sampleTrack(this.meta, item.s);
-      const lift = kind === 'banana_peel' ? 0.08 : kind === 'peloton_bell' ? 0.95 : 0.01;
+      const lift =
+        kind === 'banana_peel'
+          ? 0.08
+          : kind === 'peloton_bell'
+            ? 0.95
+            : kind === 'bazooka_rocket' || kind === 'space_mine' || kind === 'gravity_well' || kind === 'decoy_pod'
+              ? 0.0
+              : 0.01;
       const giantScale =
-        this.mutators.includes('giant_hazards') && kind !== 'peloton_bell' ? GIANT_HAZARD_SCALE : 1;
+        this.mutators.includes('giant_hazards') &&
+        kind !== 'peloton_bell' &&
+        kind !== 'bazooka_rocket'
+          ? GIANT_HAZARD_SCALE
+          : 1;
       view.scale.set(giantScale, giantScale, giantScale);
       view.position.set(
         sample.pos[0] + sample.right[0] * item.d + sample.up[0] * (item.h + lift),
@@ -1633,9 +1715,14 @@ export class TrackScene {
       if (kind === 'traffic_cone') {
         const yaw = Math.atan2(sample.tangent[0], sample.tangent[2]);
         view.rotation.set(0, yaw, 0);
-      } else if (kind === 'peloton_bell') {
-        view.rotation.y += 0.2;
-      } else if (kind === 'decoy_box') {
+      } else if (kind === 'bazooka_rocket') {
+        const dirSign = item.v < 0 ? -1 : 1;
+        const yaw = Math.atan2(sample.tangent[0] * dirSign, sample.tangent[2] * dirSign);
+        view.rotation.set(0, yaw, 0);
+      } else if (kind === 'peloton_bell' || kind === 'space_mine' || kind === 'gravity_well') {
+        view.rotation.y = this.elapsed * (kind === 'gravity_well' ? 3.2 : 2.1);
+      } else if (kind === 'decoy_box' || kind === 'decoy_pod') {
+        view.rotation.y = this.elapsed * 1.4;
         view.rotation.z = Math.sin(this.elapsed * 9) * 0.08;
       }
     }
@@ -1680,6 +1767,39 @@ export class TrackScene {
         this.scene.add(clone);
         return clone;
       }
+      if (kind === 'bazooka_rocket') {
+        const rocket = new THREE.Group();
+        rocket.name = 'Hazard_bazooka_rocket';
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.17, 1.35, 10),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.65, roughness: 0.25 }),
+        );
+        body.rotation.x = Math.PI / 2;
+        const tip = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, 0.42, 10),
+          new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.8 }),
+        );
+        tip.rotation.x = Math.PI / 2;
+        tip.position.z = 0.88;
+        const flame = new THREE.Mesh(
+          new THREE.ConeGeometry(0.24, 1.6, 10, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: 0xff8c00,
+            transparent: true,
+            opacity: 0.88,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
+        );
+        flame.rotation.x = -Math.PI / 2;
+        flame.position.z = -1.42;
+        rocket.add(body, tip, flame);
+        this.hazardTemplates.bazooka_rocket = rocket;
+        const clone = rocket.clone(true);
+        this.scene.add(clone);
+        return clone;
+      }
       this.ensureHazardTemplate(kind);
       return null;
     }
@@ -1690,7 +1810,7 @@ export class TrackScene {
   }
 
   private ensureHazardTemplate(kind: WorldHazard['kind']): void {
-    if (kind === 'peloton_bell') return;
+    if (kind === 'peloton_bell' || kind === 'bazooka_rocket') return;
     if (this.hazardTemplates[kind] || this.hazardLoading.has(kind)) return;
     const propId =
       kind === 'banana_peel'
@@ -1701,7 +1821,13 @@ export class TrackScene {
             ? 'item_mud_slick'
             : kind === 'spring_pad'
               ? 'item_spring_pad'
-              : 'item_cone';
+              : kind === 'space_mine'
+                ? 'prop_space_mine'
+                : kind === 'gravity_well'
+                  ? 'prop_space_gravity_well'
+                  : kind === 'decoy_pod'
+                    ? 'prop_space_decoy_pod'
+                    : 'item_cone';
     this.hazardLoading.add(kind);
     void this.assetManager
       .loadProp(propId)
@@ -2062,6 +2188,232 @@ export class TrackScene {
     this.lookBack = lookBack;
   }
 
+  /** Trigger Hyper Bazooka shoulder recoil + muzzle flash on a specific Gundam. */
+  triggerBazookaFire(playerId: string): void {
+    const view = this.views.get(playerId);
+    view?.triggerBazookaFire();
+  }
+
+  private trackToWorld(s: number, d: number, h: number): THREE.Vector3 {
+    if (!this.meta) return new THREE.Vector3();
+    const samp = sampleTrack(this.meta, s);
+    return new THREE.Vector3(
+      samp.pos[0] + samp.right[0] * d + samp.up[0] * h,
+      samp.pos[1] + samp.right[1] * d + samp.up[1] * h,
+      samp.pos[2] + samp.right[2] * d + samp.up[2] * h,
+    );
+  }
+
+  /** Dramatic incandescent explosion fireball + shockwave ring for Bazooka / Mines / Decoy Pods. */
+  spawnExplosion(s: number, d: number, h: number, radius = 4.6, color = 0xff6b00): void {
+    if (!this.meta || this.disposed) return;
+    const pos = this.trackToWorld(s, d, h + 0.6);
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.9, 14, 10),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    core.position.copy(pos);
+    this.combatFxGroup.add(core);
+    this.combatFxItems.push({ mesh: core, ttl: 0.58, maxTtl: 0.58, kind: 'explosion', targetRadius: radius * 0.72 });
+
+    const ringGeo = new THREE.TorusGeometry(0.85, 0.14, 8, 24);
+    ringGeo.rotateX(Math.PI / 2);
+    const ring = new THREE.Mesh(
+      ringGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffe066,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    ring.position.copy(pos);
+    this.combatFxGroup.add(ring);
+    this.combatFxItems.push({ mesh: ring, ttl: 0.65, maxTtl: 0.65, kind: 'ring', targetRadius: radius * 1.45 });
+
+    // Subtle distance-attenuated camera rumble when explosions rock the track!
+    const dist = this.camera.position.distanceTo(pos);
+    if (dist < 42) {
+      this.addCameraShake(Math.max(0.12, (1 - dist / 42) * 0.44));
+    }
+  }
+
+  /** Expanding cyan EMP electromagnetic shockwave ring. */
+  spawnEmpPulse(s: number, d: number, h: number, radius = 9.0): void {
+    if (!this.meta || this.disposed) return;
+    const pos = this.trackToWorld(s, d, h + 0.9);
+    const ringGeo = new THREE.TorusGeometry(1.0, 0.12, 8, 28);
+    ringGeo.rotateX(Math.PI / 2);
+    const ring = new THREE.Mesh(
+      ringGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    ring.position.copy(pos);
+    this.combatFxGroup.add(ring);
+    this.combatFxItems.push({ mesh: ring, ttl: 0.55, maxTtl: 0.55, kind: 'emp', targetRadius: radius * 1.35 });
+  }
+
+  /** Crisp pink/cyan beam bolt joining a funnel drone to its hit target. */
+  spawnFunnelBeam(fromS: number, fromD: number, fromH: number, toS: number, toD: number, toH: number): void {
+    if (!this.meta || this.disposed) return;
+    const p0 = this.trackToWorld(fromS, fromD, fromH);
+    const p1 = this.trackToWorld(toS, toD, toH);
+    const dir = new THREE.Vector3().subVectors(p1, p0);
+    const len = Math.max(0.5, dir.length());
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.12, len, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0xff4ec4,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    beam.position.copy(p0).add(p1).multiplyScalar(0.5);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    this.combatFxGroup.add(beam);
+    this.combatFxItems.push({ mesh: beam, ttl: 0.28, maxTtl: 0.28, kind: 'beam', targetRadius: 1 });
+  }
+
+  private clearBattleAmbience(): void {
+    for (const item of this.battleBeams) {
+      item.mesh.removeFromParent();
+      item.mesh.geometry.dispose();
+      (item.mesh.material as THREE.Material).dispose();
+    }
+    this.battleBeams.length = 0;
+    for (const s of this.patrolShips) s.mesh.removeFromParent();
+    this.patrolShips.length = 0;
+    this.battleAmbienceGroup.clear();
+    this.battleAmbienceGroup.removeFromParent();
+    for (const fx of this.combatFxItems) {
+      fx.mesh.removeFromParent();
+      const m = fx.mesh as THREE.Mesh;
+      if (m.geometry) m.geometry.dispose();
+      if (m.material && !Array.isArray(m.material)) m.material.dispose();
+    }
+    this.combatFxItems.length = 0;
+  }
+
+  private setupBattleAmbience(): void {
+    this.battleAmbienceGroup.name = 'SpaceBattleAmbience';
+    this.scene.add(this.battleAmbienceGroup);
+    // 4 sleek orbiting patrol shuttles / warships circling the orbital colony ring!
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.55, roughness: 0.35 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    for (let i = 0; i < 4; i++) {
+      const ship = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 8.5), hullMat);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.35, 3.2), hullMat);
+      const eng = new THREE.Mesh(new THREE.SphereGeometry(0.95, 8, 6), glowMat);
+      eng.position.z = -4.6;
+      ship.add(body, wing, eng);
+      this.battleAmbienceGroup.add(ship);
+      this.patrolShips.push({
+        mesh: ship,
+        radius: 175 + i * 32,
+        angle: (i * Math.PI) / 2,
+        speed: (i % 2 === 0 ? 1 : -1) * (0.06 + i * 0.014),
+        height: 48 + i * 11,
+      });
+    }
+  }
+
+  private updateSpaceCombatFx(dt: number): void {
+    for (let i = this.combatFxItems.length - 1; i >= 0; i--) {
+      const fx = this.combatFxItems[i]!;
+      fx.ttl -= dt;
+      if (fx.ttl <= 0) {
+        fx.mesh.removeFromParent();
+        const m = fx.mesh as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        if (m.material && !Array.isArray(m.material)) m.material.dispose();
+        this.combatFxItems.splice(i, 1);
+        continue;
+      }
+      const p = 1 - fx.ttl / fx.maxTtl;
+      const m = fx.mesh as THREE.Mesh;
+      const mat = m.material as THREE.MeshBasicMaterial;
+      if (fx.kind === 'explosion') {
+        m.scale.setScalar(0.6 + p * fx.targetRadius);
+        mat.opacity = (1 - p) * 0.95;
+      } else if (fx.kind === 'ring' || fx.kind === 'emp') {
+        m.scale.setScalar(0.45 + p * fx.targetRadius);
+        mat.opacity = (1 - p) * 0.9;
+      } else {
+        mat.opacity = 1 - p;
+      }
+    }
+
+    if (this.trackId !== 'space_colony') return;
+    for (const s of this.patrolShips) {
+      s.angle += s.speed * dt;
+      const x = Math.cos(s.angle) * s.radius;
+      const z = Math.sin(s.angle) * s.radius;
+      s.mesh.position.set(x, s.height + Math.sin(this.elapsed * 0.8 + s.angle) * 3.5, z);
+      const dir = s.speed >= 0 ? 1 : -1;
+      s.mesh.rotation.y = -s.angle + (dir > 0 ? 0 : Math.PI);
+    }
+
+    // Periodic distant pink & emerald Gundam beam-rifle crossfire lighting up deep space!
+    this.battleSpawnTimer -= dt;
+    if (this.battleSpawnTimer <= 0) {
+      this.battleSpawnTimer = 0.75 + Math.random() * 1.35;
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 185 + Math.random() * 135;
+      const y0 = 38 + Math.random() * 68;
+      const p0 = new THREE.Vector3(Math.cos(ang) * rad, y0, Math.sin(ang) * rad);
+      const p1 = p0.clone().add(
+        new THREE.Vector3(
+          (Math.random() - 0.5) * 95,
+          (Math.random() - 0.5) * 42,
+          (Math.random() - 0.5) * 95,
+        ),
+      );
+      const dir = new THREE.Vector3().subVectors(p1, p0);
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.24, Math.max(8, dir.length()), 6),
+        new THREE.MeshBasicMaterial({
+          color: Math.random() < 0.55 ? 0xff4ec4 : 0x38ff8c,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      beam.position.copy(p0).add(p1).multiplyScalar(0.5);
+      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      this.battleAmbienceGroup.add(beam);
+      this.battleBeams.push({ mesh: beam, ttl: 0.34, maxTtl: 0.34 });
+    }
+    for (let i = this.battleBeams.length - 1; i >= 0; i--) {
+      const b = this.battleBeams[i]!;
+      b.ttl -= dt;
+      if (b.ttl <= 0) {
+        b.mesh.removeFromParent();
+        b.mesh.geometry.dispose();
+        (b.mesh.material as THREE.Material).dispose();
+        this.battleBeams.splice(i, 1);
+      } else {
+        (b.mesh.material as THREE.MeshBasicMaterial).opacity = (b.ttl / b.maxTtl) * 0.9;
+      }
+    }
+  }
+
   /** Trigger a short damped camera impulse (impact, boost kick, landing). */
   addCameraShake(intensity: number): void {
     if (!Number.isFinite(intensity) || intensity <= 0) return;
@@ -2274,6 +2626,13 @@ export class TrackScene {
         visual.crosswindTimer = target.crosswindTimer ?? 0;
         visual.megaTimer = target.megaTimer ?? 0;
         visual.ghostTimer = target.ghostTimer ?? 0;
+        visual.heldItem = (target.heldItem ?? null) as VehicleVisualState['heldItem'];
+        visual.empLockTimer = target.empLockTimer ?? 0;
+        visual.transAmTimer = target.transAmTimer ?? 0;
+        visual.ifieldTimer = target.ifieldTimer ?? 0;
+        visual.funnelTimer = target.funnelTimer ?? 0;
+        visual.funnelCharges = target.funnelCharges ?? 0;
+        visual.stealthTimer = target.stealthTimer ?? 0;
       } else {
         const deltaS = shortestSignedDeltaS(visual.s, target.s, meta.totalLength);
         visual.s = wrapArcLength(visual.s + deltaS * remoteSmoothing, meta.totalLength);
@@ -2293,6 +2652,13 @@ export class TrackScene {
         visual.crosswindTimer = target.crosswindTimer ?? 0;
         visual.megaTimer = target.megaTimer ?? 0;
         visual.ghostTimer = target.ghostTimer ?? 0;
+        visual.heldItem = (target.heldItem ?? null) as VehicleVisualState['heldItem'];
+        visual.empLockTimer = target.empLockTimer ?? 0;
+        visual.transAmTimer = target.transAmTimer ?? 0;
+        visual.ifieldTimer = target.ifieldTimer ?? 0;
+        visual.funnelTimer = target.funnelTimer ?? 0;
+        visual.funnelCharges = target.funnelCharges ?? 0;
+        visual.stealthTimer = target.stealthTimer ?? 0;
       }
       view.update(visual, dt);
     }
@@ -2548,10 +2914,9 @@ export class TrackScene {
       const baseH = st ? st.pos[1] : 6;
       const portrait = this.camera.aspect < 0.85;
       if (this.skyPreset === 'space_orbit') {
-        // Open orbital vista far clear of the Central Citadel wall: frame the full
-        // Gundam gleaming above Earth's blue sunlit curve, colony cylinder & ringed planet!
+        // Open orbital vista soaring cleanly above Tunnel 1 launch bay roof!
         const sx = 34;
-        const sy = baseH + 18.5;
+        const sy = baseH + 22.8;
         const sz = 148;
         this._showcaseAnchor.set(sx, sy, sz);
         if (portrait) {
@@ -2677,6 +3042,7 @@ export class TrackScene {
       }
     }
     this.updateEmoteBubbles(dt);
+    this.updateSpaceCombatFx(dt);
     this.weatherVfx.update(dt, this.camera.position);
 
     // Phones keep full effects and adapt render resolution instead of dropping

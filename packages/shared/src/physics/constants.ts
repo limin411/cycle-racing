@@ -139,3 +139,57 @@ export const HIGHLIGHT_SAMPLE_HZ = 10;
 export const GHOST_SODA_SEC = 3.5;
 export const CONFETTI_ENERGY_BONUS = 45;
 export const CONFETTI_BURST_SEC = 1.3;
+
+// ---------------------------------------------------------------------------
+// Space Colony Mecha Arsenal (8 exclusive Gundam weapons/gadgets)
+// ---------------------------------------------------------------------------
+export const BAZOOKA_SPEED = 36; // m/s (or negative when firing rear-lock from #1)
+export const BAZOOKA_MAX_SEC = 7.5;
+export const BAZOOKA_DIRECT_DS = 2.2;
+export const BAZOOKA_DIRECT_DD = 1.9;
+export const BAZOOKA_SPLASH_DS = 6.8;
+export const BAZOOKA_SPLASH_DD = 4.8;
+export const BAZOOKA_SPIN_SEC = 1.45;
+export const BAZOOKA_SPEED_MULT = 0.34;
+export const BAZOOKA_SPLASH_SPIN_SEC = 1.05;
+export const BAZOOKA_SPLASH_SPEED_MULT = 0.52;
+export const BAZOOKA_SPLASH_PUSH_VD = 8.5;
+
+export const FUNNEL_DURATION_SEC = 8.5;
+export const FUNNEL_CHARGES = 3;
+export const FUNNEL_RANGE_M = 28.0;
+export const FUNNEL_FIRE_INTERVAL_SEC = 1.9;
+export const FUNNEL_SPIN_SEC = 0.65;
+export const FUNNEL_SPEED_MULT = 0.62;
+
+export const IFIELD_DURATION_SEC = 6.5;
+export const IFIELD_REFLECT_VD = 10.5;
+
+export const EMP_RANGE_DS = 16.0;
+export const EMP_RANGE_DD = 9.0;
+export const EMP_LOCK_SEC = 3.0;
+export const EMP_SLOW_SPEED_MULT = 0.58;
+export const EMP_SPIN_SEC = 0.45;
+
+export const TRANS_AM_SEC = 3.2;
+export const TRANS_AM_SPEED_MULT = 1.46;
+
+export const SPACE_MINE_LIFETIME_SEC = 26;
+export const SPACE_MINE_TRIGGER_DS = 5.0;
+export const SPACE_MINE_TRIGGER_DD = 3.6;
+export const SPACE_MINE_SNAP_SPEED = 14.0;
+export const SPACE_MINE_BLAST_DS = 4.8;
+export const SPACE_MINE_BLAST_DD = 3.6;
+export const SPACE_MINE_SPIN_SEC = 1.25;
+export const SPACE_MINE_SPEED_MULT = 0.38;
+
+export const GRAVITY_WELL_LIFETIME_SEC = 14;
+export const GRAVITY_WELL_RADIUS_DS = 8.5;
+export const GRAVITY_WELL_RADIUS_DD = 6.2;
+export const GRAVITY_WELL_PULL_FORCE = 22.0;
+export const GRAVITY_WELL_SLOW_FACTOR = 0.68;
+
+export const STEALTH_MIRAGE_SEC = 4.0;
+export const DECOY_POD_LIFETIME_SEC = 26;
+export const DECOY_POD_SPIN_SEC = 1.2;
+export const DECOY_POD_SPEED_MULT = 0.36;

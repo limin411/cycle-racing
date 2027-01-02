@@ -44,7 +44,21 @@ export type SoundName =
   | 'perfect_landing'
   | 'landing'
   | 'new_record'
-  | 'cup_win';
+  | 'cup_win'
+  | 'use_hyper_bazooka'
+  | 'bazooka_lock'
+  | 'explosion'
+  | 'use_funnel_barrage'
+  | 'funnel_shot'
+  | 'use_ifield_shield'
+  | 'ifield_reflect'
+  | 'use_emp_pulse'
+  | 'use_trans_am'
+  | 'use_space_mine'
+  | 'use_gravity_well'
+  | 'use_stealth_mirage'
+  | 'stealth_break_lock'
+  | 'emp_blocked';
 
 export interface EngineState {
   speed: number;
@@ -112,9 +126,31 @@ export function soundForGameEvent(
         decoy_box: 'use_decoy_box',
         triple_drink: 'use_triple_drink',
         mud_slick: 'use_mud_slick',
+        hyper_bazooka: 'use_hyper_bazooka',
+        funnel_barrage: 'use_funnel_barrage',
+        ifield_shield: 'use_ifield_shield',
+        emp_pulse: 'use_emp_pulse',
+        trans_am: 'use_trans_am',
+        space_mine: 'use_space_mine',
+        gravity_well: 'use_gravity_well',
+        stealth_mirage: 'use_stealth_mirage',
       };
       return map[itemId] ?? 'ui_click';
     }
+    case 'bazooka_lock':
+      return payload.targetId === local || local === null ? 'bazooka_lock' : null;
+    case 'explosion':
+      return 'explosion';
+    case 'funnel_shot':
+      return relevantToLocal || payload.targetId === local ? 'funnel_shot' : null;
+    case 'ifield_reflect':
+      return relevantToLocal ? 'ifield_reflect' : null;
+    case 'emp_pulse':
+      return 'use_emp_pulse';
+    case 'stealth_break_lock':
+      return relevantToLocal ? 'stealth_break_lock' : null;
+    case 'emp_blocked':
+      return relevantToLocal ? 'emp_blocked' : null;
     case 'leader_warning':
       return payload.targetId === local || local === null ? 'leader_warning' : null;
     case 'item_hit':
@@ -358,6 +394,63 @@ export class AudioManager {
           this.blip(ctx, 659, 659, 0.12, 'triangle', 0.24, t + 0.11);
           this.blip(ctx, 784, 784, 0.14, 'triangle', 0.24, t + 0.22);
           this.blip(ctx, 1046, 1046, 0.42, 'sine', 0.26, t + 0.34);
+          break;
+        case 'use_hyper_bazooka':
+          this.blip(ctx, 190, 52, 0.30, 'sawtooth', 0.32, t);
+          this.noiseBurst(ctx, 0.34, 0.34, 520, t);
+          break;
+        case 'bazooka_lock':
+          this.blip(ctx, 1320, 1760, 0.08, 'square', 0.20, t);
+          this.blip(ctx, 1320, 1760, 0.08, 'square', 0.20, t + 0.12);
+          this.blip(ctx, 1760, 2093, 0.10, 'square', 0.20, t + 0.24);
+          break;
+        case 'explosion':
+          this.blip(ctx, 118, 32, 0.48, 'sawtooth', 0.36, t);
+          this.noiseBurst(ctx, 0.52, 0.40, 260, t);
+          this.noiseBurst(ctx, 0.18, 0.24, 1400, t);
+          break;
+        case 'use_funnel_barrage':
+          this.blip(ctx, 480, 960, 0.14, 'triangle', 0.20, t);
+          this.blip(ctx, 620, 1280, 0.16, 'sine', 0.18, t + 0.09);
+          break;
+        case 'funnel_shot':
+          this.blip(ctx, 1540, 380, 0.12, 'sawtooth', 0.18, t);
+          break;
+        case 'use_ifield_shield':
+          this.blip(ctx, 320, 640, 0.24, 'sine', 0.22, t);
+          this.blip(ctx, 640, 960, 0.26, 'triangle', 0.14, t + 0.04);
+          break;
+        case 'ifield_reflect':
+          this.blip(ctx, 920, 1480, 0.12, 'triangle', 0.26, t);
+          this.noiseBurst(ctx, 0.12, 0.20, 2200, t);
+          break;
+        case 'use_emp_pulse':
+          this.blip(ctx, 980, 110, 0.36, 'sawtooth', 0.26, t);
+          this.noiseBurst(ctx, 0.28, 0.22, 1800, t);
+          break;
+        case 'use_trans_am':
+          this.blip(ctx, 260, 1180, 0.42, 'sawtooth', 0.24, t);
+          this.noiseBurst(ctx, 0.32, 0.18, 1200, t);
+          break;
+        case 'use_space_mine':
+          this.blip(ctx, 740, 520, 0.09, 'square', 0.18, t);
+          this.blip(ctx, 980, 740, 0.10, 'square', 0.18, t + 0.11);
+          break;
+        case 'use_gravity_well':
+          this.blip(ctx, 160, 72, 0.45, 'sine', 0.30, t);
+          this.blip(ctx, 240, 96, 0.42, 'triangle', 0.18, t);
+          break;
+        case 'use_stealth_mirage':
+          this.blip(ctx, 840, 420, 0.22, 'sine', 0.20, t);
+          this.blip(ctx, 1260, 620, 0.22, 'triangle', 0.14, t + 0.05);
+          break;
+        case 'stealth_break_lock':
+          this.blip(ctx, 1120, 560, 0.09, 'triangle', 0.18, t);
+          this.blip(ctx, 740, 380, 0.12, 'triangle', 0.18, t + 0.10);
+          break;
+        case 'emp_blocked':
+          this.blip(ctx, 180, 140, 0.09, 'square', 0.18, t);
+          this.blip(ctx, 160, 120, 0.09, 'square', 0.16, t + 0.11);
           break;
         default:
           break;

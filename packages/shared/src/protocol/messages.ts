@@ -15,7 +15,13 @@ export type GameMode =
   | 'time_trial'
   | 'crown_chase';
 export type TeamId = 'red' | 'blue';
-export type ChaosEventId = 'crosswind_storm' | 'tailwind_frenzy' | 'banana_rain';
+export type ChaosEventId =
+  | 'crosswind_storm'
+  | 'tailwind_frenzy'
+  | 'banana_rain'
+  | 'solar_storm'
+  | 'ion_surge'
+  | 'space_mine_rain';
 export type EmoteId = 'laugh' | 'cheer' | 'fire' | 'shock';
 
 // v1.2: track layout variants, party mutators & lobby map voting
@@ -149,6 +155,18 @@ export type ItemId =
   | 'sugar_pulse'
   | 'magnet_confetti'
   | 'ghost_soda';
+
+export type MechaItemId =
+  | 'hyper_bazooka'
+  | 'funnel_barrage'
+  | 'ifield_shield'
+  | 'emp_pulse'
+  | 'trans_am'
+  | 'space_mine'
+  | 'gravity_well'
+  | 'stealth_mirage';
+
+export type AnyItemId = ItemId | MechaItemId;
 
 export type DeviceType = 'pc' | 'mobile';
 
@@ -284,11 +302,11 @@ export interface RacerSnapshot {
   spinTimer: number;
   stallTimer: number;
   startBurstTimer: number;
-  heldItem: ItemId | null;
+  heldItem: AnyItemId | null;
   /** v0.3: remaining charges on multi-use items (e.g. triple_drink = 3). */
   heldItemCharges?: number;
   /** Phase 2: item sealed during the 1.2s roulette roll (not yet usable). */
-  pendingItem?: ItemId | null;
+  pendingItem?: AnyItemId | null;
   /** Phase 2: server timestamp when the roulette roll completes. */
   itemRollEndsAtServerTime?: number | null;
   /** Phase 2: remaining seconds of energy-drink super sprint. */
@@ -329,11 +347,28 @@ export interface RacerSnapshot {
   crownScore?: number;
   /** v1.4: ghost_soda phase-through timer. */
   ghostTimer?: number;
+  /** Space mecha status timers & active orbital weapon telemetry. */
+  empLockTimer?: number;
+  transAmTimer?: number;
+  ifieldTimer?: number;
+  funnelTimer?: number;
+  funnelCharges?: number;
+  stealthTimer?: number;
 }
 
 export interface WorldHazard {
   id: string;
-  kind: 'banana_peel' | 'traffic_cone' | 'decoy_box' | 'mud_slick' | 'peloton_bell' | 'spring_pad';
+  kind:
+    | 'banana_peel'
+    | 'traffic_cone'
+    | 'decoy_box'
+    | 'mud_slick'
+    | 'peloton_bell'
+    | 'spring_pad'
+    | 'bazooka_rocket'
+    | 'space_mine'
+    | 'gravity_well'
+    | 'decoy_pod';
   ownerId: string;
   targetId?: string;
   s: number;
@@ -487,7 +522,14 @@ export type S2CMessage =
         | 'hop_dodge'
         | 'bounce_pad'
         | 'crown_steal'
-        | 'sugar_pulse';
+        | 'sugar_pulse'
+        | 'bazooka_lock'
+        | 'explosion'
+        | 'emp_pulse'
+        | 'funnel_shot'
+        | 'ifield_reflect'
+        | 'stealth_break_lock'
+        | 'emp_blocked';
       payload: Record<string, unknown>;
     }
   | {
@@ -639,6 +681,32 @@ export const ITEM_IDS: readonly ItemId[] = [
   'magnet_confetti',
   'ghost_soda',
 ];
+
+export const MECHA_ITEM_IDS: readonly MechaItemId[] = [
+  'hyper_bazooka',
+  'funnel_barrage',
+  'ifield_shield',
+  'emp_pulse',
+  'trans_am',
+  'space_mine',
+  'gravity_well',
+  'stealth_mirage',
+];
+
+export const ALL_ITEM_IDS: readonly AnyItemId[] = [...ITEM_IDS, ...MECHA_ITEM_IDS];
+
+export function isMechaItemId(value: unknown): value is MechaItemId {
+  return (
+    value === 'hyper_bazooka' ||
+    value === 'funnel_barrage' ||
+    value === 'ifield_shield' ||
+    value === 'emp_pulse' ||
+    value === 'trans_am' ||
+    value === 'space_mine' ||
+    value === 'gravity_well' ||
+    value === 'stealth_mirage'
+  );
+}
 
 // v1.4: one-click lobby party presets
 export interface PartyPreset {

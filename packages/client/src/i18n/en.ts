@@ -450,6 +450,22 @@ export const en = {
   'preset.tv_crown': 'TV Crown Brawl',
   'track.space_colony': 'Orbital Colony Ring',
   'vehicle.gundam_ms': 'Gundam Mobile Suit',
+  'item.hyper_bazooka': 'Hyper Bazooka',
+  'item.funnel_barrage': 'Funnel Barrage',
+  'item.ifield_shield': 'I-Field Barrier',
+  'item.emp_pulse': 'EMP Pulse',
+  'item.trans_am': 'TRANS-AM Overdrive',
+  'item.space_mine': 'Proximity Space Mine',
+  'item.gravity_well': 'Singularity Trap',
+  'item.stealth_mirage': 'Stealth Mirage Pod',
+  'toast.bazookaLock': 'Missile Lock! Deploy I-Field or Stealth!',
+  'toast.bazookaLockRear': 'Rear Missile Lock! Watch your six!',
+  'toast.ifieldReflect': 'I-Field Reflected!',
+  'toast.stealthBreakLock': 'Lock-On Jammed!',
+  'toast.empBlocked': 'EMP Jammed! Weapons offline!',
+  'toast.chaos.solar_storm': 'Solar Storm! Magnetic interference!',
+  'toast.chaos.ion_surge': 'Ion Surge! Full vernier overdrive!',
+  'toast.chaos.space_mine_rain': 'Orbital Minefield Deployed!',
 } as const;
 
 export type MessageKey = keyof typeof en;

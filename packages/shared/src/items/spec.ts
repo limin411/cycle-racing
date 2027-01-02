@@ -18,7 +18,7 @@ import {
   MAGNET_RANGE_M,
   MAGNET_SPEED_MULT,
 } from '../physics/constants.js';
-import type { ItemId } from '../protocol/messages.js';
+import type { ItemId, MechaItemId } from '../protocol/messages.js';
 
 export const ITEM_WEIGHTS: Record<'front' | 'mid' | 'back', Record<ItemId, number>> = {
   front: {
@@ -114,3 +114,37 @@ export const ITEM_SPECS = {
     speedMult: MAGNET_SPEED_MULT,
   },
 } as const;
+
+/** Exclusive orbital mecha drop weights (hyper_bazooka available at every rank!). */
+export const MECHA_ITEM_WEIGHTS: Record<RankGroup, Record<MechaItemId, number>> = {
+  front: {
+    hyper_bazooka: 14,
+    funnel_barrage: 10,
+    ifield_shield: 18,
+    emp_pulse: 10,
+    trans_am: 0,
+    space_mine: 18,
+    gravity_well: 14,
+    stealth_mirage: 16,
+  },
+  mid: {
+    hyper_bazooka: 22,
+    funnel_barrage: 14,
+    ifield_shield: 12,
+    emp_pulse: 14,
+    trans_am: 12,
+    space_mine: 10,
+    gravity_well: 8,
+    stealth_mirage: 8,
+  },
+  back: {
+    hyper_bazooka: 24,
+    funnel_barrage: 16,
+    ifield_shield: 6,
+    emp_pulse: 12,
+    trans_am: 26,
+    space_mine: 4,
+    gravity_well: 4,
+    stealth_mirage: 8,
+  },
+};

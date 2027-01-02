@@ -243,6 +243,22 @@ def _make_space_materials() -> dict:
             roughness=0.28,
             coat=0.35,
         ),
+        "MAT_HangarWall": pk.make_pbr_mat(
+            "MAT_HangarWall",
+            albedo="space_hangar_wall_albedo.png",
+            emission_map="space_hangar_wall_emissive.png",
+            emission_strength=1.18,
+            roughness=0.42,
+            metallic=0.58,
+            double_sided=False,
+        ),
+        "MAT_MechaBlue": pk.make_pbr_mat(
+            "MAT_MechaBlue",
+            color=(0.12, 0.30, 0.72),
+            roughness=0.28,
+            metallic=0.32,
+            coat=0.48,
+        ),
     }
 
 
@@ -548,24 +564,23 @@ def _add_checkpoint_portal(g: pk.PbrGeo, st: dict, idx: int, hw_s: float) -> Non
 
 
 def _add_start_arch(g: pk.PbrGeo, st: dict) -> None:
-    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 2.4
+    # Flush-mount cleanly inside Tunnel 1 Launch Catapult Bay (zero exterior poking!).
+    hw = st["road_width"] * 0.5 + st["shoulder_width"] + 1.55
     rh = ft._flat_right(st)
     tf = ft._flat_tangent(st)
     p = st["pos_b"]
     rz = ft._face_dir(tf.x, tf.y)
     L = p - rh * hw
     R = p + rh * hw
-    z_mid = 8.8
-    half_h = 2.05
-    th = 0.62
+    z_mid = 8.4
+    half_h = 1.95
+    th = 0.56
 
     for side in (-1.0, 1.0):
         base = p + rh * (side * hw)
-        g.beveled_box(base + Vector((0, 0, 2.4)), (1.65, 1.95, 5.4), "MAT_HullDark", bevel=0.22, rot_z=rz)
-        g.beveled_box(base + Vector((0, 0, 7.2)), (1.30, 1.45, 4.8), "MAT_HullWhite", bevel=0.18, rot_z=rz)
-        g.beveled_box(base + Vector((0, 0, 12.2)), (1.72, 1.72, 0.48), "MAT_SpaceCyan", bevel=0.08, rot_z=rz)
-        g.tube([base + Vector((0, 0, 12.6)), base + Vector((0, 0, 16.0))], [0.36, 0.14], 8, "MAT_HullWhite")
-        g.sphere(base + Vector((0, 0, 16.3)), 0.48, 0.48, 0.48, "MAT_SpaceAmber", segs=8, rings=6)
+        g.beveled_box(base + Vector((0, 0, 2.4)), (0.65, 1.45, 5.4), "MAT_HullDark", bevel=0.14, rot_z=rz)
+        g.beveled_box(base + Vector((0, 0, 6.8)), (0.58, 1.25, 4.0), "MAT_HullWhite", bevel=0.12, rot_z=rz)
+        g.beveled_box(base + Vector((0, 0, 10.6)), (0.68, 1.45, 0.42), "MAT_SpaceCyan", bevel=0.06, rot_z=rz)
 
     g.beveled_box(p + Vector((0, 0, z_mid)), (hw - 0.55, th * 0.92, half_h + 0.30), "MAT_HullDark", bevel=0.16, rot_z=rz)
     g.beveled_box(p + Vector((0, 0, z_mid + half_h + 0.42)), (hw - 0.3, th + 0.25, 0.26), "MAT_SpaceCyan", bevel=0.06, rot_z=rz)
@@ -626,6 +641,240 @@ def _add_billboard(g: pk.PbrGeo, pos: Vector, rot_z: float) -> None:
     g.beveled_box(_p(0, 0, 6.6), (6.2, 0.28, 3.5), "MAT_HullWhite", bevel=0.10, rot_z=rot_z)
     g.quad(_p(-5.6, -0.56, 3.65), _p(5.6, -0.56, 3.65), _p(5.6, -0.56, 9.55), _p(-5.6, -0.56, 9.55), "MAT_Billboard", fit)
     g.quad(_p(5.6, 0.56, 3.65), _p(-5.6, 0.56, 3.65), _p(-5.6, 0.56, 9.55), _p(5.6, 0.56, 9.55), "MAT_Billboard", fit)
+
+
+# ---------------------------------------------------------------------------
+# Enclosed Catapult Hangar Tunnels & Trackside Mecha Infrastructure
+# ---------------------------------------------------------------------------
+
+
+def _station_arc_in_range(i: int, n: int, s_start: int, s_end: int) -> bool:
+    if s_start <= s_end:
+        return s_start <= i <= s_end
+    return i >= s_start or i <= s_end
+
+
+def _add_hangar_tunnel_segment(
+    g: pk.PbrGeo,
+    trk: ft._Track,
+    hw_s: float,
+    idx_start: int,
+    idx_end: int,
+    accent: str,
+) -> None:
+    """Enclosed armored catapult hangar bay with tall camera-safe ceiling (14.5m)."""
+    n = len(trk.stations)
+    indices = []
+    cur = idx_start % n
+    end_mod = idx_end % n
+    while True:
+        indices.append(cur)
+        if cur == end_mod:
+            break
+        cur = (cur + 1) % n
+        if len(indices) > n:
+            break
+
+    w_pad = hw_s + 2.35
+    h_shoulder = 6.4
+    h_roof = 14.4
+    h_outer = 16.0
+    r_top_frac = 0.78
+
+    def _wall_pts(st: dict, sd: float):
+        hw = st["road_width"] * 0.5 + w_pad
+        p0 = ft._pt(st, sd * hw, -0.4)
+        p1 = ft._pt(st, sd * (hw + 1.25), h_shoulder)
+        p2 = ft._pt(st, sd * (hw * r_top_frac), h_roof)
+        p0o = ft._pt(st, sd * (hw + 2.1), -0.9)
+        p1o = ft._pt(st, sd * (hw + 3.25), h_shoulder + 0.7)
+        p2o = ft._pt(st, sd * (hw * r_top_frac + 1.6), h_outer)
+        return p0, p1, p2, p0o, p1o, p2o
+
+    for k in range(len(indices) - 1):
+        sa = trk.stations[indices[k]]
+        sb = trk.stations[indices[k + 1]]
+        u0 = (k % 8) / 8.0 * 2.0
+        u1 = ((k % 8) + 1) / 8.0 * 2.0
+        la0, la1, la2, lao0, lao1, lao2 = _wall_pts(sa, -1.0)
+        ra0, ra1, ra2, rao0, rao1, rao2 = _wall_pts(sa, 1.0)
+        lb0, lb1, lb2, lbo0, lbo1, lbo2 = _wall_pts(sb, -1.0)
+        rb0, rb1, rb2, rbo0, rbo1, rbo2 = _wall_pts(sb, 1.0)
+
+        # Interior illuminated hangar walls & dark armored ceiling shell (continuous UV floor->ceiling, facing INWARD!)
+        uv_l_low = [(u0, 0.0), (u1, 0.0), (u1, 0.55), (u0, 0.55)]
+        uv_l_hi = [(u0, 0.55), (u1, 0.55), (u1, 1.0), (u0, 1.0)]
+        uv_r_low = [(u0, 0.0), (u1, 0.0), (u1, 0.55), (u0, 0.55)]
+        uv_r_hi = [(u0, 0.55), (u1, 0.55), (u1, 1.0), (u0, 1.0)]
+        g.quad(la0, lb0, lb1, la1, "MAT_HangarWall", uv_l_low)
+        g.quad(la1, lb1, lb2, la2, "MAT_HangarWall", uv_l_hi)
+        g.quad(rb0, ra0, ra1, rb1, "MAT_HangarWall", uv_r_low)
+        g.quad(rb1, ra1, ra2, rb2, "MAT_HangarWall", uv_r_hi)
+        g.quad(la2, lb2, rb2, ra2, "MAT_HullDark")
+
+        # Solid thick outer carapace hull (both sides face OUTWARD — zero interior bleed!)
+        g.quad(lao0, lao1, lbo1, lbo0, "MAT_HullWhite")
+        g.quad(lao1, lao2, lbo2, lbo1, "MAT_HullDark")
+        g.quad(rao0, rbo0, rbo1, rao1, "MAT_HullWhite")
+        g.quad(rao1, rbo1, rbo2, rao2, "MAT_HullDark")
+        g.quad(rao2, rbo2, lbo2, lao2, "MAT_HullWhite")
+        # Close outer-to-inner fascia rim at entry/exit portals!
+        if k == 0:
+            g.quad(la0, la1, lao1, lao0, "MAT_HullDark")
+            g.quad(la1, la2, lao2, lao1, "MAT_HullDark")
+            g.quad(ra0, rao0, rao1, ra1, "MAT_HullDark")
+            g.quad(ra1, rao1, rao2, ra2, "MAT_HullDark")
+            g.quad(la2, lao2, rao2, ra2, "MAT_HullDark")
+        if k == len(indices) - 2:
+            g.quad(lbo0, lbo1, lb1, lb0, "MAT_HullDark")
+            g.quad(lbo1, lbo2, lb2, lb1, "MAT_HullDark")
+            g.quad(rb0, rb1, rbo1, rbo0, "MAT_HullDark")
+            g.quad(rb1, rb2, rbo2, rbo1, "MAT_HullDark")
+            g.quad(rb2, rbo2, lbo2, lb2, "MAT_HullDark")
+
+        # Overhead recessed twin launch light strips along ceiling!
+        if k % 2 == 0:
+            ca0 = ft._pt(sa, -3.2, h_roof - 0.14)
+            ca1 = ft._pt(sa, 3.2, h_roof - 0.14)
+            cb0 = ft._pt(sb, -3.2, h_roof - 0.14)
+            cb1 = ft._pt(sb, 3.2, h_roof - 0.14)
+            g.quad(ca0, cb0, cb1, ca1, accent)
+
+        # Periodic heavy steel arch rib frames + blast door entry/exit collars
+        is_portal = k == 0 or k == len(indices) - 2
+        if is_portal or k % 5 == 0:
+            rz = ft._face_dir(sa["tangent_b"].x, sa["tangent_b"].y)
+            p_rib = sa["pos_b"]
+            rib_mat = "MAT_SpaceAmber" if is_portal else "MAT_HullDark"
+            hw = sa["road_width"] * 0.5 + w_pad
+            for sd in (-1.0, 1.0):
+                g.beveled_box(
+                    ft._pt(sa, sd * (hw + 0.15), h_shoulder * 0.5),
+                    (0.55, 0.65 if is_portal else 0.36, h_shoulder * 0.5),
+                    rib_mat if not is_portal else "MAT_HullDark",
+                    bevel=0.10,
+                    rot_z=rz,
+                )
+            g.beveled_box(
+                p_rib + Vector((0, 0, h_roof - 0.18)),
+                (hw * r_top_frac + 0.8, 0.85 if is_portal else 0.42, 0.58 if is_portal else 0.38),
+                rib_mat,
+                bevel=0.12,
+                rot_z=rz,
+            )
+
+
+def _add_mecha_docking_cradle(g: pk.PbrGeo, pos: Vector, yaw: float, with_ms: bool = True) -> None:
+    """Open trackside mobile-suit service deck with optional towering parked Gundam silhouette."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+
+    def _p(x: float, y: float, z: float) -> Vector:
+        return pos + Vector((x * ca - y * sa, x * sa + y * ca, z))
+
+    # Armored cantilevered service platform + warning apron strip
+    g.beveled_box(_p(0, 0, -1.6), (7.6, 10.5, 1.6), "MAT_HullDark", bevel=0.35, rot_z=yaw)
+    g.beveled_box(_p(0, 0, 0.22), (6.9, 9.8, 0.26), "MAT_HullWhite", bevel=0.18, rot_z=yaw)
+    g.beveled_box(_p(0, -9.2, 0.45), (6.5, 0.42, 0.18), "MAT_SpaceAmber", bevel=0.05, rot_z=yaw)
+
+    # Rear steel scaffolding service gantry tower + maintenance catwalks
+    for sx in (-5.4, 5.4):
+        g.beveled_box(_p(sx, 5.8, 12.2), (0.95, 1.15, 12.4), "MAT_HullDark", bevel=0.16, rot_z=yaw)
+        g.beveled_box(_p(sx, 2.4, 15.6), (0.65, 3.6, 0.45), "MAT_HullWhite", bevel=0.08, rot_z=yaw)
+        g.sphere(_p(sx, 5.8, 25.0), 0.55, 0.55, 0.55, "MAT_SpaceCyan", segs=8, rings=6)
+    for hz in (6.5, 13.0, 19.5):
+        g.beveled_box(_p(0, 5.8, hz), (5.8, 0.85, 0.42), "MAT_HullDark", bevel=0.08, rot_z=yaw)
+    # Articulated side maintenance crane arms
+    g.tube([_p(-5.2, 2.2, 11.2), _p(-3.4, -2.5, 13.8)], [0.42, 0.28], 6, "MAT_SpaceAmber")
+    g.tube([_p(5.2, 2.2, 11.2), _p(3.4, -2.5, 13.8)], [0.42, 0.28], 6, "MAT_SpaceAmber")
+
+    if not with_ms:
+        return
+
+    # Colossal parked RX-style Gundam Mobile Suit silhouette (18m scale!) standing in cradle
+    for sx in (-1.9, 1.9):
+        g.beveled_box(_p(sx, -0.4, 1.1), (1.15, 2.0, 0.85), "MAT_SpaceCrimson", bevel=0.18, rot_z=yaw)
+        g.beveled_box(_p(sx, 0.0, 5.8), (1.25, 1.45, 4.1), "MAT_HullWhite", bevel=0.22, rot_z=yaw)
+        g.beveled_box(_p(sx, 0.0, 11.0), (1.05, 1.25, 2.1), "MAT_HullWhite", bevel=0.18, rot_z=yaw)
+    # Waist + armored skirts
+    g.beveled_box(_p(0, 0.0, 13.4), (2.7, 1.75, 1.2), "MAT_HullWhite", bevel=0.22, rot_z=yaw)
+    g.beveled_box(_p(0, -1.65, 13.4), (0.65, 0.45, 1.15), "MAT_SpaceAmber", bevel=0.08, rot_z=yaw)
+    # Iconic Blue Armored Core Chest + twin yellow vents
+    g.beveled_box(_p(0, 0.0, 16.5), (3.1, 2.15, 2.25), "MAT_MechaBlue", bevel=0.28, rot_z=yaw)
+    for sx in (-1.5, 1.5):
+        g.beveled_box(_p(sx, -2.05, 16.9), (0.72, 0.35, 0.65), "MAT_SpaceAmber", bevel=0.06, rot_z=yaw)
+        # Broad white shoulder pauldrons + arms
+        g.beveled_box(_p(sx * 2.55, 0.0, 17.6), (1.45, 1.65, 1.35), "MAT_HullWhite", bevel=0.20, rot_z=yaw)
+        g.beveled_box(_p(sx * 2.85, -0.35, 13.8), (0.85, 1.05, 2.85), "MAT_HullWhite", bevel=0.16, rot_z=yaw)
+    # Backpack & twin beam saber hilts
+    g.beveled_box(_p(0, 2.6, 16.8), (2.1, 0.95, 1.9), "MAT_HullDark", bevel=0.18, rot_z=yaw)
+    for sx in (-1.4, 1.4):
+        g.tube([_p(sx, 2.6, 18.6), _p(sx * 1.15, 3.0, 21.6)], [0.22, 0.16], 6, "MAT_HullWhite")
+    # Helmet + glowing cyan visor + golden V-fin!
+    g.beveled_box(_p(0, -0.1, 20.1), (1.28, 1.32, 1.25), "MAT_HullWhite", bevel=0.22, rot_z=yaw)
+    g.beveled_box(_p(0, -1.42, 20.15), (0.92, 0.18, 0.34), "MAT_SpaceCyan", bevel=0.04, rot_z=yaw)
+    for sx in (-1.0, 1.0):
+        g.tube([_p(0.0, -1.48, 20.75), _p(sx * 2.35, -1.45, 22.0)], [0.24, 0.08], 6, "MAT_SpaceAmber")
+    # Massive left-arm shield
+    g.beveled_box(_p(5.4, -0.8, 13.8), (0.35, 1.85, 4.4), "MAT_SpaceCrimson", bevel=0.12, rot_z=yaw)
+    g.beveled_box(_p(5.68, -0.8, 13.8), (0.16, 1.35, 3.8), "MAT_HullWhite", bevel=0.08, rot_z=yaw)
+
+
+def _add_defense_turret(g: pk.PbrGeo, pos: Vector, yaw: float) -> None:
+    """Twin-barrel point-defense orbital beam turret on armored outrigger."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+
+    def _p(x: float, y: float, z: float) -> Vector:
+        return pos + Vector((x * ca - y * sa, x * sa + y * ca, z))
+
+    g.beveled_box(_p(0, 0, -2.5), (3.8, 3.8, 2.8), "MAT_HullDark", bevel=0.35, rot_z=yaw)
+    g.revolve_z([(2.8, 0.2), (2.5, 2.2), (1.8, 3.1)], 10, "MAT_HullWhite", center=(pos.x, pos.y, pos.z))
+    g.beveled_box(_p(0, 0.2, 3.8), (2.1, 2.6, 1.15), "MAT_HullDark", bevel=0.22, rot_z=yaw)
+    for sx in (-0.85, 0.85):
+        g.tube([_p(sx, -2.0, 3.9), _p(sx, -8.8, 5.4)], [0.34, 0.24], 8, "MAT_HullWhite")
+        g.sphere(_p(sx, -8.9, 5.42), 0.30, 0.30, 0.30, "MAT_SpaceCyan", segs=8, rings=6)
+
+
+def _add_accelerator_ring(g: pk.PbrGeo, st: dict, hw_s: float) -> None:
+    """Sweeping sci-fi conduit arch ring cleanly overarching fast open stretches."""
+    rh = ft._flat_right(st)
+    tf = ft._flat_tangent(st)
+    rz = ft._face_dir(tf.x, tf.y)
+    span = st["road_width"] * 0.5 + hw_s + 2.0
+    p = st["pos_b"]
+    pts = []
+    segs = 14
+    for i in range(segs + 1):
+        ang = math.pi * i / segs
+        off = rh * (math.cos(ang) * span)
+        z = math.sin(ang) * 13.8
+        pts.append(p + off + Vector((0, 0, z)))
+    g.tube(pts, 0.48, 8, "MAT_HullDark")
+    inner_pts = []
+    for i in range(segs + 1):
+        ang = math.pi * i / segs
+        off = rh * (math.cos(ang) * (span - 0.62))
+        z = math.sin(ang) * 13.1
+        inner_pts.append(p + off + Vector((0, 0, z)))
+    g.tube(inner_pts, 0.16, 6, "MAT_SpaceCyan")
+    for sd in (-1.0, 1.0):
+        g.beveled_box(p + rh * (sd * span) + Vector((0, 0, 1.2)), (0.95, 1.25, 2.2), "MAT_HullWhite", bevel=0.14, rot_z=rz)
+
+
+def _add_escort_frigate(g: pk.PbrGeo, pos: Vector, yaw: float, scale: float = 1.0) -> None:
+    """Sleek Salamis/Magellan-style orbital escort ship flanking closer to the circuit."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+
+    def _p(x: float, y: float, z: float) -> Vector:
+        return pos + Vector(((x * ca - y * sa) * scale, (x * sa + y * ca) * scale, z * scale))
+
+    g.beveled_box(_p(0, 0, 0), (3.4 * scale, 18.0 * scale, 2.8 * scale), "MAT_HullWhite", bevel=0.7 * scale, rot_z=yaw)
+    g.beveled_box(_p(0, -18.5, 0.2), (2.2 * scale, 5.2 * scale, 1.8 * scale), "MAT_SpaceCrimson", bevel=0.45 * scale, rot_z=yaw)
+    g.beveled_box(_p(0, 5.0, 4.4), (2.2 * scale, 4.2 * scale, 2.4 * scale), "MAT_HullDark", bevel=0.45 * scale, rot_z=yaw)
+    g.beveled_box(_p(0, 0.6, 5.2), (1.9 * scale, 0.6 * scale, 0.8 * scale), "MAT_SpaceCyan", bevel=0.15 * scale, rot_z=yaw)
+    for sx in (-4.4, 4.4):
+        g.beveled_box(_p(sx, 11.2, 0.0), (1.6 * scale, 6.2 * scale, 1.5 * scale), "MAT_HullDark", bevel=0.32 * scale, rot_z=yaw)
+        g.sphere(_p(sx, 17.5, 0.0), 1.45 * scale, 1.2 * scale, 1.45 * scale, "MAT_SpaceCyan", segs=8, rings=6)
+    g.beveled_box(_p(0, 4.0, -3.5), (0.4 * scale, 5.5 * scale, 1.9 * scale), "MAT_HullWhite", bevel=0.1 * scale, rot_z=yaw)
 
 
 # ---------------------------------------------------------------------------
@@ -751,18 +1000,63 @@ def _build_visual(trk: ft._Track, spec: dict, mats: dict, c_visual, plan: dict) 
             fin_p = p + rh * (sd * (st["road_width"] * 0.5 + hw_s + 2.2)) - Vector((0, 0, 2.1))
             g.beveled_box(fin_p, (1.8, 1.0, 0.22), "MAT_HullWhite", bevel=0.05, rot_z=rz)
 
-    # 2. Multi-part angular Orbital Gate checkpoint portals
+    # 2. Two Epic Enclosed Catapult Hangar Tunnels (~27% of total track!)
+    n_st = len(trk.stations)
+    n_ctrl = len(spec["ctrl"])
+    t1_s = int(round(n_st * (11.15 / n_ctrl)))
+    t1_e = int(round(n_st * (0.95 / n_ctrl)))
+    t2_s = int(round(n_st * (5.25 / n_ctrl)))
+    t2_e = int(round(n_st * (6.75 / n_ctrl)))
+    _add_hangar_tunnel_segment(g, trk, hw_s, t1_s, t1_e, "MAT_SpaceCyan")
+    _add_hangar_tunnel_segment(g, trk, hw_s, t2_s, t2_e, "MAT_SpaceAmber")
+
+    # 3. Sweeping Orbital Conduit Accelerator Rings on fast open stretches
+    for k in (1.7, 2.7, 3.5, 4.3, 7.6, 8.6, 9.6, 10.45):
+        _add_accelerator_ring(g, trk.at_ctrl(k), hw_s)
+
+    # 4. Trackside Mecha Docking Cradles w/ towering parked RX-style Gundam statues!
+    for k, sd, with_ms in (
+        (1.45, -1.0, True),
+        (3.15, 1.0, True),
+        (4.75, -1.0, False),
+        (7.25, 1.0, True),
+        (9.15, -1.0, True),
+        (10.65, 1.0, False),
+    ):
+        st = trk.at_ctrl(k)
+        rh = ft._flat_right(st)
+        dp = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + hw_s + 14.5))
+        if _is_clear(trk, dp.x, dp.y, 4.2):
+            _add_mecha_docking_cradle(g, dp, ft._face_dir(-rh.x * sd, -rh.y * sd), with_ms=with_ms)
+
+    # 5. Point-Defense Orbital Beam Turrets flanking curves outside corridor!
+    for k, sd in ((2.3, 1.0), (4.0, 1.0), (8.1, -1.0), (10.1, -1.0)):
+        st = trk.at_ctrl(k)
+        rh = ft._flat_right(st)
+        tp = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + hw_s + 11.2))
+        if _is_clear(trk, tp.x, tp.y, 3.0):
+            _add_defense_turret(g, tp, ft._face_dir(-rh.x * sd, -rh.y * sd))
+
+    # 6. Multi-part angular Orbital Gate checkpoint portals (outside tunnels)
     for i in range(1, spec["checkpoints"] + 1):
+        st_idx = int(round(n_st * i / (spec["checkpoints"] + 1)))
+        if _station_arc_in_range(st_idx, n_st, t1_s, t1_e) or _station_arc_in_range(st_idx, n_st, t2_s, t2_e):
+            continue
         st = trk.at(trk.total * i / (spec["checkpoints"] + 1))
         _add_checkpoint_portal(g, st, i, hw_s)
 
-    # 3. Trackside holographic GP billboards (strictly outside corridor!)
-    for k, sd in ((1.8, 1.0), (6.1, -1.0), (9.4, 1.0)):
+    # 7. Trackside holographic GP billboards (strictly outside corridor!)
+    for k, sd in ((1.95, 1.0), (7.85, 1.0), (9.85, 1.0)):
         st = trk.at_ctrl(k)
         rh = ft._flat_right(st)
-        bp = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + hw_s + 8.4))
+        bp = st["pos_b"] + rh * (sd * (st["road_width"] * 0.5 + hw_s + 8.6))
         if _is_clear(trk, bp.x, bp.y, 2.6):
             _add_billboard(g, bp, ft._face_dir(-rh.x * sd, -rh.y * sd))
+
+    # 8. Close Escort Frigates flanking beside & soaring above the orbital ring!
+    _add_escort_frigate(g, Vector((-198.0, -78.0, 56.0)), 0.72, scale=1.25)
+    _add_escort_frigate(g, Vector((196.0, -56.0, 52.0)), -2.15, scale=1.18)
+    _add_escort_frigate(g, Vector((122.0, 142.0, 68.0)), 2.55, scale=1.35)
 
     # 4. Grand Orbital Vista (positioned for breathtaking lobby & start-line framing!)
     # Monumental sunlit Earth curving dramatically across the far horizon!

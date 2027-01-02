@@ -15,6 +15,7 @@ import {
   lerp,
   shortestSignedDeltaS,
   wheelSpinDelta,
+  type AnyItemId,
   type Posture,
   type TrackMeta,
   type VehicleTransform,
@@ -48,6 +49,13 @@ export interface VehicleVisualState extends VehicleTransformInput {
   crosswindTimer?: number;
   megaTimer?: number;
   ghostTimer?: number;
+  heldItem?: AnyItemId | null;
+  empLockTimer?: number;
+  transAmTimer?: number;
+  ifieldTimer?: number;
+  funnelTimer?: number;
+  funnelCharges?: number;
+  stealthTimer?: number;
 }
 
 export interface VehicleViewOptions {
@@ -116,6 +124,28 @@ export class VehicleView {
   private readonly boostConeMaterial: THREE.MeshBasicMaterial;
   private readonly mechaPlumes: THREE.Mesh[] = [];
   private readonly isMecha: boolean;
+  private readonly bazookaAnchor: THREE.Group;
+  private bazookaModel: THREE.Object3D | null = null;
+  private bazookaLoading = false;
+  private bazookaRecoil = 0;
+  private bazookaFlashTimer = 0;
+  private readonly bazookaMuzzleFlash: THREE.Mesh;
+  private readonly bazookaBackblast: THREE.Mesh;
+  private readonly bazookaFlashGeo: THREE.SphereGeometry;
+  private readonly bazookaFlashMat: THREE.MeshBasicMaterial;
+  private readonly ifieldMesh: THREE.Mesh;
+  private readonly ifieldGeo: THREE.IcosahedronGeometry;
+  private readonly ifieldMat: THREE.MeshBasicMaterial;
+  private readonly empRingMesh: THREE.Mesh;
+  private readonly empRingGeo: THREE.TorusGeometry;
+  private readonly empRingMat: THREE.MeshBasicMaterial;
+  private readonly transAmShell: THREE.Mesh;
+  private readonly transAmGeo: THREE.SphereGeometry;
+  private readonly transAmMat: THREE.MeshBasicMaterial;
+  private readonly funnelGroup: THREE.Group;
+  private readonly funnelDrones: THREE.Object3D[] = [];
+  private funnelLoading = false;
+  private funnelPhase = 0;
   private shieldPhase = 0;
   private boostPhase = 0;
   private prevH = 0;
@@ -222,6 +252,79 @@ export class VehicleView {
     } else {
       this.root.add(this.boostCone);
     }
+
+    this.bazookaAnchor = new THREE.Group();
+    this.bazookaAnchor.name = 'GundamHyperBazookaAnchor';
+    this.bazookaAnchor.position.set(-0.39, 1.56, 0.08);
+    this.bazookaAnchor.visible = false;
+    this.root.add(this.bazookaAnchor);
+
+    this.bazookaFlashGeo = new THREE.SphereGeometry(0.32, 10, 8);
+    this.bazookaFlashMat = new THREE.MeshBasicMaterial({
+      color: 0xffb703,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.bazookaMuzzleFlash = new THREE.Mesh(this.bazookaFlashGeo, this.bazookaFlashMat);
+    this.bazookaMuzzleFlash.position.set(0, 0, 1.05);
+    this.bazookaMuzzleFlash.visible = false;
+    this.bazookaAnchor.add(this.bazookaMuzzleFlash);
+
+    this.bazookaBackblast = new THREE.Mesh(this.bazookaFlashGeo, this.bazookaFlashMat);
+    this.bazookaBackblast.position.set(0, 0, -0.85);
+    this.bazookaBackblast.visible = false;
+    this.bazookaAnchor.add(this.bazookaBackblast);
+
+    this.ifieldGeo = new THREE.IcosahedronGeometry(1.36, 1);
+    this.ifieldMat = new THREE.MeshBasicMaterial({
+      color: 0x34f5c5,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.ifieldMesh = new THREE.Mesh(this.ifieldGeo, this.ifieldMat);
+    this.ifieldMesh.position.set(0, this.isMecha ? 1.08 : 0.85, 0);
+    this.ifieldMesh.visible = false;
+    this.root.add(this.ifieldMesh);
+
+    this.empRingGeo = new THREE.TorusGeometry(0.95, 0.06, 8, 22);
+    this.empRingGeo.rotateX(Math.PI / 2);
+    this.empRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.empRingMesh = new THREE.Mesh(this.empRingGeo, this.empRingMat);
+    this.empRingMesh.position.set(0, 1.0, 0);
+    this.empRingMesh.visible = false;
+    this.root.add(this.empRingMesh);
+
+    this.transAmGeo = new THREE.SphereGeometry(1.22, 16, 12);
+    this.transAmMat = new THREE.MeshBasicMaterial({
+      color: 0xff2a54,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.transAmShell = new THREE.Mesh(this.transAmGeo, this.transAmMat);
+    this.transAmShell.position.set(0, this.isMecha ? 1.05 : 0.85, 0);
+    this.transAmShell.scale.set(0.95, this.isMecha ? 1.25 : 1.0, 1.15);
+    this.transAmShell.visible = false;
+    this.root.add(this.transAmShell);
+
+    this.funnelGroup = new THREE.Group();
+    this.funnelGroup.name = 'MechaFunnels';
+    this.funnelGroup.position.set(0, 1.65, 0);
+    this.funnelGroup.visible = false;
+    this.root.add(this.funnelGroup);
 
     if (this.parent) {
       this.parent.add(this.root);
@@ -483,6 +586,63 @@ export class VehicleView {
     return this.mixer;
   }
 
+  /** Trigger Hyper Bazooka recoil impulse + muzzle flash & rear backblast flare. */
+  triggerBazookaFire(): void {
+    this.bazookaRecoil = 0.34;
+    this.bazookaFlashTimer = 0.22;
+    this.bazookaMuzzleFlash.visible = true;
+    this.bazookaBackblast.visible = true;
+    this.bazookaAnchor.visible = true;
+  }
+
+  private ensureBazookaLoaded(): void {
+    if (!this.isMecha || this.bazookaModel || this.bazookaLoading) return;
+    this.bazookaLoading = true;
+    void this.assetManager
+      .loadProp('prop_mecha_bazooka')
+      .then((asset) => {
+        this.bazookaLoading = false;
+        if (this.disposed) return;
+        const clone = asset.scene.clone(true);
+        clone.name = 'HyperBazookaMesh';
+        this.bazookaAnchor.add(clone);
+        this.bazookaModel = clone;
+      })
+      .catch(() => {
+        this.bazookaLoading = false;
+      });
+  }
+
+  private ensureFunnelsLoaded(): void {
+    if (!this.isMecha || this.funnelDrones.length > 0 || this.funnelLoading) return;
+    this.funnelLoading = true;
+    void this.assetManager
+      .loadProp('prop_space_funnel')
+      .then((asset) => {
+        this.funnelLoading = false;
+        if (this.disposed) return;
+        for (let i = 0; i < 3; i++) {
+          const drone = asset.scene.clone(true);
+          drone.name = `FunnelDrone_${i}`;
+          drone.scale.setScalar(1.35);
+          this.funnelGroup.add(drone);
+          this.funnelDrones.push(drone);
+        }
+      })
+      .catch(() => {
+        this.funnelLoading = false;
+        if (this.disposed || this.funnelDrones.length > 0) return;
+        const geo = new THREE.ConeGeometry(0.12, 0.42, 6);
+        geo.rotateX(Math.PI / 2);
+        const mat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.9 });
+        for (let i = 0; i < 3; i++) {
+          const m = new THREE.Mesh(geo, mat);
+          this.funnelGroup.add(m);
+          this.funnelDrones.push(m);
+        }
+      });
+  }
+
   // -------------------------------------------------------------------------
   // Per-frame update
   // -------------------------------------------------------------------------
@@ -547,9 +707,11 @@ export class VehicleView {
       }
     }
 
-    // Aero shield bubble visual (T2.6): translucent pulsing sphere around rider.
-    const shieldActive = (state.shieldTimer ?? 0) > 0;
+    // Aero shield bubble / I-Field hexagonal barrier visual.
+    const ifieldActive = (state.ifieldTimer ?? 0) > 0;
+    const shieldActive = (state.shieldTimer ?? 0) > 0 && !ifieldActive;
     this.shieldMesh.visible = shieldActive;
+    this.ifieldMesh.visible = ifieldActive;
     if (shieldActive) {
       this.shieldPhase += safeDt;
       const pulse = 1 + Math.sin(this.shieldPhase * 8) * 0.04;
@@ -558,18 +720,97 @@ export class VehicleView {
       this.shieldMesh.scale.set(0.95 * pulse, sy * pulse, sz * pulse);
       this.shieldMaterial.opacity = 0.18 + Math.sin(this.shieldPhase * 6) * 0.05;
     }
+    if (ifieldActive) {
+      this.shieldPhase += safeDt;
+      this.ifieldMesh.rotation.y += safeDt * 1.4;
+      this.ifieldMesh.rotation.x = Math.sin(this.shieldPhase * 1.6) * 0.18;
+      this.ifieldMat.opacity = 0.34 + Math.sin(this.shieldPhase * 10) * 0.12;
+      const p = 1 + Math.sin(this.shieldPhase * 7) * 0.045;
+      this.ifieldMesh.scale.set(p, p * 1.12, p);
+    }
+
+    // Held Hyper Bazooka over Gundam's right shoulder + recoil / muzzle flash!
+    if (this.isMecha) {
+      const holdingBazooka = state.heldItem === 'hyper_bazooka';
+      if (holdingBazooka) this.ensureBazookaLoaded();
+      if (this.bazookaFlashTimer > 0) {
+        this.bazookaFlashTimer = Math.max(0, this.bazookaFlashTimer - safeDt);
+        const f = this.bazookaFlashTimer / 0.22;
+        this.bazookaMuzzleFlash.visible = f > 0;
+        this.bazookaBackblast.visible = f > 0;
+        this.bazookaMuzzleFlash.scale.setScalar(0.65 + (1 - f) * 1.45);
+        this.bazookaBackblast.scale.setScalar(0.45 + (1 - f) * 1.05);
+        this.bazookaFlashMat.opacity = f * 0.95;
+      } else {
+        this.bazookaMuzzleFlash.visible = false;
+        this.bazookaBackblast.visible = false;
+      }
+      this.bazookaRecoil = Math.max(0, this.bazookaRecoil - safeDt * 1.8);
+      this.bazookaAnchor.position.set(-0.39, 1.56, 0.08 - this.bazookaRecoil);
+      this.bazookaAnchor.visible = holdingBazooka || this.bazookaFlashTimer > 0;
+    }
+
+    // Orbiting Nu-Gundam Fin-Funnel drones.
+    const funnelsActive = this.isMecha && (state.funnelTimer ?? 0) > 0 && (state.funnelCharges ?? 1) > 0;
+    this.funnelGroup.visible = funnelsActive;
+    if (funnelsActive) {
+      this.ensureFunnelsLoaded();
+      this.funnelPhase += safeDt * 3.1;
+      const count = Math.min(this.funnelDrones.length, Math.max(1, state.funnelCharges ?? 3));
+      this.funnelDrones.forEach((drone, idx) => {
+        drone.visible = idx < count;
+        if (!drone.visible) return;
+        const a = this.funnelPhase + (idx * Math.PI * 2) / count;
+        drone.position.set(
+          Math.cos(a) * 1.18,
+          Math.sin(a * 1.8) * 0.28 + 0.12,
+          Math.sin(a) * 1.12,
+        );
+        drone.rotation.set(0, -a + Math.PI * 0.5, Math.sin(a) * 0.22);
+      });
+    }
+
+    // EMP jammed electric halo flicker.
+    const empActive = (state.empLockTimer ?? 0) > 0;
+    this.empRingMesh.visible = empActive;
+    if (empActive) {
+      this.boostPhase += safeDt;
+      this.empRingMesh.position.y = 0.72 + ((this.boostPhase * 2.8) % 1.0) * 0.9;
+      this.empRingMesh.rotation.z = Math.sin(this.boostPhase * 32) * 0.4;
+      this.empRingMat.opacity = 0.45 + Math.abs(Math.sin(this.boostPhase * 42)) * 0.48;
+    }
+
+    // TRANS-AM crimson overdrive shell.
+    const transAmActive = (state.transAmTimer ?? 0) > 0;
+    this.transAmShell.visible = transAmActive;
+    if (transAmActive) {
+      const tp = 1 + Math.sin(this.boostPhase * 22) * 0.06;
+      this.transAmShell.scale.set(0.95 * tp, (this.isMecha ? 1.25 : 1.0) * tp, 1.18 * tp);
+      this.transAmMat.opacity = 0.20 + Math.sin(this.boostPhase * 18) * 0.08;
+    }
 
     // v1.3: mega_bump giant 1.5× scale transition.
     const megaScale = (state.megaTimer ?? 0) > 0 ? 1.5 : 1.0;
     const nextScale = lerp(this.root.scale.x, megaScale, Math.min(1, safeDt * 10));
     this.root.scale.setScalar(nextScale);
 
-    // v1.4: ghost_soda translucent phase-through shimmer.
-    const ghostActive = (state.ghostTimer ?? 0) > 0;
-    this.model.visible = ghostActive ? Math.floor(this.boostPhase * 18) % 2 === 0 || true : true;
+    // v1.4: ghost_soda or stealth_mirage translucent phase-through shimmer.
+    const stealthActive = (state.stealthTimer ?? 0) > 0;
+    const ghostActive = (state.ghostTimer ?? 0) > 0 || stealthActive;
+    const skipMeshes = new Set<THREE.Object3D>([
+      this.shadow,
+      this.shieldMesh,
+      this.ifieldMesh,
+      this.empRingMesh,
+      this.transAmShell,
+      this.boostCone,
+      this.bazookaMuzzleFlash,
+      this.bazookaBackblast,
+    ]);
+    this.model.visible = true;
     this.root.traverse((obj) => {
       const m = obj as THREE.Mesh;
-      if (!m.isMesh || m === this.shadow || m === this.shieldMesh || m === this.boostCone) return;
+      if (!m.isMesh || skipMeshes.has(m)) return;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       for (const mat of mats) {
         if (!mat) continue;
@@ -579,7 +820,7 @@ export class VehicleView {
             mat.userData._origTransparent = mat.transparent;
           }
           mat.transparent = true;
-          mat.opacity = 0.42;
+          mat.opacity = stealthActive ? 0.26 : 0.42;
         } else if (mat.userData._origOpacity !== undefined) {
           mat.opacity = mat.userData._origOpacity as number;
           mat.transparent = Boolean(mat.userData._origTransparent);
@@ -591,16 +832,23 @@ export class VehicleView {
 
     // Boost exhaust/slipstream glow cone (dual always-on vernier jets for Gundam!).
     const boostActive =
+      transAmActive ||
       state.boosting === true ||
       (state.boostPadTimer ?? 0) > 0 ||
       (state.superSprintTimer ?? 0) > 0;
     if (this.isMecha) {
       this.boostPhase += safeDt;
       const flicker = 0.88 + Math.sin(this.boostPhase * 48) * 0.16;
-      const lenScale = boostActive ? flicker * 1.48 : 0.42 * flicker;
-      const radScale = boostActive ? 1.15 : 0.68;
+      const lenScale = transAmActive ? flicker * 2.1 : boostActive ? flicker * 1.48 : 0.42 * flicker;
+      const radScale = transAmActive ? 1.42 : boostActive ? 1.15 : 0.68;
       this.boostConeMaterial.color.setHex(
-        (state.superSprintTimer ?? 0) > 0 ? 0xfacc15 : boostActive ? 0x38e8ff : 0x38bdf8,
+        transAmActive
+          ? 0xff2a54
+          : (state.superSprintTimer ?? 0) > 0
+            ? 0xfacc15
+            : boostActive
+              ? 0x38e8ff
+              : 0x38bdf8,
       );
       this.boostConeMaterial.opacity = boostActive
         ? 0.62 + Math.sin(this.boostPhase * 34) * 0.14
@@ -688,5 +936,19 @@ export class VehicleView {
     this.boostCone.removeFromParent();
     this.boostConeGeometry.dispose();
     this.boostConeMaterial.dispose();
+    this.bazookaAnchor.removeFromParent();
+    this.bazookaFlashGeo.dispose();
+    this.bazookaFlashMat.dispose();
+    this.ifieldMesh.removeFromParent();
+    this.ifieldGeo.dispose();
+    this.ifieldMat.dispose();
+    this.empRingMesh.removeFromParent();
+    this.empRingGeo.dispose();
+    this.empRingMat.dispose();
+    this.transAmShell.removeFromParent();
+    this.transAmGeo.dispose();
+    this.transAmMat.dispose();
+    this.funnelGroup.removeFromParent();
+    this.funnelDrones.length = 0;
   }
 }

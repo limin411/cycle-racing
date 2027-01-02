@@ -793,6 +793,64 @@ def build_banners() -> None:
     bbe.save(OUT_DIR / "billboard_space_colony_emissive.png")
 
 
+def build_hangar_and_cryo_textures() -> None:
+    """Armored catapult hangar interior wall ribbing + frosted cryo deck PBR maps."""
+    w, h = 1024, 1024
+    # Hangar wall albedo (multi-tone industrial bays, caution chevrons, maintenance ports)
+    img = Image.new("RGB", (w, h), (38, 46, 60))
+    em = Image.new("RGB", (w, h), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    de = ImageDraw.Draw(em)
+    rng = random.Random(7807)
+
+    # Recessed armor bay blocks
+    for bx in range(0, w, 256):
+        d.rectangle([bx + 8, 8, bx + 248, h - 8], fill=(48, 58, 74), outline=(22, 28, 38), width=6)
+        d.rectangle([bx + 26, 120, bx + 230, 740], fill=(32, 39, 52), outline=(66, 78, 96), width=3)
+        # Vertical structural ribs inside recessed bay
+        for rx in range(bx + 52, bx + 216, 40):
+            d.rectangle([rx, 140, rx + 12, 720], fill=(54, 66, 84))
+        # Subtle stencil plating variation
+        for _ in range(18):
+            x0 = bx + rng.randint(28, 200)
+            y0 = rng.randint(150, 680)
+            d.rectangle([x0, y0, x0 + rng.randint(16, 36), y0 + rng.randint(8, 20)], fill=(62, 74, 92))
+        # Glowing cyan/amber bay light bars (high-contrast launch runway rhythm!)
+        d.rectangle([bx + 42, 46, bx + 214, 78], fill=(72, 224, 255))
+        de.rectangle([bx + 42, 46, bx + 214, 78], fill=(60, 200, 245))
+        d.rectangle([bx + 42, 818, bx + 214, 846], fill=(255, 190, 42))
+        de.rectangle([bx + 42, 818, bx + 214, 846], fill=(215, 142, 24))
+        # Mid coolant slit
+        d.rectangle([bx + 32, 428, bx + 224, 444], fill=(46, 208, 255))
+        de.rectangle([bx + 32, 428, bx + 224, 444], fill=(36, 178, 225))
+    # Lower caution chevron band
+    d.rectangle([0, 880, w, 1024], fill=(26, 30, 38))
+    for cx in range(-128, w + 128, 64):
+        pts = [(cx, 1016), (cx + 32, 1016), (cx + 76, 892), (cx + 44, 892)]
+        d.polygon(pts, fill=(238, 178, 28))
+    # Subtle grime grain
+    arr = np.asarray(img, dtype=np.int16)
+    noise = np.random.default_rng(7808).integers(-6, 7, size=(h, w, 1))
+    arr = np.clip(arr + noise, 0, 255).astype(np.uint8)
+    Image.fromarray(arr).save(OUT_DIR / "space_hangar_wall_albedo.png")
+    em.save(OUT_DIR / "space_hangar_wall_emissive.png")
+
+    # Frosted cryo-coolant deck plate texture
+    cw, ch = 512, 512
+    cryo = Image.new("RGB", (cw, ch), (156, 214, 244))
+    dc = ImageDraw.Draw(cryo)
+    for y in range(0, ch, 64):
+        for x in range(0, cw, 64):
+            shade = 148 + ((x + y) % 128 == 0) * 18
+            dc.rectangle([x + 2, y + 2, x + 62, y + 62], fill=(shade, shade + 56, min(255, shade + 88)), outline=(92, 158, 206), width=2)
+    crng = random.Random(7809)
+    for _ in range(140):
+        x0, y0 = crng.randint(0, cw), crng.randint(0, ch)
+        dx, dy = crng.randint(-46, 46), crng.randint(-46, 46)
+        dc.line([(x0, y0), (x0 + dx, y0 + dy)], fill=(232, 248, 255), width=crng.randint(1, 2))
+    cryo.filter(ImageFilter.GaussianBlur(radius=0.5)).save(OUT_DIR / "space_cryo_albedo.png")
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     build_space_deck()
@@ -804,6 +862,7 @@ def main() -> None:
     build_space_asteroid()
     build_gundam_textures()
     build_banners()
+    build_hangar_and_cryo_textures()
     print("[space_textures] generated high-precision PBR texture suite in", OUT_DIR)
 
 

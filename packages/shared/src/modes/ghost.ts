@@ -6,6 +6,7 @@ import type {
   ChaosEventId,
   GhostFrame,
   ItemId,
+  MechaItemId,
   Posture,
   RaceResultRow,
   TeamBattleSummary,
@@ -24,6 +25,37 @@ export const CHAOS_EVENTS: readonly ChaosEventId[] = [
   'tailwind_frenzy',
   'banana_rain',
 ];
+
+export const SPACE_CHAOS_EVENTS: readonly ChaosEventId[] = [
+  'solar_storm',
+  'ion_surge',
+  'space_mine_rain',
+];
+
+export const MECHA_CHAOS_ITEM_WEIGHTS: Record<MechaItemId, number> = {
+  hyper_bazooka: 22,
+  funnel_barrage: 16,
+  ifield_shield: 10,
+  emp_pulse: 16,
+  trans_am: 14,
+  space_mine: 8,
+  gravity_well: 8,
+  stealth_mirage: 6,
+};
+
+export function rollMechaChaosItem(rng: () => number): MechaItemId {
+  const entries = Object.entries(MECHA_CHAOS_ITEM_WEIGHTS) as Array<[MechaItemId, number]>;
+  const total = entries.reduce((sum, [, w]) => sum + w, 0);
+  const raw = rng();
+  const clamped = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0;
+  let target = clamped * total;
+  for (const [id, weight] of entries) {
+    if (weight <= 0) continue;
+    target -= weight;
+    if (target <= 0) return id;
+  }
+  return 'hyper_bazooka';
+}
 
 /** High-energy weights used when RoomConfig.mode === 'party_chaos'. */
 export const CHAOS_ITEM_WEIGHTS: Record<ItemId, number> = {

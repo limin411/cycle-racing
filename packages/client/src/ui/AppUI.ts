@@ -12,6 +12,7 @@ import {
   EMOTE_IDS,
   EMOTE_ICONS,
   GAME_MODES,
+  ALL_ITEM_IDS,
   ITEM_IDS,
   HAT_UNLOCKS,
   LAYOUT_VARIANTS,
@@ -26,6 +27,7 @@ import {
   type CupState,
   type EmoteId,
   type GameMode,
+  type AnyItemId,
   type ItemId,
   type LayoutVariant,
   type MapVoteState,
@@ -144,9 +146,9 @@ export interface HudFrameInfo {
     boostEnergy: number;
     boosting: boolean;
     posture: Posture;
-    heldItem: ItemId | null;
+    heldItem: AnyItemId | null;
     heldItemCharges?: number;
-    pendingItem?: ItemId | null;
+    pendingItem?: AnyItemId | null;
     itemRollEndsAtServerTime?: number | null;
     superSprintTimer?: number;
     drafting?: boolean;
@@ -243,7 +245,7 @@ const FALLBACK_COLORS: readonly string[] = [
   '#ec4899',
 ];
 
-const ITEM_ICONS: Record<ItemId, string> = {
+const ITEM_ICONS: Record<AnyItemId, string> = {
   energy_drink: '💧',
   banana_peel: '🍌',
   traffic_cone: '🚧',
@@ -260,11 +262,19 @@ const ITEM_ICONS: Record<ItemId, string> = {
   sugar_pulse: '💫',
   magnet_confetti: '🎊',
   ghost_soda: '👻',
+  hyper_bazooka: '🚀',
+  funnel_barrage: '🛰️',
+  ifield_shield: '🔷',
+  emp_pulse: '⚡',
+  trans_am: '🔥',
+  space_mine: '💣',
+  gravity_well: '🌀',
+  stealth_mirage: '👁️',
 };
 
 const KNOWN_ITEM_IDS: readonly string[] = (() => {
-  const ids = toArray<unknown>(ITEM_IDS as unknown).filter((v): v is string => typeof v === 'string');
-  return ids.length > 0 ? ids : Object.keys(ITEM_ICONS);
+  const ids = toArray<unknown>(ALL_ITEM_IDS as unknown).filter((v): v is string => typeof v === 'string');
+  return ids.length > 0 ? ids : toArray<unknown>(ITEM_IDS as unknown).filter((v): v is string => typeof v === 'string');
 })();
 
 const CONNECTION_KEYS: Record<ConnectionState, MessageKey> = {
@@ -407,7 +417,7 @@ function readHatOptions(catalog: AssetCatalog): HatOption[] {
   return list;
 }
 
-function getItemMeta(id: ItemId | null): { label: string; icon: string } | null {
+function getItemMeta(id: AnyItemId | null): { label: string; icon: string } | null {
   if (!id) return null;
   if (!KNOWN_ITEM_IDS.includes(id)) return { label: getItemLabel(id, id), icon: '🎁' };
   const icon = ITEM_ICONS[id] ?? '🎁';

@@ -803,7 +803,60 @@ async function main(): Promise<void> {
         input.vibrate(25);
       }
     } else if (event.kind === 'item_use') {
-      if (relevant) input.vibrate(25);
+      if (playerId && payload.itemId === 'hyper_bazooka') {
+        trackScene.triggerBazookaFire(playerId);
+      }
+      if (relevant) input.vibrate(payload.itemId === 'hyper_bazooka' ? 45 : 25);
+    } else if (event.kind === 'bazooka_lock') {
+      if (payload.targetId === localId) {
+        ui.showToast(
+          t(payload.backward === true ? 'toast.bazookaLockRear' : 'toast.bazookaLock'),
+          'warn',
+        );
+        ui.flashEffect('hit');
+        input.vibrate(45);
+      }
+    } else if (event.kind === 'explosion') {
+      const es = typeof payload.s === 'number' ? payload.s : 0;
+      const ed = typeof payload.d === 'number' ? payload.d : 0;
+      const eh = typeof payload.h === 'number' ? payload.h : 0.6;
+      const er = typeof payload.radius === 'number' ? payload.radius : 4.8;
+      const isMine = payload.itemId === 'space_mine';
+      trackScene.spawnExplosion(es, ed, eh, er, isMine ? 0xff2a54 : 0xff6b00);
+      if (Array.isArray(payload.victimIds) && localId && payload.victimIds.includes(localId)) {
+        ui.flashEffect('hit');
+        input.vibrate(55);
+      }
+    } else if (event.kind === 'emp_pulse') {
+      const es = typeof payload.s === 'number' ? payload.s : 0;
+      const ed = typeof payload.d === 'number' ? payload.d : 0;
+      const eh = typeof payload.h === 'number' ? payload.h : 0.6;
+      const er = typeof payload.radius === 'number' ? payload.radius : 9.0;
+      trackScene.spawnEmpPulse(es, ed, eh, er);
+    } else if (event.kind === 'funnel_shot') {
+      const fs = typeof payload.fromS === 'number' ? payload.fromS : 0;
+      const fd = typeof payload.fromD === 'number' ? payload.fromD : 0;
+      const fh = typeof payload.fromH === 'number' ? payload.fromH : 1.4;
+      const ts = typeof payload.toS === 'number' ? payload.toS : 0;
+      const td = typeof payload.toD === 'number' ? payload.toD : 0;
+      const th = typeof payload.toH === 'number' ? payload.toH : 1.0;
+      trackScene.spawnFunnelBeam(fs, fd, fh, ts, td, th);
+    } else if (event.kind === 'ifield_reflect') {
+      if (relevant) {
+        ui.showToast(t('toast.ifieldReflect'), 'success');
+        ui.flashEffect('shield');
+        input.vibrate(30);
+      }
+    } else if (event.kind === 'stealth_break_lock') {
+      if (relevant) {
+        ui.showToast(t('toast.stealthBreakLock'), 'success');
+        input.vibrate(25);
+      }
+    } else if (event.kind === 'emp_blocked') {
+      if (relevant) {
+        ui.showToast(t('toast.empBlocked'), 'warn');
+        input.vibrate(25);
+      }
     } else if (event.kind === 'emote') {
       const emoteId = typeof payload.emoteId === 'string' && isEmoteId(payload.emoteId) ? payload.emoteId : 'cheer';
       const icon = payload.bell === true ? '🔔' : EMOTE_ICONS[emoteId];
@@ -855,7 +908,14 @@ async function main(): Promise<void> {
       }
     } else if (event.kind === 'chaos_event') {
       const eventId = typeof payload.eventId === 'string' ? payload.eventId : '';
-      if (eventId === 'crosswind_storm' || eventId === 'tailwind_frenzy' || eventId === 'banana_rain') {
+      if (
+        eventId === 'crosswind_storm' ||
+        eventId === 'tailwind_frenzy' ||
+        eventId === 'banana_rain' ||
+        eventId === 'solar_storm' ||
+        eventId === 'ion_surge' ||
+        eventId === 'space_mine_rain'
+      ) {
         ui.showToast(t(`toast.chaos.${eventId}` as Parameters<typeof t>[0]), 'info');
       }
     } else if (event.kind === 'hop_dodge') {

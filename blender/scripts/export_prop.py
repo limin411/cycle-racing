@@ -29,7 +29,16 @@ import bpy  # noqa: E402
 
 from common import validator as V  # noqa: E402
 
-AUTO_CENTER_IDS = {"item_box", "cloud"}
+AUTO_CENTER_IDS = {
+    "item_box",
+    "cloud",
+    "prop_mecha_bazooka",
+    "prop_space_item_pod",
+    "prop_space_mine",
+    "prop_space_decoy_pod",
+    "prop_space_gravity_well",
+    "prop_space_funnel",
+}
 
 
 def parse_args() -> argparse.Namespace:

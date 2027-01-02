@@ -15,6 +15,17 @@ import {
   BANANA_LIFETIME_SEC,
   BANANA_SPEED_MULT,
   BANANA_SPIN_SEC,
+  BAZOOKA_DIRECT_DD,
+  BAZOOKA_DIRECT_DS,
+  BAZOOKA_MAX_SEC,
+  BAZOOKA_SPEED,
+  BAZOOKA_SPEED_MULT,
+  BAZOOKA_SPIN_SEC,
+  BAZOOKA_SPLASH_DD,
+  BAZOOKA_SPLASH_DS,
+  BAZOOKA_SPLASH_PUSH_VD,
+  BAZOOKA_SPLASH_SPEED_MULT,
+  BAZOOKA_SPLASH_SPIN_SEC,
   BOOST_START_BURST_SEC,
   BOOST_START_STALL_SEC,
   BOOST_START_WINDOW_MS,
@@ -40,26 +51,46 @@ import {
   DECOY_BOX_LIFETIME_SEC,
   DECOY_BOX_SPEED_MULT,
   DECOY_BOX_SPIN_SEC,
+  DECOY_POD_LIFETIME_SEC,
+  DECOY_POD_SPEED_MULT,
+  DECOY_POD_SPIN_SEC,
   DEFAULT_GP_TRACKS,
   DEFAULT_ROOM_CONFIG,
   DEFAULT_TRACK_ID,
   DEFAULT_VEHICLE_ID,
   DISCONNECT_TIMEOUT_SEC,
   DRAFT_ENERGY_PER_SEC,
+  EMP_LOCK_SEC,
+  EMP_RANGE_DD,
+  EMP_RANGE_DS,
+  EMP_SLOW_SPEED_MULT,
+  EMP_SPIN_SEC,
   EMOTE_COOLDOWN_MS,
   ENERGY_DRINK_SUPER_SPRINT_SEC,
   FILL_TO_RACERS_OPTIONS,
   FINISH_GRACE_SEC,
+  FUNNEL_CHARGES,
+  FUNNEL_DURATION_SEC,
+  FUNNEL_FIRE_INTERVAL_SEC,
+  FUNNEL_RANGE_M,
+  FUNNEL_SPEED_MULT,
+  FUNNEL_SPIN_SEC,
   GHOST_MAX_FRAMES,
   GHOST_SAMPLE_HZ,
   GHOST_SODA_SEC,
   GIANT_HAZARD_SCALE,
+  GRAVITY_WELL_LIFETIME_SEC,
+  GRAVITY_WELL_PULL_FORCE,
+  GRAVITY_WELL_RADIUS_DD,
+  GRAVITY_WELL_RADIUS_DS,
+  GRAVITY_WELL_SLOW_FACTOR,
   HIGHLIGHT_SAMPLE_HZ,
   HIGHLIGHT_WINDOW_SEC,
   HOP_CLEAR_MIN_H,
   HOP_DODGE_DD,
   HOP_DODGE_DS,
   HOP_DODGE_ENERGY,
+  IFIELD_DURATION_SEC,
   ITEM_BOX_PICKUP_DD,
   ITEM_BOX_PICKUP_DS,
   ITEM_BOX_RESPAWN_MS,
@@ -79,16 +110,28 @@ import {
   PELOTON_BELL_SPEED,
   PELOTON_BELL_SPEED_MULT,
   PELOTON_BELL_SPIN_SEC,
+  SPACE_CHAOS_EVENTS,
+  SPACE_MINE_BLAST_DD,
+  SPACE_MINE_BLAST_DS,
+  SPACE_MINE_LIFETIME_SEC,
+  SPACE_MINE_SNAP_SPEED,
+  SPACE_MINE_SPEED_MULT,
+  SPACE_MINE_SPIN_SEC,
+  SPACE_MINE_TRIGGER_DD,
+  SPACE_MINE_TRIGGER_DS,
+  SPACE_TRACK_ID,
   SPRING_PAD_LAUNCH_VY,
   SPRING_PAD_LIFETIME_SEC,
   SPRING_PAD_SPIN_SEC,
   START_COLLISION_GRACE_MS,
   STATIC_TRACK_IDS,
+  STEALTH_MIRAGE_SEC,
   SUGAR_PULSE_PUSH_VD,
   SUGAR_PULSE_RANGE_DD,
   SUGAR_PULSE_RANGE_DS,
   TICK_RATE,
   TEAM_COLORS,
+  TRANS_AM_SEC,
   TRIPLE_DRINK_BURST_SEC,
   TRIPLE_DRINK_CHARGES,
   computeDraft,
@@ -117,7 +160,8 @@ import {
   resolveEffectiveVehicleId,
   resolveRacerCollisions,
   rollChaosItem,
-  rollItem,
+  rollItemForTrack,
+  rollMechaChaosItem,
   sampleTrack,
   shortestSignedDeltaS,
   stepRacer,
@@ -131,6 +175,7 @@ import {
   type GhostFrame,
   type HighlightFrame,
   type HighlightReplay,
+  type AnyItemId,
   type ItemId,
   type LayoutVariant,
   type MapVoteCandidate,
@@ -276,6 +321,8 @@ export class RoomManager {
   private mapVote: MapVoteState | undefined;
   private dodgeAwarded = new Map<string, Set<string>>();
   private obstacleHitCooldown = new Map<string, number>();
+  private funnelFireCooldown = new Map<string, number>();
+  private ifieldReflectCooldown = new Map<string, number>();
   private crownState: CrownState | undefined;
   private highlightAccMs = 0;
   private highlightRing: HighlightFrame[] = [];
@@ -1735,8 +1782,17 @@ export class RoomManager {
       // players fire right when the roll completes instead of getting dropped.
       if (input.itemUseSeq > racer.lastConsumedItemSeq) {
         if (racer.heldItem && !racer.finished) {
-          racer.lastConsumedItemSeq = input.itemUseSeq;
-          this.useHeldItem(racer, stepServerTime, meta);
+          if ((racer.empLockTimer ?? 0) > 0 && (racer.transAmTimer ?? 0) <= 0) {
+            racer.lastConsumedItemSeq = input.itemUseSeq;
+            this.broadcast({
+              type: 'event',
+              kind: 'emp_blocked',
+              payload: { playerId: racer.id },
+            });
+          } else {
+            racer.lastConsumedItemSeq = input.itemUseSeq;
+            this.useHeldItem(racer, stepServerTime, meta);
+          }
         } else if (
           racer.pendingItem &&
           racer.itemRollEndsAt !== undefined &&
@@ -1831,8 +1887,15 @@ export class RoomManager {
           }
           const item =
             this.config.mode === 'party_chaos'
-              ? rollChaosItem(this.rng)
-              : rollItem(rankById.get(racer.id) ?? 1, this.racers.length, this.rng);
+              ? this.activeTrackId === SPACE_TRACK_ID
+                ? rollMechaChaosItem(this.rng)
+                : rollChaosItem(this.rng)
+              : rollItemForTrack(
+                  this.activeTrackId,
+                  rankById.get(racer.id) ?? 1,
+                  this.racers.length,
+                  this.rng,
+                );
           racer.pendingItem = item;
           racer.itemRollEndsAt = stepServerTime + ITEM_ROLL_DURATION_MS;
           this.broadcast({
@@ -1906,8 +1969,25 @@ export class RoomManager {
         }
         return false;
       },
+      (defender, attacker) => {
+        const key = `${defender.id}:${attacker.id}`;
+        const last = this.ifieldReflectCooldown.get(key) ?? -Infinity;
+        if (stepServerTime - last < 700) return;
+        this.ifieldReflectCooldown.set(key, stepServerTime);
+        this.broadcast({
+          type: 'event',
+          kind: 'ifield_reflect',
+          payload: {
+            playerId: defender.id,
+            victimId: attacker.id,
+            attackerId: defender.id,
+            itemId: 'ifield_shield',
+          },
+        });
+      },
     );
     this.updateWorldHazards(stepServerTime, dt, meta);
+    this.updateFunnels(stepServerTime, dt, meta);
     this.updateDynamicObstacles(stepServerTime, meta);
     this.updateMagnets();
     this.recordHighlightFrame(dt);
@@ -1915,38 +1995,43 @@ export class RoomManager {
       this.updateCrownChase(stepServerTime, dt, meta);
     }
 
-    // v0.4: Party Chaos periodic global event (crosswind storm / tailwind frenzy / banana rain).
+    // v0.4: Party Chaos periodic global event (space-themed on space_colony!).
     if (this.config.mode === 'party_chaos') {
       this.chaosTimerSec += dt;
       if (this.chaosTimerSec >= CHAOS_EVENT_INTERVAL_SEC) {
         this.chaosTimerSec = 0;
-        const eventId = CHAOS_EVENTS[Math.floor(this.rng() * CHAOS_EVENTS.length)] ?? 'tailwind_frenzy';
-        if (eventId === 'crosswind_storm') {
+        const pool = this.activeTrackId === SPACE_TRACK_ID ? SPACE_CHAOS_EVENTS : CHAOS_EVENTS;
+        const eventId = pool[Math.floor(this.rng() * pool.length)] ?? pool[0]!;
+        if (eventId === 'crosswind_storm' || eventId === 'solar_storm') {
           for (const r of this.racers) {
-            if (!r.finished && r.shieldTimer <= 0) {
+            if (!r.finished && r.shieldTimer <= 0 && (r.ifieldTimer ?? 0) <= 0) {
               r.crosswindTimer = Math.max(r.crosswindTimer, 4.0);
+              if (eventId === 'solar_storm') r.empLockTimer = Math.max(r.empLockTimer ?? 0, 1.5);
             }
           }
-        } else if (eventId === 'tailwind_frenzy') {
+        } else if (eventId === 'tailwind_frenzy' || eventId === 'ion_surge') {
           for (const r of this.racers) {
             if (!r.finished) {
               r.superSprintTimer = Math.max(r.superSprintTimer, 3.5);
+              if (eventId === 'ion_surge') r.transAmTimer = Math.max(r.transAmTimer ?? 0, 2.0);
               r.boostEnergy = Math.min(100, r.boostEnergy + 35);
             }
           }
-        } else if (eventId === 'banana_rain') {
+        } else if (eventId === 'banana_rain' || eventId === 'space_mine_rain') {
           const leader = rankRacers(this.racers, totalLength)[0];
           const baseS = leader ? leader.s : 0;
+          const isMine = eventId === 'space_mine_rain';
           for (let i = 0; i < 6; i++) {
             const hazard: WorldHazard = {
               id: `hazard_${++this.hazardSeq}`,
-              kind: 'banana_peel',
+              kind: isMine ? 'space_mine' : 'banana_peel',
               ownerId: '__chaos__',
               s: (baseS + 14 + i * 11) % totalLength,
-              d: (this.rng() * 2 - 1) * 3.0,
-              h: 0,
+              d: (this.rng() * 2 - 1) * 3.2,
+              h: isMine ? 0.55 : 0,
               v: 0,
-              expiresAtServerTime: stepServerTime + BANANA_LIFETIME_SEC * 1000,
+              expiresAtServerTime:
+                stepServerTime + (isMine ? SPACE_MINE_LIFETIME_SEC : BANANA_LIFETIME_SEC) * 1000,
             };
             this.hazardMeta.set(hazard.id, { traveled: 0 });
             this.worldItems.push(hazard);
@@ -2319,6 +2404,186 @@ export class RoomManager {
         racer.ghostTimer = Math.max(racer.ghostTimer, GHOST_SODA_SEC);
         break;
       }
+      case 'hyper_bazooka': {
+        // Pick a random rival ahead; if nobody is ahead (e.g. #1), lock a random rival behind and fire backwards!
+        const aheadCandidates = this.racers.filter(
+          (other) =>
+            other.id !== racer.id &&
+            !other.finished &&
+            !other.eliminated &&
+            (other.stealthTimer ?? 0) <= 0 &&
+            shortestSignedDeltaS(racer.s, other.s, total) > 0,
+        );
+        const behindCandidates =
+          aheadCandidates.length === 0
+            ? this.racers.filter(
+                (other) =>
+                  other.id !== racer.id &&
+                  !other.finished &&
+                  !other.eliminated &&
+                  (other.stealthTimer ?? 0) <= 0 &&
+                  shortestSignedDeltaS(racer.s, other.s, total) < 0,
+              )
+            : [];
+        const pool = aheadCandidates.length > 0 ? aheadCandidates : behindCandidates;
+        const target = pool.length > 0 ? pool[Math.floor(this.rng() * pool.length)] : undefined;
+        const firingBackward = target !== undefined && aheadCandidates.length === 0;
+        const dir = firingBackward ? -1 : 1;
+        const spawnS = (racer.s + dir * 2.2 + total) % total;
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'bazooka_rocket',
+          ownerId: racer.id,
+          ...(target ? { targetId: target.id } : {}),
+          s: spawnS,
+          d: racer.d,
+          h: Math.max(0.85, racer.h + 1.15),
+          v: dir * BAZOOKA_SPEED,
+          expiresAtServerTime: stepServerTime + (target ? BAZOOKA_MAX_SEC : 2.2) * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        if (target) {
+          this.broadcast({
+            type: 'event',
+            kind: 'bazooka_lock',
+            payload: {
+              targetId: target.id,
+              attackerId: racer.id,
+              hazardId: hazard.id,
+              backward: firingBackward,
+              itemId: 'hyper_bazooka',
+            },
+          });
+        }
+        break;
+      }
+      case 'funnel_barrage': {
+        racer.funnelTimer = FUNNEL_DURATION_SEC;
+        racer.funnelCharges = FUNNEL_CHARGES;
+        this.funnelFireCooldown.set(racer.id, stepServerTime + 550);
+        break;
+      }
+      case 'ifield_shield': {
+        racer.ifieldTimer = IFIELD_DURATION_SEC;
+        racer.shieldTimer = Math.max(racer.shieldTimer, IFIELD_DURATION_SEC);
+        break;
+      }
+      case 'emp_pulse': {
+        for (const rival of this.racers) {
+          if (rival.id === racer.id || rival.finished || rival.eliminated) continue;
+          const ds = Math.abs(shortestSignedDeltaS(racer.s, rival.s, total));
+          const dd = Math.abs(rival.d - racer.d);
+          if (ds > EMP_RANGE_DS || dd > EMP_RANGE_DD) continue;
+          if ((rival.stealthTimer ?? 0) > 0) continue;
+          if (rival.shieldTimer > 0 || (rival.ifieldTimer ?? 0) > 0) {
+            rival.shieldTimer = 0;
+            rival.ifieldTimer = 0;
+            rival.shieldBlocks += 1;
+            this.broadcast({
+              type: 'event',
+              kind: 'shield_break',
+              payload: {
+                playerId: rival.id,
+                victimId: rival.id,
+                attackerId: racer.id,
+                itemId: 'emp_pulse',
+              },
+            });
+            continue;
+          }
+          rival.empLockTimer = Math.max(rival.empLockTimer ?? 0, EMP_LOCK_SEC);
+          rival.v = Math.max(0, rival.v * EMP_SLOW_SPEED_MULT);
+          rival.spinTimer = Math.max(rival.spinTimer, EMP_SPIN_SEC);
+          racer.itemHits += 1;
+          this.broadcast({
+            type: 'event',
+            kind: 'item_hit',
+            payload: {
+              victimId: rival.id,
+              attackerId: racer.id,
+              itemId: 'emp_pulse',
+              blocked: false,
+            },
+          });
+        }
+        this.broadcast({
+          type: 'event',
+          kind: 'emp_pulse',
+          payload: {
+            playerId: racer.id,
+            s: Number(racer.s.toFixed(2)),
+            d: Number(racer.d.toFixed(2)),
+            h: Number(racer.h.toFixed(2)),
+            radius: EMP_RANGE_DD,
+          },
+        });
+        break;
+      }
+      case 'trans_am': {
+        racer.transAmTimer = TRANS_AM_SEC;
+        racer.superSprintTimer = Math.max(racer.superSprintTimer, TRANS_AM_SEC);
+        racer.boostEnergy = 100;
+        racer.empLockTimer = 0;
+        break;
+      }
+      case 'space_mine': {
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'space_mine',
+          ownerId: racer.id,
+          s: (racer.s - 2.0 + total) % total,
+          d: racer.d,
+          h: 0.55,
+          v: 0,
+          expiresAtServerTime: stepServerTime + SPACE_MINE_LIFETIME_SEC * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        break;
+      }
+      case 'gravity_well': {
+        const hazard: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'gravity_well',
+          ownerId: racer.id,
+          s: (racer.s - 2.4 + total) % total,
+          d: racer.d,
+          h: 0.35,
+          v: 0,
+          expiresAtServerTime: stepServerTime + GRAVITY_WELL_LIFETIME_SEC * 1000,
+        };
+        this.hazardMeta.set(hazard.id, { traveled: 0 });
+        this.worldItems.push(hazard);
+        break;
+      }
+      case 'stealth_mirage': {
+        racer.stealthTimer = STEALTH_MIRAGE_SEC;
+        // Break any inbound bazooka locks immediately!
+        for (const haz of this.worldItems) {
+          if (haz.kind === 'bazooka_rocket' && haz.targetId === racer.id) {
+            haz.targetId = undefined;
+            this.broadcast({
+              type: 'event',
+              kind: 'stealth_break_lock',
+              payload: { playerId: racer.id, hazardId: haz.id },
+            });
+          }
+        }
+        const decoy: WorldHazard = {
+          id: `hazard_${++this.hazardSeq}`,
+          kind: 'decoy_pod',
+          ownerId: racer.id,
+          s: (racer.s - 2.2 + total) % total,
+          d: racer.d,
+          h: 0.72,
+          v: 0,
+          expiresAtServerTime: stepServerTime + DECOY_POD_LIFETIME_SEC * 1000,
+        };
+        this.hazardMeta.set(decoy.id, { traveled: 0 });
+        this.worldItems.push(decoy);
+        break;
+      }
       default:
         break;
     }
@@ -2530,6 +2795,94 @@ export class RoomManager {
         this.removeWorldHazard(hazard, true);
         continue;
       }
+      if (hazard.kind === 'bazooka_rocket') {
+        const target = hazard.targetId ? this.racerFor(hazard.targetId) : undefined;
+        if (target && (target.finished || target.eliminated)) {
+          hazard.targetId = undefined;
+        } else if (target && (target.stealthTimer ?? 0) > 0) {
+          hazard.targetId = undefined;
+          this.broadcast({
+            type: 'event',
+            kind: 'stealth_break_lock',
+            payload: { playerId: target.id, hazardId: hazard.id },
+          });
+        }
+        hazard.s = (hazard.s + hazard.v * dt + total) % total;
+        if (hazard.targetId) {
+          const liveTarget = this.racerFor(hazard.targetId);
+          if (liveTarget) {
+            hazard.d += (liveTarget.d - hazard.d) * Math.min(1, 6.2 * dt);
+            hazard.h += (Math.max(0.85, liveTarget.h + 1.0) - hazard.h) * Math.min(1, 5.0 * dt);
+          }
+        }
+        const directHit = this.racers.find((cand) => {
+          if (cand.finished || cand.eliminated || cand.id === hazard.ownerId) return false;
+          if ((cand.stealthTimer ?? 0) > 0) return false;
+          const ds = Math.abs(shortestSignedDeltaS(cand.s, hazard.s, total));
+          const dd = Math.abs(cand.d - hazard.d);
+          return ds <= BAZOOKA_DIRECT_DS && dd <= BAZOOKA_DIRECT_DD;
+        });
+        if (directHit) {
+          this.detonateBlast(
+            stepServerTime,
+            meta,
+            hazard,
+            'hyper_bazooka',
+            BAZOOKA_SPLASH_DS,
+            BAZOOKA_SPLASH_DD,
+            directHit.id,
+          );
+          this.removeWorldHazard(hazard, false);
+        }
+        continue;
+      }
+      if (hazard.kind === 'space_mine') {
+        // Magnetic proximity snap + detonation!
+        const nearby = this.racers.find((cand) => {
+          if (cand.finished || cand.eliminated || cand.id === hazard.ownerId) return false;
+          if ((cand.stealthTimer ?? 0) > 0 || cand.ghostTimer > 0) return false;
+          const ds = Math.abs(shortestSignedDeltaS(cand.s, hazard.s, total));
+          const dd = Math.abs(cand.d - hazard.d);
+          return ds <= SPACE_MINE_TRIGGER_DS && dd <= SPACE_MINE_TRIGGER_DD;
+        });
+        if (nearby) {
+          const dsSigned = shortestSignedDeltaS(hazard.s, nearby.s, total);
+          const moveS = Math.sign(dsSigned) * Math.min(Math.abs(dsSigned), SPACE_MINE_SNAP_SPEED * dt);
+          hazard.s = (hazard.s + moveS + total) % total;
+          hazard.d += (nearby.d - hazard.d) * Math.min(1, 8.5 * dt);
+          if (
+            Math.abs(shortestSignedDeltaS(nearby.s, hazard.s, total)) <= 1.7 &&
+            Math.abs(nearby.d - hazard.d) <= 1.6
+          ) {
+            this.detonateBlast(
+              stepServerTime,
+              meta,
+              hazard,
+              'space_mine',
+              SPACE_MINE_BLAST_DS,
+              SPACE_MINE_BLAST_DD,
+              nearby.id,
+            );
+            this.removeWorldHazard(hazard, false);
+          }
+        }
+        continue;
+      }
+      if (hazard.kind === 'gravity_well') {
+        for (const victim of this.racers) {
+          if (victim.finished || victim.eliminated || victim.id === hazard.ownerId) continue;
+          if ((victim.stealthTimer ?? 0) > 0 || victim.ghostTimer > 0) continue;
+          if ((victim.transAmTimer ?? 0) > 0 || victim.shieldTimer > 0 || (victim.ifieldTimer ?? 0) > 0) continue;
+          const ds = Math.abs(shortestSignedDeltaS(victim.s, hazard.s, total));
+          const dd = hazard.d - victim.d;
+          if (ds <= GRAVITY_WELL_RADIUS_DS && Math.abs(dd) <= GRAVITY_WELL_RADIUS_DD) {
+            const pullStrength = 1 - Math.abs(dd) / (GRAVITY_WELL_RADIUS_DD + 0.5);
+            victim.vd += Math.sign(dd) * GRAVITY_WELL_PULL_FORCE * Math.max(0.35, pullStrength) * dt;
+            victim.v = Math.max(4.5, victim.v * (1 - (1 - GRAVITY_WELL_SLOW_FACTOR) * dt * 2.2));
+          }
+        }
+        continue;
+      }
       if (hazard.kind === 'traffic_cone') {
         const travel = this.hazardMeta.get(hazard.id) ?? { traveled: 0 };
         const move = hazard.v * dt;
@@ -2573,14 +2926,15 @@ export class RoomManager {
           continue;
         }
         if (ds > hazardHitDs || dd > effHitDd) continue;
-        if (victim.ghostTimer > 0) continue;
+        if (victim.ghostTimer > 0 || (victim.stealthTimer ?? 0) > 0) continue;
         if (victim.megaTimer > 0) {
           consumed = true;
           break;
         }
-        const itemId: ItemId = hazard.kind;
-        if (victim.shieldTimer > 0) {
+        const itemId: AnyItemId = hazard.kind === 'decoy_pod' ? 'stealth_mirage' : hazard.kind;
+        if (victim.shieldTimer > 0 || (victim.ifieldTimer ?? 0) > 0) {
           victim.shieldTimer = 0;
+          victim.ifieldTimer = 0;
           victim.shieldBlocks += 1;
           this.broadcast({
             type: 'event',
@@ -2630,9 +2984,27 @@ export class RoomManager {
           victim.spinTimer = BANANA_SPIN_SEC;
           victim.v = Math.max(0, victim.v * BANANA_SPEED_MULT);
           victim.bananaHits += 1;
-        } else if (hazard.kind === 'decoy_box') {
-          victim.spinTimer = DECOY_BOX_SPIN_SEC;
-          victim.v = Math.max(0, victim.v * DECOY_BOX_SPEED_MULT);
+        } else if (hazard.kind === 'decoy_box' || hazard.kind === 'decoy_pod') {
+          victim.spinTimer = hazard.kind === 'decoy_pod' ? DECOY_POD_SPIN_SEC : DECOY_BOX_SPIN_SEC;
+          victim.v = Math.max(
+            0,
+            victim.v * (hazard.kind === 'decoy_pod' ? DECOY_POD_SPEED_MULT : DECOY_BOX_SPEED_MULT),
+          );
+          if (hazard.kind === 'decoy_pod') {
+            this.broadcast({
+              type: 'event',
+              kind: 'explosion',
+              payload: {
+                s: Number(hazard.s.toFixed(2)),
+                d: Number(hazard.d.toFixed(2)),
+                h: Number(hazard.h.toFixed(2)),
+                radius: 3.4,
+                itemId: 'stealth_mirage',
+                attackerId: hazard.ownerId,
+                victimIds: [victim.id],
+              },
+            });
+          }
         } else if (hazard.kind === 'peloton_bell') {
           victim.spinTimer = PELOTON_BELL_SPIN_SEC;
           victim.v = Math.max(0, victim.v * PELOTON_BELL_SPEED_MULT);
@@ -2667,6 +3039,166 @@ export class RoomManager {
         break;
       }
       if (consumed) this.removeWorldHazard(hazard, false);
+    }
+  }
+
+  private detonateBlast(
+    stepServerTime: number,
+    meta: TrackMeta,
+    hazard: WorldHazard,
+    itemId: AnyItemId,
+    splashDs: number,
+    splashDd: number,
+    directVictimId: string,
+  ): void {
+    const total = meta.totalLength;
+    const isBazooka = itemId === 'hyper_bazooka';
+    const victimIds: string[] = [];
+    for (const victim of this.racers) {
+      if (victim.finished || victim.eliminated || victim.id === hazard.ownerId) continue;
+      if ((victim.stealthTimer ?? 0) > 0 || victim.ghostTimer > 0) continue;
+      const ds = Math.abs(shortestSignedDeltaS(victim.s, hazard.s, total));
+      const dd = victim.d - hazard.d;
+      if (ds > splashDs || Math.abs(dd) > splashDd) continue;
+      const isDirect = victim.id === directVictimId;
+      if (victim.shieldTimer > 0 || (victim.ifieldTimer ?? 0) > 0) {
+        victim.shieldTimer = 0;
+        victim.ifieldTimer = 0;
+        victim.shieldBlocks += 1;
+        this.broadcast({
+          type: 'event',
+          kind: 'shield_break',
+          payload: {
+            playerId: victim.id,
+            victimId: victim.id,
+            attackerId: hazard.ownerId,
+            itemId,
+          },
+        });
+        this.broadcast({
+          type: 'event',
+          kind: 'item_hit',
+          payload: {
+            victimId: victim.id,
+            attackerId: hazard.ownerId,
+            itemId,
+            hazardId: hazard.id,
+            blocked: true,
+          },
+        });
+        continue;
+      }
+      if ((victim.transAmTimer ?? 0) > 0 && !isDirect) continue;
+      const spinSec = isBazooka
+        ? isDirect
+          ? BAZOOKA_SPIN_SEC
+          : BAZOOKA_SPLASH_SPIN_SEC
+        : SPACE_MINE_SPIN_SEC;
+      const speedMult = isBazooka
+        ? isDirect
+          ? BAZOOKA_SPEED_MULT
+          : BAZOOKA_SPLASH_SPEED_MULT
+        : SPACE_MINE_SPEED_MULT;
+      victim.spinTimer = Math.max(victim.spinTimer, spinSec);
+      victim.v = Math.max(0, victim.v * speedMult);
+      victim.vd += (dd >= 0 ? 1 : -1) * BAZOOKA_SPLASH_PUSH_VD * (isDirect ? 0.65 : 1.0);
+      victim.vy = Math.max(victim.vy, isDirect ? 5.2 : 3.2);
+      victim.airborne = true;
+      victim.h = Math.max(victim.h, 0.2);
+      victimIds.push(victim.id);
+      if (this.crownState?.holderId === victim.id && stepServerTime >= this.crownState.immunityEndsAtServerTime) {
+        this.transferCrown(hazard.ownerId, stepServerTime);
+      }
+      const attacker = this.racerFor(hazard.ownerId);
+      if (attacker) attacker.itemHits += 1;
+      this.broadcast({
+        type: 'event',
+        kind: 'item_hit',
+        payload: {
+          victimId: victim.id,
+          attackerId: hazard.ownerId,
+          itemId,
+          hazardId: hazard.id,
+          blocked: false,
+          splash: !isDirect,
+        },
+      });
+    }
+    this.scoreHighlightMoment('pileup', directVictimId, 38);
+    this.broadcast({
+      type: 'event',
+      kind: 'explosion',
+      payload: {
+        s: Number(hazard.s.toFixed(2)),
+        d: Number(hazard.d.toFixed(2)),
+        h: Number(hazard.h.toFixed(2)),
+        radius: Math.max(splashDd, 4.2),
+        itemId,
+        attackerId: hazard.ownerId,
+        victimIds,
+      },
+    });
+  }
+
+  private updateFunnels(stepServerTime: number, _dt: number, meta: TrackMeta): void {
+    const total = meta.totalLength;
+    for (const owner of this.racers) {
+      if ((owner.funnelTimer ?? 0) <= 0 || (owner.funnelCharges ?? 0) <= 0 || owner.finished) continue;
+      const nextFireAt = this.funnelFireCooldown.get(owner.id) ?? 0;
+      if (stepServerTime < nextFireAt) continue;
+      const target = this.racers.find((cand) => {
+        if (cand.id === owner.id || cand.finished || cand.eliminated) return false;
+        if ((cand.stealthTimer ?? 0) > 0 || cand.ghostTimer > 0) return false;
+        const ds = Math.abs(shortestSignedDeltaS(owner.s, cand.s, total));
+        return ds <= FUNNEL_RANGE_M;
+      });
+      if (!target) continue;
+      owner.funnelCharges = Math.max(0, (owner.funnelCharges ?? 0) - 1);
+      if (owner.funnelCharges <= 0) owner.funnelTimer = 0;
+      this.funnelFireCooldown.set(owner.id, stepServerTime + FUNNEL_FIRE_INTERVAL_SEC * 1000);
+      this.broadcast({
+        type: 'event',
+        kind: 'funnel_shot',
+        payload: {
+          attackerId: owner.id,
+          targetId: target.id,
+          fromS: Number(owner.s.toFixed(2)),
+          fromD: Number(owner.d.toFixed(2)),
+          fromH: Number((owner.h + 1.45).toFixed(2)),
+          toS: Number(target.s.toFixed(2)),
+          toD: Number(target.d.toFixed(2)),
+          toH: Number((target.h + 1.05).toFixed(2)),
+        },
+      });
+      if (target.shieldTimer > 0 || (target.ifieldTimer ?? 0) > 0) {
+        target.shieldTimer = 0;
+        target.ifieldTimer = 0;
+        target.shieldBlocks += 1;
+        this.broadcast({
+          type: 'event',
+          kind: 'shield_break',
+          payload: {
+            playerId: target.id,
+            victimId: target.id,
+            attackerId: owner.id,
+            itemId: 'funnel_barrage',
+          },
+        });
+      } else {
+        target.spinTimer = Math.max(target.spinTimer, FUNNEL_SPIN_SEC);
+        target.v = Math.max(0, target.v * FUNNEL_SPEED_MULT);
+        owner.itemHits += 1;
+        this.broadcast({
+          type: 'event',
+          kind: 'item_hit',
+          payload: {
+            victimId: target.id,
+            attackerId: owner.id,
+            itemId: 'funnel_barrage',
+            blocked: false,
+          },
+        });
+      }
     }
   }
 
@@ -2928,6 +3460,8 @@ export class RoomManager {
     this.mapVote = undefined;
     this.dodgeAwarded.clear();
     this.obstacleHitCooldown.clear();
+    this.funnelFireCooldown.clear();
+    this.ifieldReflectCooldown.clear();
     this.highlightAccMs = 0;
     this.highlightRing = [];
     this.bestHighlight = null;
@@ -3144,6 +3678,12 @@ export class RoomManager {
         megaTimer: Number(racer.megaTimer.toFixed(3)),
         crownScore: Math.round(racer.crownScore),
         ghostTimer: Number(racer.ghostTimer.toFixed(3)),
+        empLockTimer: Number((racer.empLockTimer ?? 0).toFixed(3)),
+        transAmTimer: Number((racer.transAmTimer ?? 0).toFixed(3)),
+        ifieldTimer: Number((racer.ifieldTimer ?? 0).toFixed(3)),
+        funnelTimer: Number((racer.funnelTimer ?? 0).toFixed(3)),
+        funnelCharges: racer.funnelCharges ?? 0,
+        stealthTimer: Number((racer.stealthTimer ?? 0).toFixed(3)),
       };
       if (racer.finished && racer.finishTimeMs !== undefined) {
         snapshot.finishTimeMs = Math.round(racer.finishTimeMs);

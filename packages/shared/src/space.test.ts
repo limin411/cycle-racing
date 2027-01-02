@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ALL_ITEM_IDS,
   GUNDAM_VEHICLE_ID,
+  ITEM_IDS,
+  MECHA_ITEM_IDS,
+  MECHA_ITEM_WEIGHTS,
+  SPACE_CHAOS_EVENTS,
   SPACE_TRACK_ID,
   getCatalog,
   getTrackFeatures,
   getTrackMeta,
   getVehicleStats,
+  isMechaItemId,
   isMechaVehicle,
   resolveEffectiveVehicleId,
+  rollItemForTrack,
+  rollMechaChaosItem,
 } from './index.js';
 
 describe('space_colony orbital track & gundam_ms mobile suit', () => {
@@ -45,5 +53,26 @@ describe('space_colony orbital track & gundam_ms mobile suit', () => {
     expect(features.obstacles.some((o) => o.kind === 'barrier')).toBe(true);
     expect(features.obstacles.some((o) => o.kind === 'pendulum')).toBe(true);
     expect(features.bouncePads.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('isolates the 8 exclusive mecha items strictly to space_colony', () => {
+    expect(MECHA_ITEM_IDS).toHaveLength(8);
+    expect(ALL_ITEM_IDS).toHaveLength(ITEM_IDS.length + MECHA_ITEM_IDS.length);
+    for (const id of MECHA_ITEM_IDS) expect(isMechaItemId(id)).toBe(true);
+    expect(isMechaItemId('banana_peel')).toBe(false);
+    // hyper_bazooka is rollable in EVERY rank tier (front, mid, back).
+    expect(MECHA_ITEM_WEIGHTS.front.hyper_bazooka).toBeGreaterThan(0);
+    expect(MECHA_ITEM_WEIGHTS.mid.hyper_bazooka).toBeGreaterThan(0);
+    expect(MECHA_ITEM_WEIGHTS.back.hyper_bazooka).toBeGreaterThan(0);
+
+    for (let i = 0; i < 40; i++) {
+      const r = i / 40;
+      const spaceDrop = rollItemForTrack(SPACE_TRACK_ID, (i % 8) + 1, 8, () => r);
+      const landDrop = rollItemForTrack('sunny_seaside', (i % 8) + 1, 8, () => r);
+      expect(MECHA_ITEM_IDS).toContain(spaceDrop);
+      expect(ITEM_IDS).toContain(landDrop);
+    }
+    expect(SPACE_CHAOS_EVENTS).toEqual(['solar_storm', 'ion_surge', 'space_mine_rain']);
+    expect(MECHA_ITEM_IDS).toContain(rollMechaChaosItem(() => 0.5));
   });
 });

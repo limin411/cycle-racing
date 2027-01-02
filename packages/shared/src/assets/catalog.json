@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-02T06:51:13.618Z",
+  "generatedAt": "2027-01-02T07:43:45.854Z",
   "vehicles": [
     {
       "id": "aero_vintage",
@@ -292,6 +292,10 @@
         "modelUrl": "/assets/props/prop_giant_crown.glb"
       },
       {
+        "id": "prop_mecha_bazooka",
+        "modelUrl": "/assets/props/prop_mecha_bazooka.glb"
+      },
+      {
         "id": "prop_neon_barrier",
         "modelUrl": "/assets/props/prop_neon_barrier.glb"
       },
@@ -302,6 +306,42 @@
       {
         "id": "prop_rolling_log",
         "modelUrl": "/assets/props/prop_rolling_log.glb"
+      },
+      {
+        "id": "prop_space_barrier",
+        "modelUrl": "/assets/props/prop_space_barrier.glb"
+      },
+      {
+        "id": "prop_space_bounce_pad",
+        "modelUrl": "/assets/props/prop_space_bounce_pad.glb"
+      },
+      {
+        "id": "prop_space_cryo_deck",
+        "modelUrl": "/assets/props/prop_space_cryo_deck.glb"
+      },
+      {
+        "id": "prop_space_decoy_pod",
+        "modelUrl": "/assets/props/prop_space_decoy_pod.glb"
+      },
+      {
+        "id": "prop_space_funnel",
+        "modelUrl": "/assets/props/prop_space_funnel.glb"
+      },
+      {
+        "id": "prop_space_gravity_well",
+        "modelUrl": "/assets/props/prop_space_gravity_well.glb"
+      },
+      {
+        "id": "prop_space_item_pod",
+        "modelUrl": "/assets/props/prop_space_item_pod.glb"
+      },
+      {
+        "id": "prop_space_mine",
+        "modelUrl": "/assets/props/prop_space_mine.glb"
+      },
+      {
+        "id": "prop_space_pendulum",
+        "modelUrl": "/assets/props/prop_space_pendulum.glb"
       },
       {
         "id": "prop_surface_ice",

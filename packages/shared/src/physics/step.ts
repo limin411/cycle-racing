@@ -6,7 +6,7 @@
  * (local prediction).
  */
 
-import type { ItemId, MutatorId, PlayerInput, Posture } from '../protocol/messages.js';
+import type { AnyItemId, MutatorId, PlayerInput, Posture } from '../protocol/messages.js';
 import {
   findBouncePad,
   findSurfaceZone,
@@ -42,10 +42,12 @@ import {
   COLLISION_PUSH_VD,
   CONE_SPEED_MULT,
   CROSSWIND_GUST_FORCE,
+  EMP_SLOW_SPEED_MULT,
   GRAVITY,
   HOP_BUFFER_SEC,
   HOP_COOLDOWN_SEC,
   HOP_LAUNCH_VY,
+  IFIELD_REFLECT_VD,
   LANDING_ENERGY,
   LOW_GRAVITY_MULT,
   MAGNET_SPEED_MULT,
@@ -58,6 +60,7 @@ import {
   SLOPE_MAX_SPEED_DELTA,
   STEER_MAX_LAT_SPEED,
   STEER_RESPONSE,
+  TRANS_AM_SPEED_MULT,
   TURBO_MUTATOR_ENERGY_MULT,
   TURBO_MUTATOR_SPEED_MULT,
 } from './constants.js';
@@ -90,11 +93,11 @@ export interface RacerState {
   spinTimer: number;
   stallTimer: number;
   startBurstTimer: number;
-  heldItem: ItemId | null;
+  heldItem: AnyItemId | null;
   /** v0.3: remaining uses on multi-charge items (e.g. triple_drink = 3). */
   heldItemCharges: number;
   /** Phase 2: item sealed in the 1.2s roulette roll (not usable yet). */
-  pendingItem: ItemId | null;
+  pendingItem: AnyItemId | null;
   /** Server timestamp (ms) when the current roulette roll completes. */
   itemRollEndsAt?: number;
   /** Phase 2 timers / status. */
@@ -111,6 +114,13 @@ export interface RacerState {
   crownScore: number;
   /** v1.4: ghost_soda phase-through timer. */
   ghostTimer: number;
+  /** Space colony mecha weapon status timers. */
+  empLockTimer: number;
+  transAmTimer: number;
+  ifieldTimer: number;
+  funnelTimer: number;
+  funnelCharges: number;
+  stealthTimer: number;
   drafting: boolean;
   lastConsumedItemSeq: number;
   /** Party award statistics. */
@@ -235,6 +245,12 @@ function createEmptyRacer(id: string): RacerState {
     megaTimer: 0,
     crownScore: 0,
     ghostTimer: 0,
+    empLockTimer: 0,
+    transAmTimer: 0,
+    ifieldTimer: 0,
+    funnelTimer: 0,
+    funnelCharges: 0,
+    stealthTimer: 0,
     drafting: false,
     lastConsumedItemSeq: 0,
     itemsUsed: 0,
@@ -332,6 +348,12 @@ export function stepRacer(
   state.mudSlowTimer = Math.max(0, state.mudSlowTimer - dt);
   state.megaTimer = Math.max(0, state.megaTimer - dt);
   state.ghostTimer = Math.max(0, state.ghostTimer - dt);
+  state.empLockTimer = Math.max(0, (state.empLockTimer ?? 0) - dt);
+  state.transAmTimer = Math.max(0, (state.transAmTimer ?? 0) - dt);
+  state.ifieldTimer = Math.max(0, (state.ifieldTimer ?? 0) - dt);
+  state.funnelTimer = Math.max(0, (state.funnelTimer ?? 0) - dt);
+  if (state.funnelTimer <= 0) state.funnelCharges = 0;
+  state.stealthTimer = Math.max(0, (state.stealthTimer ?? 0) - dt);
   state.hopCooldownTimer = Math.max(0, state.hopCooldownTimer - dt);
   state.hopBufferTimer = Math.max(0, state.hopBufferTimer - dt);
 
@@ -399,19 +421,22 @@ export function stepRacer(
   );
   const offroad = Math.abs(state.d) > sample.roadWidth / 2;
   const superSprint = state.superSprintTimer > 0;
+  const transAm = (state.transAmTimer ?? 0) > 0;
+  const phased = state.ghostTimer > 0 || (state.stealthTimer ?? 0) > 0;
+  const shielded = state.shieldTimer > 0 || (state.ifieldTimer ?? 0) > 0;
   const sprintActive =
-    boosting || superSprint || state.startBurstTimer > 0 || state.boostPadTimer > 0;
+    boosting || superSprint || transAm || state.startBurstTimer > 0 || state.boostPadTimer > 0;
   const bypassOffroad = sprintActive;
   const baseOffroadPenalty = 1 - OFFROAD_SPEED_MULT;
   const adjustedOffroadMult = 1 - baseOffroadPenalty * (1 - clamp(vStats.offroadResist, 0, 1));
-  const offroadMod = offroad && !bypassOffroad && state.ghostTimer <= 0 ? adjustedOffroadMult : 1;
+  const offroadMod = offroad && !bypassOffroad && !phased ? adjustedOffroadMult : 1;
   const surfaceSpeedMod =
-    surface && !state.airborne && !(bypassOffroad && surface.speedMult < 1) && !(state.shieldTimer > 0 && surface.speedMult < 1)
+    surface && !state.airborne && !(bypassOffroad && surface.speedMult < 1) && !(shielded && surface.speedMult < 1)
       ? surface.speedMult < 1
         ? 1 - (1 - surface.speedMult) * (1 - clamp(vStats.offroadResist, 0, 1) * 0.5)
         : surface.speedMult
       : 1;
-  const boostMod = sprintActive ? BOOST_SPEED_MULT : 1;
+  const boostMod = transAm ? TRANS_AM_SPEED_MULT : sprintActive ? BOOST_SPEED_MULT : 1;
   const turboMod = turboMutator ? TURBO_MUTATOR_SPEED_MULT : 1;
   const rubberBand = sanitizeFinite(options.rubberBand ?? 1, 1);
   const rawDraft = sanitizeFinite(options.draft ?? 1, 1);
@@ -419,8 +444,9 @@ export function stepRacer(
   const magnetActive = state.magnetTimer > 0 && state.magnetTargetId !== null;
   const magnetMod = magnetActive ? MAGNET_SPEED_MULT : 1;
   const coneMod = state.coneSlowTimer > 0 ? CONE_SPEED_MULT : 1;
+  const empMod = (state.empLockTimer ?? 0) > 0 && !transAm && !shielded ? EMP_SLOW_SPEED_MULT : 1;
   const mudMod =
-    state.mudSlowTimer > 0 && !bypassOffroad && state.shieldTimer <= 0 && state.megaTimer <= 0 && state.ghostTimer <= 0
+    state.mudSlowTimer > 0 && !bypassOffroad && !shielded && state.megaTimer <= 0 && !phased
       ? MUD_SLICK_SPEED_MULT
       : 1;
   const megaMod = state.megaTimer > 0 ? MEGA_BUMP_SPEED_MULT : 1;
@@ -440,6 +466,7 @@ export function stepRacer(
           draft *
           magnetMod *
           coneMod *
+          empMod *
           mudMod +
           (surface && !state.airborne && surface.pushSpeed ? surface.pushSpeed : 0),
       );
@@ -500,7 +527,7 @@ export function stepRacer(
       : STEER_RESPONSE) * gripMult;
   state.vd += (targetVd - state.vd) * Math.min(1, latResponse * dt);
   if (centering && gripMult >= 0.8 && Math.abs(state.vd) < 0.04) state.vd = 0;
-  if (!locked && state.shieldTimer <= 0) {
+  if (!locked && state.shieldTimer <= 0 && (state.ifieldTimer ?? 0) <= 0) {
     let windForce = 0;
     for (const trig of meta.triggers) {
       if (trig.type !== 'CROSSWIND_ZONE') continue;
@@ -711,6 +738,7 @@ export function resolveRacerCollisions(
   meta: TrackMeta,
   getStats?: (racerId: string) => Readonly<VehicleStats>,
   shouldSkipPair?: (a: RacerState, b: RacerState) => boolean,
+  onIfieldReflect?: (defender: RacerState, attacker: RacerState) => void,
 ): void {
   const count = racers.length;
   if (count < 2) return;
@@ -720,8 +748,10 @@ export function resolveRacerCollisions(
     for (let j = i + 1; j < count; j++) {
       const b = racers[j];
       if (shouldSkipPair?.(a, b)) continue;
-      // Energy-drink super sprint or ghost_soda ignores light racer collisions.
-      if (a.superSprintTimer > 0 || b.superSprintTimer > 0 || a.ghostTimer > 0 || b.ghostTimer > 0) continue;
+      // Super sprint, ghost_soda, or stealth_mirage ignores light racer collisions.
+      const aPhased = a.ghostTimer > 0 || (a.stealthTimer ?? 0) > 0;
+      const bPhased = b.ghostTimer > 0 || (b.stealthTimer ?? 0) > 0;
+      if (a.superSprintTimer > 0 || b.superSprintTimer > 0 || aPhased || bPhased) continue;
       // Racers on different laps (e.g. lapped traffic) do not collide.
       if (a.lap !== b.lap) continue;
       const ds = shortestSignedDeltaS(a.s, b.s, total);
@@ -730,16 +760,36 @@ export function resolveRacerCollisions(
       if (Math.abs(dd) >= COLLISION_DD) continue;
       const dh = b.h - a.h;
       if (Math.abs(dh) >= COLLISION_DH) continue;
-      const overlapFactor = 1 - Math.abs(dd) / COLLISION_DD;
-      const push = COLLISION_PUSH_VD * overlapFactor;
-      const aPushMult = getStats ? getStats(a.id).collisionPushMult : 1;
-      const bPushMult = getStats ? getStats(b.id).collisionPushMult : 1;
       // +1: b is to the right of a -> push a left, b right; ties break by index
       const sepSign = dd > 0 ? 1 : dd < 0 ? -1 : 1;
-      a.vd -= push * sepSign * aPushMult;
-      b.vd += push * sepSign * bPushMult;
+      const aIfield = (a.ifieldTimer ?? 0) > 0;
+      const bIfield = (b.ifieldTimer ?? 0) > 0;
+      const aTransAm = (a.transAmTimer ?? 0) > 0;
+      const bTransAm = (b.transAmTimer ?? 0) > 0;
+      if (aIfield && !bIfield) {
+        b.vd += IFIELD_REFLECT_VD * sepSign;
+        b.v = Math.max(0, b.v * 0.85);
+        onIfieldReflect?.(a, b);
+      } else if (bIfield && !aIfield) {
+        a.vd -= IFIELD_REFLECT_VD * sepSign;
+        a.v = Math.max(0, a.v * 0.85);
+        onIfieldReflect?.(b, a);
+      } else if (aTransAm && !bTransAm) {
+        b.vd += IFIELD_REFLECT_VD * 0.82 * sepSign;
+      } else if (bTransAm && !aTransAm) {
+        a.vd -= IFIELD_REFLECT_VD * 0.82 * sepSign;
+      } else {
+        const overlapFactor = 1 - Math.abs(dd) / COLLISION_DD;
+        const push = COLLISION_PUSH_VD * overlapFactor;
+        const aPushMult = getStats ? getStats(a.id).collisionPushMult : 1;
+        const bPushMult = getStats ? getStats(b.id).collisionPushMult : 1;
+        a.vd -= push * sepSign * aPushMult;
+        b.vd += push * sepSign * bPushMult;
+      }
       // Gentle positional depenetration prevents racers/AI from visibly phasing
       // through one another during dense pack starts.
+      const aPushMult = getStats ? getStats(a.id).collisionPushMult : 1;
+      const bPushMult = getStats ? getStats(b.id).collisionPushMult : 1;
       const sampA = sampleTrack(meta, a.s);
       const sampB = sampleTrack(meta, b.s);
       const halfRoadA = sampA.roadWidth * 0.5 + sampA.shoulderWidth;

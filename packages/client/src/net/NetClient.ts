@@ -101,6 +101,13 @@ export interface NetRenderRacer {
   megaTimer?: number;
   crownScore?: number;
   ghostTimer?: number;
+  heldItem?: string | null;
+  empLockTimer?: number;
+  transAmTimer?: number;
+  ifieldTimer?: number;
+  funnelTimer?: number;
+  funnelCharges?: number;
+  stealthTimer?: number;
 }
 
 export interface NetClientOptions {
@@ -270,6 +277,12 @@ export function racerStateFromSnapshot(snapshot: RacerSnapshot, meta: TrackMeta 
     megaTimer: finiteNumber(snapshot.megaTimer),
     crownScore: finiteNumber(snapshot.crownScore),
     ghostTimer: finiteNumber(snapshot.ghostTimer),
+    empLockTimer: finiteNumber(snapshot.empLockTimer),
+    transAmTimer: finiteNumber(snapshot.transAmTimer),
+    ifieldTimer: finiteNumber(snapshot.ifieldTimer),
+    funnelTimer: finiteNumber(snapshot.funnelTimer),
+    funnelCharges: finiteNumber(snapshot.funnelCharges),
+    stealthTimer: finiteNumber(snapshot.stealthTimer),
     drafting: snapshot.drafting === true,
     lastConsumedItemSeq: finiteNumber(snapshot.lastItemUseSeq),
     itemsUsed: 0,
@@ -1402,6 +1415,13 @@ export class NetClient {
           megaTimer: predicted.megaTimer,
           crownScore: predicted.crownScore,
           ghostTimer: predicted.ghostTimer,
+          heldItem: predicted.heldItem,
+          empLockTimer: predicted.empLockTimer,
+          transAmTimer: predicted.transAmTimer,
+          ifieldTimer: predicted.ifieldTimer,
+          funnelTimer: predicted.funnelTimer,
+          funnelCharges: predicted.funnelCharges,
+          stealthTimer: predicted.stealthTimer,
         });
         continue;
       }
@@ -1438,6 +1458,13 @@ export class NetClient {
         megaTimer: nearest.megaTimer ?? 0,
         crownScore: nearest.crownScore ?? 0,
         ghostTimer: nearest.ghostTimer ?? 0,
+        heldItem: nearest.heldItem ?? null,
+        empLockTimer: nearest.empLockTimer ?? 0,
+        transAmTimer: nearest.transAmTimer ?? 0,
+        ifieldTimer: nearest.ifieldTimer ?? 0,
+        funnelTimer: nearest.funnelTimer ?? 0,
+        funnelCharges: nearest.funnelCharges ?? 0,
+        stealthTimer: nearest.stealthTimer ?? 0,
       });
     }
 
