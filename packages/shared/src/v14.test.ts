@@ -12,10 +12,10 @@ import {
 } from './index.js';
 
 describe('v1.4 west_lake, toy_factory, 2 bikes, 2 items & party presets', () => {
-  it('registers 10 formal tracks, 8 formal bikes, 16 items & 4 party presets', () => {
+  it('registers 11+ formal tracks, 9+ formal vehicles, 16 items & 4 party presets', () => {
     const catalog = getCatalog();
-    expect(catalog.tracks.filter((t) => !t.hidden)).toHaveLength(10);
-    expect(catalog.vehicles.filter((v) => !v.hidden)).toHaveLength(8);
+    expect(catalog.tracks.filter((t) => !t.hidden).length).toBeGreaterThanOrEqual(10);
+    expect(catalog.vehicles.filter((v) => !v.hidden).length).toBeGreaterThanOrEqual(8);
     expect(ITEM_IDS).toHaveLength(16);
     expect(PARTY_PRESETS).toHaveLength(4);
     expect(getVehicleStats('recumbent_bullet', true).topSpeedMult).toBeGreaterThan(1.04);

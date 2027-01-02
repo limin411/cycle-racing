@@ -18,6 +18,7 @@ import shenzhenBayMetaJson from './tracks/shenzhen_bay.meta.json' with { type: '
 import waterParkMetaJson from './tracks/water_park.meta.json' with { type: 'json' };
 import westLakeMetaJson from './tracks/west_lake.meta.json' with { type: 'json' };
 import toyFactoryMetaJson from './tracks/toy_factory.meta.json' with { type: 'json' };
+import spaceColonyMetaJson from './tracks/space_colony.meta.json' with { type: 'json' };
 
 import type { TrackMeta } from '../track/spline.js';
 
@@ -74,6 +75,7 @@ const TRACK_METAS: Record<string, TrackMeta> = {
   water_park: waterParkMetaJson as unknown as TrackMeta,
   west_lake: westLakeMetaJson as unknown as TrackMeta,
   toy_factory: toyFactoryMetaJson as unknown as TrackMeta,
+  space_colony: spaceColonyMetaJson as unknown as TrackMeta,
 };
 
 /** List of track ids bundled with static metadata loaders. */

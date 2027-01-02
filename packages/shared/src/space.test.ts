@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  GUNDAM_VEHICLE_ID,
+  SPACE_TRACK_ID,
+  getCatalog,
+  getTrackFeatures,
+  getTrackMeta,
+  getVehicleStats,
+  isMechaVehicle,
+  resolveEffectiveVehicleId,
+} from './index.js';
+
+describe('space_colony orbital track & gundam_ms mobile suit', () => {
+  it('registers space_colony and gundam_ms in the catalog with valid metadata', () => {
+    const catalog = getCatalog();
+    const track = catalog.tracks.find((t) => t.id === SPACE_TRACK_ID);
+    const vehicle = catalog.vehicles.find((v) => v.id === GUNDAM_VEHICLE_ID);
+    expect(track).toMatchObject({
+      id: 'space_colony',
+      skyPreset: 'space_orbit',
+    });
+    expect(track?.hidden).not.toBe(true);
+    expect(vehicle).toMatchObject({
+      id: 'gundam_ms',
+    });
+    expect(vehicle?.hidden).not.toBe(true);
+    expect(getVehicleStats(GUNDAM_VEHICLE_ID, true).topSpeedMult).toBeGreaterThan(1.03);
+  });
+
+  it('deploys every racer as gundam_ms on space_colony while keeping bikes on other tracks', () => {
+    expect(isMechaVehicle(GUNDAM_VEHICLE_ID)).toBe(true);
+    expect(isMechaVehicle('road_bike')).toBe(false);
+    expect(resolveEffectiveVehicleId(SPACE_TRACK_ID, 'road_bike')).toBe(GUNDAM_VEHICLE_ID);
+    expect(resolveEffectiveVehicleId(SPACE_TRACK_ID, 'mountain_bike')).toBe(GUNDAM_VEHICLE_ID);
+    expect(resolveEffectiveVehicleId('sunny_seaside', 'road_bike')).toBe('road_bike');
+    expect(resolveEffectiveVehicleId('sunny_seaside', GUNDAM_VEHICLE_ID)).toBe(GUNDAM_VEHICLE_ID);
+  });
+
+  it('gives space_colony magnetic accelerators, cryo deck, barriers, pendulum & bounce pads', () => {
+    const meta = getTrackMeta(SPACE_TRACK_ID);
+    const features = getTrackFeatures(SPACE_TRACK_ID, meta);
+    expect(features.surfaces.some((s) => s.kind === 'conveyor_fwd')).toBe(true);
+    expect(features.surfaces.some((s) => s.kind === 'ice')).toBe(true);
+    expect(features.obstacles.some((o) => o.kind === 'barrier')).toBe(true);
+    expect(features.obstacles.some((o) => o.kind === 'pendulum')).toBe(true);
+    expect(features.bouncePads.length).toBeGreaterThanOrEqual(3);
+  });
+});

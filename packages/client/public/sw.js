@@ -1,6 +1,6 @@
 // Lightweight offline shell cache for Cycle Racing (enabled on HTTPS / localhost).
 // Strictly bypasses /api/* and /ws so live LAN games always use authoritative state.
-const CACHE_NAME = 'cycle-racing-v16';
+const CACHE_NAME = 'cycle-racing-v18';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {

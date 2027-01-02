@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 import type { AssetManager } from './AssetManager';
+import { hideMechaPlaceholderNodes } from './VehicleView';
 
 export interface PodiumRacerEntry {
   playerId: string;
@@ -162,6 +163,9 @@ export class PodiumShowcase {
     if (preset === 'neon_night') {
       this.rimLight.color.setHex(0xff5ac8);
       this.rimLight.intensity = 16;
+    } else if (preset === 'space_orbit') {
+      this.rimLight.color.setHex(0x38bdf8);
+      this.rimLight.intensity = 18;
     } else {
       this.rimLight.color.setHex(0x7dd3fc);
       this.rimLight.intensity = 10;
@@ -198,6 +202,7 @@ export class PodiumShowcase {
       const asset = this.assetManager.getVehicleTemplate(entry.vehicleId);
       this.clearSlotModel(slot);
       const clone = cloneSkeleton(asset.scene);
+      hideMechaPlaceholderNodes(clone, entry.vehicleId);
       clone.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {

@@ -91,6 +91,13 @@ export const VEHICLE_STATS: Record<string, VehicleStats> = {
     landingEnergyMult: 1.35,
     collisionPushMult: 0.90,
   },
+  gundam_ms: {
+    topSpeedMult: 1.04,
+    offroadResist: 0.48,
+    draftBonusMult: 1.26,
+    landingEnergyMult: 1.30,
+    collisionPushMult: 0.64,
+  },
   graybox_road: { ...NEUTRAL_VEHICLE_STATS },
 };
 
@@ -143,6 +150,12 @@ export const VEHICLE_STAT_BARS: Record<string, VehicleStatBars> = {
     air: 99,
     stability: 70,
   },
+  gundam_ms: {
+    speed: 96,
+    offroad: 86,
+    air: 96,
+    stability: 92,
+  },
   graybox_road: {
     speed: 70,
     offroad: 70,
@@ -150,6 +163,35 @@ export const VEHICLE_STAT_BARS: Record<string, VehicleStatBars> = {
     stability: 70,
   },
 };
+
+export const SPACE_TRACK_ID = 'space_colony';
+export const GUNDAM_VEHICLE_ID = 'gundam_ms';
+
+/** Placeholder bike node names tucked inside humanoid mecha rigs and hidden at runtime. */
+export const MECHA_HIDDEN_NODE_NAMES: readonly string[] = [
+  'Frame_Body',
+  'Wheel_Front',
+  'Wheel_Rear',
+  'Fork_Handlebar',
+  'Crankset',
+];
+
+export function isMechaVehicle(vehicleId: string | undefined | null): boolean {
+  return vehicleId === GUNDAM_VEHICLE_ID;
+}
+
+/**
+ * In the orbital space track, every racer deploys as a Gundam mobile suit
+ * instead of riding a bicycle, while preserving each player's saved bike choice
+ * when returning to terrestrial tracks.
+ */
+export function resolveEffectiveVehicleId(
+  trackId: string | undefined | null,
+  vehicleId: string,
+): string {
+  if (trackId === SPACE_TRACK_ID) return GUNDAM_VEHICLE_ID;
+  return vehicleId;
+}
 
 export function getVehicleStats(vehicleId: string, enabled: boolean): Readonly<VehicleStats> {
   if (!enabled) return NEUTRAL_VEHICLE_STATS;

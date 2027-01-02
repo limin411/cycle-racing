@@ -450,4 +450,6 @@ export const zhCN: MessageDict = {
   'preset.chaos_night': '互坑尖叫夜',
   'preset.pro_cup': '高手极限杯',
   'preset.tv_crown': '大屏抢冠夜',
+  'track.space_colony': '星际殖民地环道',
+  'vehicle.gundam_ms': '高达机动战士',
 };

@@ -450,4 +450,6 @@ export const zhTW: MessageDict = {
   'preset.chaos_night': '互坑尖叫夜',
   'preset.pro_cup': '高手極限盃',
   'preset.tv_crown': '大螢幕搶冠夜',
+  'track.space_colony': '星際殖民地環道',
+  'vehicle.gundam_ms': '鋼彈機動戰士',
 };

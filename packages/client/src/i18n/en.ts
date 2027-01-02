@@ -448,6 +448,8 @@ export const en = {
   'preset.chaos_night': 'Chaos Night',
   'preset.pro_cup': 'Pro Cup',
   'preset.tv_crown': 'TV Crown Brawl',
+  'track.space_colony': 'Orbital Colony Ring',
+  'vehicle.gundam_ms': 'Gundam Mobile Suit',
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -113,6 +113,7 @@ import {
   pointsForRank,
   quantizeGhostFrame,
   rankRacers,
+  resolveEffectiveVehicleId,
   resolveRacerCollisions,
   rollChaosItem,
   rollItem,
@@ -1760,7 +1761,7 @@ export class RoomManager {
           : undefined;
 
       const vehicleStats = getVehicleStats(
-        record?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
+        resolveEffectiveVehicleId(this.activeTrackId, record?.player.vehicleId ?? DEFAULT_VEHICLE_ID),
         this.config.vehicleStatsEnabled,
       );
       const trackFeatures = this.featuresForActiveTrack();
@@ -1889,7 +1890,7 @@ export class RoomManager {
       (racerId) => {
         const rec = this.recordForPlayer(racerId);
         return getVehicleStats(
-          rec?.player.vehicleId ?? DEFAULT_VEHICLE_ID,
+          resolveEffectiveVehicleId(this.activeTrackId, rec?.player.vehicleId ?? DEFAULT_VEHICLE_ID),
           this.config.vehicleStatsEnabled,
         );
       },

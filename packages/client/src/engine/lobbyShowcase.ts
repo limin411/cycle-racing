@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 import type { AssetManager } from './AssetManager';
+import { hideMechaPlaceholderNodes } from './VehicleView';
 
 export interface ShowcaseOptions {
   active: boolean;
@@ -99,6 +100,12 @@ export class LobbyShowcase {
       this.ringMat.emissiveIntensity = 3.0;
       this.rimLight.color.setHex(0xff5ac8);
       this.rimLight.intensity = 10;
+    } else if (preset === 'space_orbit') {
+      this.ringMat.color.setHex(0x38e8ff);
+      this.ringMat.emissive.setHex(0x0ea5e9);
+      this.ringMat.emissiveIntensity = 3.2;
+      this.rimLight.color.setHex(0x7dd3fc);
+      this.rimLight.intensity = 14;
     } else {
       this.ringMat.color.setHex(0xfde047);
       this.ringMat.emissive.setHex(0xfacc15);
@@ -142,6 +149,7 @@ export class LobbyShowcase {
       const asset = this.assetManager.getVehicleTemplate(vehicleId);
       this.clearModel();
       const clone = cloneSkeleton(asset.scene);
+      hideMechaPlaceholderNodes(clone, vehicleId);
       clone.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {

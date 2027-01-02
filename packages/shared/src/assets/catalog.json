@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-02T05:12:57.242Z",
+  "generatedAt": "2027-01-02T06:39:40.889Z",
   "vehicles": [
     {
       "id": "aero_vintage",
@@ -44,6 +44,13 @@
       "manifestUrl": "/assets/vehicles/graybox_road/manifest.json",
       "triangles": 860,
       "hidden": true
+    },
+    {
+      "id": "gundam_ms",
+      "displayName": "高达机动战士",
+      "modelUrl": "/assets/vehicles/gundam_ms/vehicle.glb",
+      "manifestUrl": "/assets/vehicles/gundam_ms/manifest.json",
+      "triangles": 15908
     },
     {
       "id": "mountain_bike",
@@ -131,6 +138,15 @@
       "totalLength": 1120.0306,
       "defaultLaps": 2,
       "skyPreset": "snow_dusk"
+    },
+    {
+      "id": "space_colony",
+      "displayName": "星际殖民地环道",
+      "modelUrl": "/assets/tracks/space_colony/track.glb",
+      "metaUrl": "/assets/tracks/space_colony/meta.json",
+      "totalLength": 1120.0326,
+      "defaultLaps": 2,
+      "skyPreset": "space_orbit"
     },
     {
       "id": "sunny_seaside",

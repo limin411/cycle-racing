@@ -13,6 +13,7 @@ import {
   ITEM_ROLL_DURATION_MS,
   getLobbyStartReadiness,
   isEmoteId,
+  resolveEffectiveVehicleId,
 } from '@cycle-racing/shared';
 import type { EmoteId, EventConfig, GhostReplay, PlayerRole, Posture, RoomConfig, RoomPhase, RoomState, TeamId } from '@cycle-racing/shared';
 
@@ -226,9 +227,13 @@ async function main(): Promise<void> {
     hatId: (catalog.props.hats.find((hat) => hat.id === 'hat_crown')?.id ?? catalog.props.hats[0]?.id ?? null) as string | null,
   };
   const syncShowcase = (): void => {
+    const activeTrack =
+      phase === 'lobby'
+        ? net.room?.config.trackId || trackScene.getTrackId()
+        : net.room?.activeTrackId || trackScene.getTrackId();
     trackScene.setLobbyShowcase({
       active: !isTvMode && phase === 'lobby',
-      vehicleId: showcaseState.vehicleId,
+      vehicleId: resolveEffectiveVehicleId(activeTrack, showcaseState.vehicleId),
       color: showcaseState.color,
       hatId: showcaseState.hatId,
     });
@@ -336,10 +341,14 @@ async function main(): Promise<void> {
       }
     }
     const activeTrackId = trackScene.getTrackId();
-    const activeVehicleIds = new Set<string>([showcaseState.vehicleId]);
+    const activeVehicleIds = new Set<string>([
+      resolveEffectiveVehicleId(activeTrackId, showcaseState.vehicleId),
+    ]);
     if (net.room) {
       for (const p of net.room.players) {
-        if (p.role === 'racer' && p.vehicleId) activeVehicleIds.add(p.vehicleId);
+        if (p.role === 'racer' && p.vehicleId) {
+          activeVehicleIds.add(resolveEffectiveVehicleId(activeTrackId, p.vehicleId));
+        }
       }
     }
     await Promise.allSettled([...activeVehicleIds].map((id) => assetManager.loadVehicle(id)));
@@ -528,10 +537,15 @@ async function main(): Promise<void> {
 
   const preloadVehicles = (room: RoomState | null): void => {
     if (!room) return;
+    const trackId =
+      room.phase === 'lobby' || room.phase === 'countdown'
+        ? room.config.trackId
+        : room.activeTrackId || room.config.trackId;
     for (const player of room.players) {
       if (player.role !== 'racer') continue;
-      if (assetManager.hasVehicle(player.vehicleId)) continue;
-      void assetManager.loadVehicle(player.vehicleId).catch(() => undefined);
+      const effectiveId = resolveEffectiveVehicleId(trackId, player.vehicleId);
+      if (assetManager.hasVehicle(effectiveId)) continue;
+      void assetManager.loadVehicle(effectiveId).catch(() => undefined);
     }
   };
 
@@ -886,7 +900,10 @@ async function main(): Promise<void> {
       .map((row) => ({
         playerId: row.playerId,
         name: row.name,
-        vehicleId: row.vehicleId || defaultVehicleId,
+        vehicleId: resolveEffectiveVehicleId(
+          trackScene.getTrackId(),
+          row.vehicleId || defaultVehicleId,
+        ),
         color: row.color || '#E63946',
         hatId: row.hatId || null,
         rank: row.rank,

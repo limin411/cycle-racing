@@ -13,7 +13,8 @@ export type SkyPresetKey =
   | 'sky_candy'
   | 'water_sunny'
   | 'west_lake_day'
-  | 'toy_workshop';
+  | 'toy_workshop'
+  | 'space_orbit';
 
 export interface SkyPresetConfig {
   key: SkyPresetKey;
@@ -342,6 +343,34 @@ export const SKY_PRESETS: Record<SkyPresetKey, SkyPresetConfig> = {
     bloomStrength: 0.16,
     bloomRadius: 0.34,
     bloomThreshold: 1.24,
+  },
+  space_orbit: {
+    key: 'space_orbit',
+    skyTop: 0x01030b,
+    skyMid: 0x04091d,
+    skyHorizon: 0x0d1f48,
+    skyBottom: 0x020612,
+    skyOffset: 10,
+    skyExponent: 0.85,
+    sunColor: 0xe6f4ff,
+    sunGlow: 42,
+    sunDirection: [0.58, 0.52, 0.63],
+    starIntensity: 1.0,
+    clearColor: 0x020512,
+    fogColor: 0x06112b,
+    fogDensity: 0.00024,
+    hemiSky: 0x93c5fd,
+    hemiGround: 0x1e293b,
+    hemiIntensity: 0.56,
+    dirColor: 0xf8fbff,
+    dirIntensity: 2.35,
+    fillColor: 0x38bdf8,
+    fillIntensity: 0.65,
+    exposure: 0.94,
+    envIntensity: 0.58,
+    bloomStrength: 0.14,
+    bloomRadius: 0.28,
+    bloomThreshold: 1.48,
   },
 };
 

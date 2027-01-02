@@ -20,6 +20,7 @@ import {
   getTrackFeatures,
   interpolateGhostFrame,
   lerp,
+  resolveEffectiveVehicleId,
   sampleTrack,
   shortestSignedDeltaS,
   transformTrackMetaForVariant,
@@ -189,13 +190,36 @@ void main() {
   vec3 toSun = normalize(sunDirection);
   float sunAmt = pow(max(dot(dir, toSun), 0.0), sunGlow);
   sky += sunColor * sunAmt * 0.9;
-  if (starIntensity > 0.001 && h > 0.03) {
-    vec2 grid = vec2(atan(dir.z, dir.x) * 220.0, asin(clamp(h, -1.0, 1.0)) * 220.0);
-    vec2 cell = floor(grid);
-    vec2 local = fract(grid) - 0.5;
-    float star = skyHash(cell);
-    float sparkle = step(0.996, star) * smoothstep(0.16, 0.0, length(local));
-    sky += vec3(0.78, 0.88, 1.0) * sparkle * starIntensity * smoothstep(0.04, 0.32, h);
+  if (starIntensity > 0.001 && (h > 0.03 || starIntensity > 0.92)) {
+    float spaceBoost = step(0.92, starIntensity);
+    // Subtle Milky Way cyan/violet nebula ribbon for deep orbital space skies
+    if (spaceBoost > 0.5) {
+      vec3 nd = normalize(vSkyDirection);
+      float band = exp(-pow((nd.y * 0.85 + nd.x * 0.38 - nd.z * 0.25) * 3.2, 2.0));
+      float wisps = 0.5 + 0.5 * sin(nd.x * 7.5 + sin(nd.z * 5.2) * 1.6) * cos(nd.y * 9.0 - nd.z * 4.1);
+      sky += mix(vec3(0.04, 0.14, 0.34), vec3(0.18, 0.06, 0.32), wisps) * band * 0.55;
+      // Wrap stars across the entire celestial sphere (including below horizon!)
+      vec2 sg1 = vec2(atan(nd.z, nd.x) * 210.0, asin(clamp(nd.y, -1.0, 1.0)) * 210.0);
+      vec2 c1 = floor(sg1);
+      vec2 l1 = fract(sg1) - 0.5;
+      float st1 = skyHash(c1);
+      float sp1 = step(0.992, st1) * smoothstep(0.14, 0.0, length(l1));
+      vec3 starCol = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.92, 0.72), fract(st1 * 37.3));
+      sky += starCol * sp1 * 1.15;
+      vec2 sg2 = vec2(atan(nd.z, nd.x) * 115.0 + 13.7, asin(clamp(nd.y, -1.0, 1.0)) * 115.0 + 7.1);
+      vec2 c2 = floor(sg2);
+      vec2 l2 = fract(sg2) - 0.5;
+      float st2 = skyHash(c2);
+      float sp2 = step(0.9965, st2) * smoothstep(0.13, 0.0, length(l2));
+      sky += mix(vec3(0.62, 0.85, 1.0), vec3(1.0, 0.82, 0.58), fract(st2 * 19.1)) * sp2 * 1.55;
+    } else {
+      vec2 grid = vec2(atan(dir.z, dir.x) * 220.0, asin(clamp(h, -1.0, 1.0)) * 220.0);
+      vec2 cell = floor(grid);
+      vec2 local = fract(grid) - 0.5;
+      float star = skyHash(cell);
+      float sparkle = step(0.996, star) * smoothstep(0.16, 0.0, length(local));
+      sky += vec3(0.78, 0.88, 1.0) * sparkle * starIntensity * smoothstep(0.04, 0.32, h);
+    }
   }
   gl_FragColor = vec4(sky, 1.0);
   if (uLinearOutput < 0.5) {
@@ -1436,23 +1460,28 @@ export class TrackScene {
     if (this.disposed) return;
     const seen = new Set<string>();
     for (const racer of racers) {
-      seen.add(racer.id);
-      this.racerTargets.set(racer.id, racer);
-      const existing = this.views.get(racer.id);
+      const effectiveVehicleId = resolveEffectiveVehicleId(this.trackId, racer.vehicleId);
+      const effectiveRacer =
+        effectiveVehicleId === racer.vehicleId
+          ? racer
+          : { ...racer, vehicleId: effectiveVehicleId };
+      seen.add(effectiveRacer.id);
+      this.racerTargets.set(effectiveRacer.id, effectiveRacer);
+      const existing = this.views.get(effectiveRacer.id);
       if (existing) {
-        if (this.viewVehicleIds.get(racer.id) !== racer.vehicleId) {
+        if (this.viewVehicleIds.get(effectiveRacer.id) !== effectiveRacer.vehicleId) {
           existing.dispose();
-          this.views.delete(racer.id);
-          this.visualStates.delete(racer.id);
-          this.viewVehicleIds.delete(racer.id);
-          this.attachedHats.delete(racer.id);
-        } else if (this.viewColors.get(racer.id) !== racer.color) {
-          existing.setTeamColor(racer.color);
-          this.viewColors.set(racer.id, racer.color);
+          this.views.delete(effectiveRacer.id);
+          this.visualStates.delete(effectiveRacer.id);
+          this.viewVehicleIds.delete(effectiveRacer.id);
+          this.attachedHats.delete(effectiveRacer.id);
+        } else if (this.viewColors.get(effectiveRacer.id) !== effectiveRacer.color) {
+          existing.setTeamColor(effectiveRacer.color);
+          this.viewColors.set(effectiveRacer.id, effectiveRacer.color);
         }
       }
-      this.ensureVehicleView(racer);
-      this.ensureHat(racer.id, racer.hatId ?? null);
+      this.ensureVehicleView(effectiveRacer);
+      this.ensureHat(effectiveRacer.id, effectiveRacer.hatId ?? null);
     }
     for (const id of [...this.racerTargets.keys()]) {
       if (seen.has(id)) continue;
@@ -2519,6 +2548,12 @@ export class TrackScene {
         // Frame rider sharply in the open left viewport clear of the right-hand card!
         this._showcaseCamPos.set(sx + 0.85, sy + 0.95, sz + 3.55);
         this._showcaseLook.set(sx + 0.82, sy + 0.68, sz);
+      }
+      if (this.skyPreset === 'space_orbit') {
+        // Pull back gently so the taller Gundam mobile suit fits head V-fin to feet!
+        this._showcaseCamPos.z += 1.45;
+        this._showcaseCamPos.y += 0.35;
+        this._showcaseLook.y += 0.25;
       }
       this.camera.position.lerp(this._showcaseCamPos, 1 - Math.exp(-6 * dt));
       this.camera.up.set(0, 1, 0);

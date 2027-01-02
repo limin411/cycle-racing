@@ -23,6 +23,7 @@ import {
   getTrackFeatures,
   getTrackMeta,
   getVehicleStats,
+  resolveEffectiveVehicleId,
   shortestSignedDeltaS,
   stepRacer,
   transformTrackMetaForVariant,
@@ -1222,7 +1223,10 @@ export class NetClient {
       meta,
       this._room?.config.rubberBand === true,
       this.getRaceElapsedMs(),
-      localPlayer?.vehicleId ?? SHARED_DEFAULT_VEHICLE_ID,
+      resolveEffectiveVehicleId(
+        trackId,
+        localPlayer?.vehicleId ?? SHARED_DEFAULT_VEHICLE_ID,
+      ),
       this._room?.config.vehicleStatsEnabled === true,
       features,
       this._room?.config.mutators ?? [],
@@ -1342,7 +1346,10 @@ export class NetClient {
       const b = newer.racers.get(id) ?? older.racers.get(id) ?? latestRacer;
 
       const player = this._room?.players.find((entry) => entry && entry.id === id);
-      const vehicleId = player?.vehicleId || DEFAULT_VEHICLE_ID;
+      const vehicleId = resolveEffectiveVehicleId(
+        this._room?.activeTrackId || this._room?.config.trackId,
+        player?.vehicleId || DEFAULT_VEHICLE_ID,
+      );
       const color = player?.color || DEFAULT_COLOR;
       const hatId = player?.hatId ?? null;
 

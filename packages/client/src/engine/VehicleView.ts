@@ -8,8 +8,10 @@ import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 import {
+  MECHA_HIDDEN_NODE_NAMES,
   clamp,
   computeVehicleTransform,
+  isMechaVehicle,
   lerp,
   shortestSignedDeltaS,
   wheelSpinDelta,
@@ -18,6 +20,17 @@ import {
   type VehicleTransform,
   type VehicleTransformInput,
 } from '@cycle-racing/shared';
+
+/** Hide the hidden interior hover-core dummy nodes inside humanoid mecha rigs. */
+export function hideMechaPlaceholderNodes(root: THREE.Object3D, vehicleId: string): void {
+  if (!isMechaVehicle(vehicleId)) return;
+  const hidden = new Set(MECHA_HIDDEN_NODE_NAMES);
+  root.traverse((obj) => {
+    if (hidden.has(obj.name)) {
+      obj.visible = false;
+    }
+  });
+}
 
 import type { AssetManager, VehicleAsset } from './AssetManager';
 import type { QualityTier } from './TrackScene';
@@ -101,6 +114,8 @@ export class VehicleView {
   private readonly boostCone: THREE.Mesh;
   private readonly boostConeGeometry: THREE.ConeGeometry;
   private readonly boostConeMaterial: THREE.MeshBasicMaterial;
+  private readonly mechaPlumes: THREE.Mesh[] = [];
+  private readonly isMecha: boolean;
   private shieldPhase = 0;
   private boostPhase = 0;
   private prevH = 0;
@@ -131,6 +146,8 @@ export class VehicleView {
     this.root.name = `Vehicle_${this.asset.id}`;
     this.model = cloneSkeleton(this.asset.scene);
     this.model.name = `VehicleModel_${this.asset.id}`;
+    this.isMecha = isMechaVehicle(this.asset.id);
+    hideMechaPlaceholderNodes(this.model, this.asset.id);
     this.root.add(this.model);
 
     const names = this.asset.manifest.nodes;
@@ -160,13 +177,19 @@ export class VehicleView {
       side: THREE.DoubleSide,
     });
     this.shieldMesh = new THREE.Mesh(this.shieldGeometry, this.shieldMaterial);
-    this.shieldMesh.position.set(0, 0.85, 0);
-    this.shieldMesh.scale.set(0.95, 1.25, 1.45);
+    this.shieldMesh.position.set(0, this.isMecha ? 1.05 : 0.85, 0);
+    this.shieldMesh.scale.set(0.95, this.isMecha ? 1.38 : 1.25, this.isMecha ? 1.08 : 1.45);
     this.shieldMesh.visible = false;
     this.shieldMesh.renderOrder = 4;
     this.root.add(this.shieldMesh);
 
-    this.boostConeGeometry = new THREE.ConeGeometry(0.18, 0.95, 10, 1, true);
+    this.boostConeGeometry = new THREE.ConeGeometry(
+      this.isMecha ? 0.11 : 0.18,
+      this.isMecha ? 0.82 : 0.95,
+      10,
+      1,
+      true,
+    );
     this.boostConeGeometry.rotateX(-Math.PI / 2);
     this.boostConeMaterial = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
@@ -181,7 +204,19 @@ export class VehicleView {
     this.boostCone.position.set(0, 0.42, -0.95);
     this.boostCone.visible = false;
     this.boostCone.renderOrder = 3;
-    if (this.mountFxBoost) {
+    if (this.isMecha) {
+      // Twin plasma vernier exhaust plumes behind the Gundam backpack nozzles!
+      for (const sx of [-0.105, 0.105]) {
+        const plume = new THREE.Mesh(this.boostConeGeometry, this.boostConeMaterial);
+        plume.name = sx < 0 ? 'GundamThruster_R' : 'GundamThruster_L';
+        plume.position.set(sx, 1.24, -0.52);
+        plume.rotation.x = 0.22;
+        plume.renderOrder = 3;
+        plume.visible = true;
+        this.root.add(plume);
+        this.mechaPlumes.push(plume);
+      }
+    } else if (this.mountFxBoost) {
       this.boostCone.position.set(0, 0, -0.45);
       this.mountFxBoost.add(this.boostCone);
     } else {
@@ -466,20 +501,21 @@ export class VehicleView {
       transform.quaternion[3],
     );
 
-    // Fork steering (local Y in Three.js after Blender Z-up export).
-    if (this.forkHandlebar) {
+    // Fork steering & wheel roll (skipped on humanoid Gundam mecha rigs).
+    if (!this.isMecha && this.forkHandlebar) {
       this.forkHandlebar.rotation.y = transform.forkYaw;
     }
 
-    // Wheel roll around local +X proportional to arc-length delta.
     if (this.prevS === null) this.prevS = state.s;
     const deltaS = shortestSignedDeltaS(this.prevS, state.s, this.meta.totalLength);
     this.prevS = state.s;
-    if (this.wheelFront) {
-      this.wheelFront.rotation.x += wheelSpinDelta(deltaS, this.wheelRadiusFront);
-    }
-    if (this.wheelRear) {
-      this.wheelRear.rotation.x += wheelSpinDelta(deltaS, this.wheelRadiusRear);
+    if (!this.isMecha) {
+      if (this.wheelFront) {
+        this.wheelFront.rotation.x += wheelSpinDelta(deltaS, this.wheelRadiusFront);
+      }
+      if (this.wheelRear) {
+        this.wheelRear.rotation.x += wheelSpinDelta(deltaS, this.wheelRadiusRear);
+      }
     }
 
     // Posture handling (explicit posture wins; otherwise derive a sensible default).
@@ -517,7 +553,9 @@ export class VehicleView {
     if (shieldActive) {
       this.shieldPhase += safeDt;
       const pulse = 1 + Math.sin(this.shieldPhase * 8) * 0.04;
-      this.shieldMesh.scale.set(0.95 * pulse, 1.25 * pulse, 1.45 * pulse);
+      const sy = this.isMecha ? 1.38 : 1.25;
+      const sz = this.isMecha ? 1.08 : 1.45;
+      this.shieldMesh.scale.set(0.95 * pulse, sy * pulse, sz * pulse);
       this.shieldMaterial.opacity = 0.18 + Math.sin(this.shieldPhase * 6) * 0.05;
     }
 
@@ -551,18 +589,36 @@ export class VehicleView {
       }
     });
 
-    // Boost exhaust/slipstream glow cone (zero draw calls when cruising).
+    // Boost exhaust/slipstream glow cone (dual always-on vernier jets for Gundam!).
     const boostActive =
       state.boosting === true ||
       (state.boostPadTimer ?? 0) > 0 ||
       (state.superSprintTimer ?? 0) > 0;
-    this.boostCone.visible = boostActive;
-    if (boostActive) {
+    if (this.isMecha) {
       this.boostPhase += safeDt;
-      const flicker = 0.85 + Math.sin(this.boostPhase * 46) * 0.18;
-      this.boostCone.scale.set(0.95 + (flicker - 1) * 0.5, 0.95 + (flicker - 1) * 0.5, flicker * 1.2);
-      this.boostConeMaterial.color.setHex((state.superSprintTimer ?? 0) > 0 ? 0xfacc15 : 0x38bdf8);
-      this.boostConeMaterial.opacity = 0.46 + Math.sin(this.boostPhase * 34) * 0.12;
+      const flicker = 0.88 + Math.sin(this.boostPhase * 48) * 0.16;
+      const lenScale = boostActive ? flicker * 1.48 : 0.42 * flicker;
+      const radScale = boostActive ? 1.15 : 0.68;
+      this.boostConeMaterial.color.setHex(
+        (state.superSprintTimer ?? 0) > 0 ? 0xfacc15 : boostActive ? 0x38e8ff : 0x38bdf8,
+      );
+      this.boostConeMaterial.opacity = boostActive
+        ? 0.62 + Math.sin(this.boostPhase * 34) * 0.14
+        : 0.34 + Math.sin(this.boostPhase * 28) * 0.06;
+      for (const plume of this.mechaPlumes) {
+        plume.visible = true;
+        plume.scale.set(radScale, radScale, lenScale);
+      }
+      this.boostCone.visible = false;
+    } else {
+      this.boostCone.visible = boostActive;
+      if (boostActive) {
+        this.boostPhase += safeDt;
+        const flicker = 0.85 + Math.sin(this.boostPhase * 46) * 0.18;
+        this.boostCone.scale.set(0.95 + (flicker - 1) * 0.5, 0.95 + (flicker - 1) * 0.5, flicker * 1.2);
+        this.boostConeMaterial.color.setHex((state.superSprintTimer ?? 0) > 0 ? 0xfacc15 : 0x38bdf8);
+        this.boostConeMaterial.opacity = 0.46 + Math.sin(this.boostPhase * 34) * 0.12;
+      }
     }
 
     // Subtle jump-landing squash & stretch spring on the vehicle model.
@@ -584,9 +640,8 @@ export class VehicleView {
 
     this.mixer.update(safeDt);
 
-    // Crankset follows the pedalling clip (one turn per loop) so the feet stay on
-    // the pedals; clips without pedalling ease the crank to the neutral angle.
-    if (this.crankset) {
+    // Crankset follows the pedalling clip (skipped on humanoid Gundam mecha rigs).
+    if (!this.isMecha && this.crankset) {
       if (PEDALING_CLIPS.has(clipName)) {
         const clipDuration = this.clipDurations.get(clipName) ?? 1;
         this.crankAngle = crankAngleForClipTime(this.currentAction?.time ?? 0, clipDuration);
@@ -628,6 +683,8 @@ export class VehicleView {
     this.blobTexture.dispose();
     this.shieldGeometry.dispose();
     this.shieldMaterial.dispose();
+    for (const plume of this.mechaPlumes) plume.removeFromParent();
+    this.mechaPlumes.length = 0;
     this.boostCone.removeFromParent();
     this.boostConeGeometry.dispose();
     this.boostConeMaterial.dispose();

@@ -212,6 +212,23 @@ const BUILTIN_TRACK_FEATURES: Record<string, TrackFeatures> = {
       { id: 'tf_bounce_2', s: 750, d: 0.0, length: 3.2, width: 3.0, launchVy: 9.4, speedBoostMult: 1.22 },
     ],
   },
+  space_colony: {
+    surfaces: [
+      { id: 'sc_mag_1', kind: 'conveyor_fwd', s: 175, d: -2.6, length: 62, width: 3.2, gripMult: 0.96, speedMult: 1.1, pushSpeed: 4.5 },
+      { id: 'sc_cryo_1', kind: 'ice', s: 470, d: 0.0, length: 78, width: 7.4, gripMult: 0.36, speedMult: 1.06 },
+      { id: 'sc_mag_2', kind: 'conveyor_fwd', s: 840, d: 2.6, length: 64, width: 3.2, gripMult: 0.96, speedMult: 1.1, pushSpeed: 4.5 },
+    ],
+    obstacles: [
+      { id: 'sc_bar_1', kind: 'barrier', s: 310, d: 0.0, width: 4.0, height: 1.1, periodSec: 3.3, phase: 0.0, ampD: 0, hoppable: true },
+      { id: 'sc_pend_1', kind: 'pendulum', s: 640, d: 0.0, width: 1.9, height: 2.2, periodSec: 2.9, phase: 0.8, ampD: 3.3, hoppable: false },
+      { id: 'sc_bar_2', kind: 'barrier', s: 960, d: 0.0, width: 4.0, height: 1.1, periodSec: 3.1, phase: 1.5, ampD: 0, hoppable: true },
+    ],
+    bouncePads: [
+      { id: 'sc_bounce_1', s: 255, d: 0.0, length: 3.2, width: 3.0, launchVy: 10.2, speedBoostMult: 1.24 },
+      { id: 'sc_bounce_2', s: 560, d: 1.6, length: 3.2, width: 3.0, launchVy: 10.2, speedBoostMult: 1.24 },
+      { id: 'sc_bounce_3', s: 760, d: -1.6, length: 3.2, width: 3.0, launchVy: 10.2, speedBoostMult: 1.24 },
+    ],
+  },
 };
 
 function transformZoneForVariant<T extends { s: number; d: number }>(

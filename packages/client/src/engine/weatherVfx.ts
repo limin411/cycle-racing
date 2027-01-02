@@ -12,7 +12,8 @@ export class WeatherVfx {
   private rainPositions: Float32Array | null = null;
   private rainVelocities: Float32Array | null = null;
   private motes: THREE.Points | null = null;
-  private mode: 'rain' | 'sunny' | 'snow' | 'leaves' | 'sand' | 'candy' | 'none' = 'none';
+  private moteTexture: THREE.CanvasTexture | null = null;
+  private mode: 'rain' | 'sunny' | 'snow' | 'leaves' | 'sand' | 'candy' | 'stars' | 'none' = 'none';
 
   constructor() {
     this.group = new THREE.Group();
@@ -21,7 +22,7 @@ export class WeatherVfx {
   }
 
   setPreset(preset: string, enabled: boolean): void {
-    const next: 'rain' | 'sunny' | 'snow' | 'leaves' | 'sand' | 'candy' | 'none' = !enabled
+    const next: 'rain' | 'sunny' | 'snow' | 'leaves' | 'sand' | 'candy' | 'stars' | 'none' = !enabled
       ? 'none'
       : preset === 'neon_night'
         ? 'rain'
@@ -33,7 +34,9 @@ export class WeatherVfx {
               ? 'sand'
               : preset === 'sky_candy'
                 ? 'candy'
-                : 'sunny';
+                : preset === 'space_orbit'
+                  ? 'stars'
+                  : 'sunny';
     if (next === this.mode) return;
     this.mode = next;
     if (this.rainLines) this.rainLines.visible = next === 'rain';
@@ -48,10 +51,11 @@ export class WeatherVfx {
           leaves: 0x9be564,
           sand: 0xffd08a,
           candy: 0xff9ad5,
+          stars: 0xbae6fd,
         };
         mat.color.setHex(colorMap[next]);
-        mat.size = next === 'snow' ? 0.22 : next === 'leaves' ? 0.24 : 0.16;
-        mat.opacity = next === 'snow' ? 0.85 : 0.62;
+        mat.size = next === 'snow' ? 0.22 : next === 'leaves' ? 0.24 : next === 'stars' ? 0.19 : 0.16;
+        mat.opacity = next === 'snow' || next === 'stars' ? 0.85 : 0.62;
       }
     }
     if (next === 'rain' && !this.rainLines) this.buildRain();
@@ -103,8 +107,24 @@ export class WeatherVfx {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    if (!this.moteTexture && typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        g.addColorStop(0, 'rgba(255,255,255,1)');
+        g.addColorStop(0.38, 'rgba(255,255,255,0.72)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+      }
+      this.moteTexture = new THREE.CanvasTexture(c);
+    }
     const mat = new THREE.PointsMaterial({
       color: 0xfff8d6,
+      map: this.moteTexture,
       size: 0.14,
       transparent: true,
       opacity: 0.52,
@@ -168,6 +188,10 @@ export class WeatherVfx {
       this.motes.geometry.dispose();
       (this.motes.material as THREE.Material).dispose();
       this.motes = null;
+    }
+    if (this.moteTexture) {
+      this.moteTexture.dispose();
+      this.moteTexture = null;
     }
   }
 }

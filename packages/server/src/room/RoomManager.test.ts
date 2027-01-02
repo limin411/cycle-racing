@@ -361,9 +361,12 @@ describe('RoomManager lobby & round lifecycle', () => {
     expect(racers).toHaveLength(4);
     const ai = racers.filter((racer) => racer.isAi);
     expect(ai).toHaveLength(3);
+    const formalVehicleIds = getCatalog()
+      .vehicles.filter((v) => v.hidden !== true)
+      .map((v) => v.id);
     expect(
       ai.every((racer) =>
-        ['road_bike', 'mountain_bike', 'bmx_trick', 'cruiser_fat', 'aero_vintage'].includes(
+        formalVehicleIds.includes(
           h.room.getRoomState().players.find((p) => p.id === racer.id)?.vehicleId ?? '',
         ),
       ),

@@ -70,6 +70,7 @@ describe('sky/lighting presets', () => {
       'shenzhen_day',
       'sky_candy',
       'snow_dusk',
+      'space_orbit',
       'sunny_day',
       'toy_workshop',
       'water_sunny',

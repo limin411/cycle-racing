@@ -37,11 +37,12 @@ const FORMAL_TRACKS = [
   'water_park',
   'west_lake',
   'toy_factory',
+  'space_colony',
 ];
 const RAY_HEIGHTS = [0.35, 0.75, 1.35, 2.0];
 const SKIP_LATERAL_MAT_PARTS = ['Road', 'Water', 'BoostPad', 'CityGround', 'Ground_'];
 const SKIP_PROPS = new Set(['cloud', 'sailboat', 'car']);
-const RAMP_MAT_PARTS = ['Ramp', 'LineWhite', 'Steel_V03', 'Steel_Neon', 'Steel_White'];
+const RAMP_MAT_PARTS = ['Ramp', 'LineWhite', 'Steel_V03', 'Steel_Neon', 'Steel_White', 'Steel_Space'];
 
 function rayTri(orig, dir, a, b, c, eps = 1e-6) {
   const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
