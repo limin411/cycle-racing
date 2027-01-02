@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { getCatalog } from '@cycle-racing/shared';
+import { getCatalog, isMechaVehicle, MECHA_HIDDEN_NODE_NAMES } from '@cycle-racing/shared';
 import { AssetManager } from './AssetManager';
 import { createOptimalRenderer, resolvePreferredBackend, type RendererBackendKind } from './renderer/createRenderer';
 import { PostFxPipeline } from './postfx/PostFxPipeline';
@@ -531,11 +531,19 @@ export class V2GameEngine {
           this.csm?.setupMaterial(Array.isArray(m.material) ? m.material[0] : m.material);
         }
       });
+      // Humanoid mecha rigs carry hidden bike placeholder nodes; never render or spin them.
+      if (isMechaVehicle(vehicleId)) {
+        const hidden = new Set(MECHA_HIDDEN_NODE_NAMES);
+        clone.traverse((o) => {
+          if (hidden.has(o.name)) o.visible = false;
+        });
+      }
       group.remove(fallback);
       group.add(clone);
       visual.body = clone;
-      visual.wheelFront = clone.getObjectByName('Wheel_Front') ?? null;
-      visual.wheelRear = clone.getObjectByName('Wheel_Rear') ?? null;
+      const mecha = isMechaVehicle(vehicleId);
+      visual.wheelFront = mecha ? null : (clone.getObjectByName('Wheel_Front') ?? null);
+      visual.wheelRear = mecha ? null : (clone.getObjectByName('Wheel_Rear') ?? null);
       visual.wheelRadius = vAsset.manifest?.metrics?.wheelRadiusRear ?? 0.34;
 
       if (vAsset.gltf?.animations && vAsset.gltf.animations.length > 0) {

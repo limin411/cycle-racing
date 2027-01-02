@@ -180,16 +180,36 @@ export function isMechaVehicle(vehicleId: string | undefined | null): boolean {
   return vehicleId === GUNDAM_VEHICLE_ID;
 }
 
+/** Bike used whenever a space-exclusive suit would otherwise appear on a terrestrial track. */
+export const TERRESTRIAL_FALLBACK_VEHICLE_ID = 'road_bike';
+
+/** Vehicles that exist only on the orbital space track and are never a player's bike choice. */
+export const SPACE_EXCLUSIVE_VEHICLE_IDS: readonly string[] = [GUNDAM_VEHICLE_ID];
+
+export function isSpaceExclusiveVehicle(vehicleId: string | undefined | null): boolean {
+  return typeof vehicleId === 'string' && SPACE_EXCLUSIVE_VEHICLE_IDS.includes(vehicleId);
+}
+
+/**
+ * Whether `vehicleId` may be *chosen* by a player as a persistent preference.
+ * Space-exclusive suits are deployed automatically on the space track only.
+ */
+export function isPlayerSelectableVehicle(vehicleId: string | undefined | null): boolean {
+  return typeof vehicleId === 'string' && vehicleId.length > 0 && !isSpaceExclusiveVehicle(vehicleId);
+}
+
 /**
  * In the orbital space track, every racer deploys as a Gundam mobile suit
- * instead of riding a bicycle, while preserving each player's saved bike choice
- * when returning to terrestrial tracks.
+ * instead of riding a bicycle. On every other track the Gundam is unavailable:
+ * a stale/forged Gundam preference falls back to a regular bike, and each
+ * player's saved bike choice is preserved when returning to terrestrial tracks.
  */
 export function resolveEffectiveVehicleId(
   trackId: string | undefined | null,
   vehicleId: string,
 ): string {
   if (trackId === SPACE_TRACK_ID) return GUNDAM_VEHICLE_ID;
+  if (isSpaceExclusiveVehicle(vehicleId)) return TERRESTRIAL_FALLBACK_VEHICLE_ID;
   return vehicleId;
 }
 

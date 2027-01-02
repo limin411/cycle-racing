@@ -3,9 +3,13 @@ import {
   GAME_MODES,
   getCatalog,
   getVehicleStatBars,
+  GUNDAM_VEHICLE_ID,
+  isPlayerSelectableVehicle,
   LAYOUT_VARIANTS,
   MUTATOR_IDS,
   PARTY_PRESETS,
+  resolveEffectiveVehicleId,
+  SPACE_TRACK_ID,
 } from '@cycle-racing/shared';
 import { createMemo, For, Show } from 'solid-js';
 import {
@@ -46,9 +50,12 @@ export function LobbyPanel(props: {
       .filter((trEntry) => !trEntry.hidden)
       .map((trEntry) => ({ value: trEntry.id, label: trTrack(trEntry.id, trEntry.displayName) })),
   );
+  // Orbital track deploys every racer as a Gundam (no choice); every other track offers bikes only.
+  const isSpaceTrack = createMemo(() => roomSnapshot().trackId === SPACE_TRACK_ID);
   const vehicles = createMemo(() =>
     catalog.vehicles
       .filter((v) => !v.hidden)
+      .filter((v) => (isSpaceTrack() ? v.id === GUNDAM_VEHICLE_ID : isPlayerSelectableVehicle(v.id)))
       .map((v) => ({ value: v.id, label: trVehicle(v.id, v.displayName) })),
   );
   const modeOptions = createMemo(() => GAME_MODES.map((m) => ({ value: m, label: trMode(m) })));
@@ -60,7 +67,10 @@ export function LobbyPanel(props: {
   );
 
   const me = createMemo(() => roomSnapshot().players.find((p) => p.id === localPlayerId()));
-  const myStatBars = createMemo(() => getVehicleStatBars(me()?.vehicleId ?? 'road_bike'));
+  const myVehicleId = createMemo(() =>
+    resolveEffectiveVehicleId(roomSnapshot().trackId, me()?.vehicleId ?? 'road_bike'),
+  );
+  const myStatBars = createMemo(() => getVehicleStatBars(myVehicleId()));
 
   const toggleMutator = (m: string) => {
     const cur = roomSnapshot().mutators;
@@ -169,8 +179,9 @@ export function LobbyPanel(props: {
             <CustomSelect
               id="lobby-vehicle-select"
               label={tr('lobby.vehicleLabel')}
-              value={me()?.vehicleId ?? 'road_bike'}
+              value={myVehicleId()}
               options={vehicles()}
+              disabled={isSpaceTrack()}
               onChange={props.onSelectVehicle}
             />
             <div class="mt-2 grid grid-cols-3 gap-2 text-[11px] font-bold text-slate-200">

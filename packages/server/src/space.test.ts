@@ -3,11 +3,18 @@ import {
   GUNDAM_VEHICLE_ID,
   SPACE_TRACK_ID,
   getTrackMeta,
+  isMechaItemId,
+  resolveEffectiveVehicleId,
   sampleTrack,
   transformTrackMetaForVariant,
   type S2CMessage,
 } from '@cycle-racing/shared';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { RoomManager, type RoomClient } from './room/RoomManager.js';
+import { ensureRapierInitialized, RapierTrackWorld } from './physics/RapierTrackWorld.js';
+
+const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/public/assets');
 
 function createClient(): { client: RoomClient; messages: S2CMessage[] } {
   const messages: S2CMessage[] = [];
@@ -22,7 +29,7 @@ function createClient(): { client: RoomClient; messages: S2CMessage[] } {
 }
 
 describe('space_colony track & gundam_ms deployment on server', () => {
-  it('configures and starts a race on space_colony with gundam_ms selectable', () => {
+  it('configures and starts a race on space_colony; gundam_ms is auto-deployed, never a selectable bike', () => {
     let now = 1000;
     const room = new RoomManager({ now: () => now, countdownMs: 400 });
     const host = createClient();
@@ -38,7 +45,9 @@ describe('space_colony track & gundam_ms deployment on server', () => {
       type: 'select_vehicle',
       vehicleId: GUNDAM_VEHICLE_ID,
     });
-    expect(room.getRoomState().players[0]?.vehicleId).toBe(GUNDAM_VEHICLE_ID);
+    // Gundam is space-exclusive: the lobby never accepts it as a bike preference.
+    expect(host.messages.some((m) => m.type === 'error' && (m as any).code === 'invalid_vehicle')).toBe(true);
+    expect(room.getRoomState().players[0]?.vehicleId).not.toBe(GUNDAM_VEHICLE_ID);
 
     room.receive(host.client, {
       type: 'room_config',
@@ -58,6 +67,42 @@ describe('space_colony track & gundam_ms deployment on server', () => {
     expect(state.activeTrackId).toBe(SPACE_TRACK_ID);
     expect(room.getItemBoxes()).toHaveLength(12);
     expect(room.getRacers()).toHaveLength(4);
+  });
+
+  it('never leaks gundam_ms or mecha items onto terrestrial tracks (Rapier world)', async () => {
+    await ensureRapierInitialized();
+    for (const [trackId, expectMecha] of [
+      ['sunny_seaside', false],
+      ['neon_city', false],
+      [SPACE_TRACK_ID, true],
+    ] as const) {
+      const world = new RapierTrackWorld({
+        trackId,
+        assetsDir: ASSETS_DIR,
+        laps: 2,
+        fairStats: false,
+        itemsEnabled: true,
+        rubberBandEnabled: false,
+        layoutVariant: 'normal',
+        mutators: ['double_items'],
+      });
+      expect(resolveEffectiveVehicleId(trackId, GUNDAM_VEHICLE_ID)).toBe(
+        expectMecha ? GUNDAM_VEHICLE_ID : 'road_bike',
+      );
+      const box = [...world.itemBoxes.values()][0];
+      const mechaSeen = new Set<string>();
+      for (let n = 0; n < 40; n += 1) {
+        // Even a raw gundam_ms body must not unlock mecha drops off the orbital track.
+        const r = world.addRacer(`p${n}`, GUNDAM_VEHICLE_ID, 0, false);
+        r.body.setTranslation({ x: box.x, y: box.y, z: box.z }, true);
+        box.active = true;
+        (world as any).checkPickupsAndHazards();
+        for (const id of [r.heldItem, r.heldItem2]) if (id && isMechaItemId(id)) mechaSeen.add(id);
+        world.removeRacer(`p${n}`);
+      }
+      expect(mechaSeen.size > 0, `${trackId} mecha drops`).toBe(expectMecha);
+      world.dispose();
+    }
   });
 
   it('allows full-lock right and left steering from the starting grid without AI pinning', () => {

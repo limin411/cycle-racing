@@ -14,6 +14,8 @@ import {
   getVehicleStats,
   isMechaItemId,
   isMechaVehicle,
+  isPlayerSelectableVehicle,
+  isSpaceExclusiveVehicle,
   resolveEffectiveVehicleId,
   rollItemForTrack,
   rollMechaChaosItem,
@@ -42,7 +44,12 @@ describe('space_colony orbital track & gundam_ms mobile suit', () => {
     expect(resolveEffectiveVehicleId(SPACE_TRACK_ID, 'road_bike')).toBe(GUNDAM_VEHICLE_ID);
     expect(resolveEffectiveVehicleId(SPACE_TRACK_ID, 'mountain_bike')).toBe(GUNDAM_VEHICLE_ID);
     expect(resolveEffectiveVehicleId('sunny_seaside', 'road_bike')).toBe('road_bike');
-    expect(resolveEffectiveVehicleId('sunny_seaside', GUNDAM_VEHICLE_ID)).toBe(GUNDAM_VEHICLE_ID);
+    // Gundam is space-exclusive: a stale/forged Gundam preference never deploys on terrestrial tracks.
+    expect(resolveEffectiveVehicleId('sunny_seaside', GUNDAM_VEHICLE_ID)).toBe('road_bike');
+    expect(resolveEffectiveVehicleId(undefined, GUNDAM_VEHICLE_ID)).toBe('road_bike');
+    expect(isSpaceExclusiveVehicle(GUNDAM_VEHICLE_ID)).toBe(true);
+    expect(isPlayerSelectableVehicle(GUNDAM_VEHICLE_ID)).toBe(false);
+    expect(isPlayerSelectableVehicle('road_bike')).toBe(true);
   });
 
   it('gives space_colony magnetic accelerators, cryo deck, barriers, pendulum & bounce pads', () => {

@@ -157,6 +157,7 @@ import {
   pointsForRank,
   quantizeGhostFrame,
   rankRacers,
+  isPlayerSelectableVehicle,
   resolveEffectiveVehicleId,
   resolveRacerCollisions,
   rollChaosItem,
@@ -823,7 +824,11 @@ export class RoomManager {
     }
     const vehicleId = typeof message.vehicleId === 'string' ? message.vehicleId.trim() : '';
     const vehicles = getCatalog().vehicles;
-    if (!vehicleId || (vehicles.length > 0 && !vehicles.some((v) => v.id === vehicleId))) {
+    if (
+      !vehicleId ||
+      !isPlayerSelectableVehicle(vehicleId) ||
+      (vehicles.length > 0 && !vehicles.some((v) => v.id === vehicleId))
+    ) {
       this.sendError(client, 'invalid_vehicle', `Unknown vehicle id "${vehicleId}"`);
       return;
     }

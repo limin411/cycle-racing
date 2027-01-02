@@ -25,7 +25,9 @@ import {
   RAPIER_DEFAULT_GRAVITY,
   RAPIER_FIXED_DT,
   rollItem,
+  rollItemForTrack,
   rollMechaItem,
+  SPACE_TRACK_ID,
   SURFACE_PHYSICS,
   type SurfaceTag,
   type TrackColliderPack,
@@ -966,13 +968,14 @@ export class RapierTrackWorld {
           if (Math.hypot(p.x - box.x, p.z - box.z) < 2.2 && Math.abs(p.y - box.y) < 3.0) {
             box.active = false;
             box.respawnTimer = 6.0;
-            const useMecha = r.vehicleId === 'gundam_ms' || this.trackId === 'space_colony';
+            // Exclusive mecha arsenal drops ONLY on the orbital space track.
+            const useMecha = this.trackId === SPACE_TRACK_ID;
             const rolled = useMecha
               ? rollMechaItem(r.rank, total, Math.random)
               : rollItem(r.rank, total, Math.random);
             this.grantItem(r, rolled, rolled === 'triple_drink' ? 3 : 1);
             if (this.mutators.has('double_items') && !r.heldItem2) {
-              this.grantItem(r, rollItem(r.rank, total, Math.random), 1);
+              this.grantItem(r, rollItemForTrack(this.trackId, r.rank, total, Math.random), 1);
             }
             break;
           }

@@ -40,6 +40,9 @@ import {
   RacerStateV2,
   RoomConfigPatchSchema,
   STATIC_TRACK_IDS,
+  getCatalog,
+  isPlayerSelectableVehicle,
+  resolveEffectiveVehicleId,
 } from '@cycle-racing/shared';
 
 import type { V2DataStore } from '../db/drizzleStore.js';
@@ -192,7 +195,8 @@ export class RaceRoom extends Room<{ state: RaceRoomStateV2 }> {
       if (p.name) player.name = p.name;
       if (p.color) player.color = p.color;
       if (p.hatId) player.hatId = p.hatId;
-      if (p.vehicleId) player.vehicleId = p.vehicleId;
+      // Space-exclusive suits / unknown ids are never a persistent bike choice.
+      if (p.vehicleId && this.isValidVehicleChoice(p.vehicleId)) player.vehicleId = p.vehicleId;
     });
 
     this.onMessage('config_patch', (client, raw) => {
@@ -312,6 +316,16 @@ export class RaceRoom extends Room<{ state: RaceRoomStateV2 }> {
     });
   }
 
+  private isValidVehicleChoice(vehicleId: string): boolean {
+    if (!isPlayerSelectableVehicle(vehicleId)) return false;
+    const vehicles = getCatalog().vehicles;
+    return vehicles.length === 0 || vehicles.some((v) => v.id === vehicleId && !v.hidden);
+  }
+
+  private sanitizeVehicleId(vehicleId: string | undefined, fallback: string): string {
+    return vehicleId && this.isValidVehicleChoice(vehicleId) ? vehicleId : fallback;
+  }
+
   private isHost(client: Client): boolean {
     return this.state.hostSessionId === client.sessionId;
   }
@@ -329,7 +343,7 @@ export class RaceRoom extends Room<{ state: RaceRoomStateV2 }> {
     p.name = opts.name ?? (isTv ? 'TV Broadcast' : `Racer ${this.state.players.size + 1}`);
     p.color = opts.color ?? AI_COLORS[this.state.players.size % AI_COLORS.length];
     p.hatId = opts.hatId ?? 'hat_crown';
-    p.vehicleId = opts.vehicleId ?? DEFAULT_VEHICLE_ID;
+    p.vehicleId = this.sanitizeVehicleId(opts.vehicleId, DEFAULT_VEHICLE_ID);
     p.device = opts.device ?? 'pc';
     p.ready = true;
     p.connected = true;
@@ -412,7 +426,7 @@ export class RaceRoom extends Room<{ state: RaceRoomStateV2 }> {
       p.name = `AI ${AI_NAMES[i % AI_NAMES.length]}`;
       p.color = AI_COLORS[i % AI_COLORS.length];
       p.hatId = AI_HATS[i % AI_HATS.length];
-      p.vehicleId = this.state.trackId === 'space_colony' ? 'gundam_ms' : AI_VEHICLES[i % AI_VEHICLES.length];
+      p.vehicleId = resolveEffectiveVehicleId(this.state.trackId, AI_VEHICLES[i % AI_VEHICLES.length]);
       p.role = 'racer';
       p.ready = true;
       p.isAi = true;
@@ -455,10 +469,12 @@ export class RaceRoom extends Room<{ state: RaceRoomStateV2 }> {
     for (const p of this.state.players.values()) {
       if (p.role !== 'racer') continue;
       p.team = slot % 2 === 0 ? 'red' : 'blue';
-      const body = this.world.addRacer(p.id, p.vehicleId, slot++, p.isAi);
+      // Track-aware deployment: Gundam on the orbital track only, bikes everywhere else.
+      const effectiveVehicleId = resolveEffectiveVehicleId(this.state.trackId, p.vehicleId);
+      const body = this.world.addRacer(p.id, effectiveVehicleId, slot++, p.isAi);
       const rs = new RacerStateV2();
       rs.id = p.id;
-      rs.vehicleId = p.vehicleId;
+      rs.vehicleId = effectiveVehicleId;
       this.copyBodyToSchema(body, rs);
       this.state.racers.set(p.id, rs);
       this.ghostFrames.set(p.id, []);
