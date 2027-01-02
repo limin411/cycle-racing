@@ -34,7 +34,7 @@
     "dev": "pnpm --parallel --filter @cycle-racing/server --filter @cycle-racing/client dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm --filter @cycle-racing/shared build && pnpm -r typecheck",
     "start": "pnpm --filter @cycle-racing/server start"
   },
   "devDependencies": {
